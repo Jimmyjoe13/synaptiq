@@ -2,25 +2,53 @@ import './style.css'
 import * as THREE from 'three'
 import { api, REGIONS, regionColor, type Brain, type Overview } from './api'
 import { Nebula, type PickResult } from './nebula'
+import {
+  iconBrain,
+  iconBrandMark,
+  iconCheck,
+  iconChevronRight,
+  iconClock,
+  iconClose,
+  iconCopy,
+  iconEye,
+  iconFilter,
+  iconLink,
+  iconMenu,
+  iconRefresh,
+  iconSearch,
+  iconSliders,
+} from './icons'
 
 /* ── état global ── */
-let overview: Overview
-let nebula: Nebula
+let overview: Overview | null = null
+let nebula: Nebula | null = null
 let focused: string | null = null
 let currentMemory: { agent: string; id: string } | null = null
+let booting = false
 const hiddenRegions = new Set<string>()
 const centers = new Map<string, { pos: THREE.Vector3; r: number }>()
 const graphCache = new Map<string, ReturnType<typeof api.brain>>()
 
-const $ = (s: string) => document.querySelector(s) as HTMLElement
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
+const veil = $('#veil')
 const veilStatus = $('#veil-status')
+const veilRetry = $('#veil-retry')
+const veilRetryBtn = $('#veil-retry-btn')
 const tooltip = $('#tooltip')
 const detail = $('#detail')
 const detailBody = $('#detail-body')
-const search = $('#search') as HTMLInputElement
+const searchWrap = $('#searchwrap')
+const search = $<HTMLInputElement>('#search')
+const searchClear = $('#search-clear')
 const searchResults = $('#search-results')
 const brainsPanel = $('#brains')
+const brainsToggle = $<HTMLButtonElement>('#brains-toggle')
+const drawerBackdrop = $('#drawer-backdrop')
 const settingsPanel = $('#settings')
+const settingsToggle = $<HTMLButtonElement>('#settings-toggle')
+const legendReset = $('#legend-reset')
+const filtersBadge = $('#filters-badge')
+const emptyFilterBanner = $('#empty-filter-banner')
 const isMobile = () => matchMedia('(max-width: 900px)').matches
 
 /* ── réglages persistés ── */
@@ -38,7 +66,10 @@ function saveSettings(s: Settings) {
 /* ── utilitaires ── */
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const fmt = (n: number) => n.toLocaleString('fr-FR')
-const pct = (v: number) => `${Math.round(v * 100)}%`
+const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`
+const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(v * 100)))
+const fmtReward = (v: number) => (v >= 0 && v <= 1 ? pct(v) : `${v >= 0 ? '+' : ''}${v.toFixed(1)}`)
+
 function relTime(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -49,20 +80,87 @@ function relTime(iso: string | null): string {
   if (s < 86400 * 30) return `il y a ${Math.round(s / 86400)} j`
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
 function fullDate(iso: string | null): string {
   if (!iso) return '—'
   return new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
-function toast(msg: string) {
+
+function toast(msg: string, isError = false) {
+  const region = $('#toast-region')
   const el = document.createElement('div')
-  el.id = 'toast'
+  el.className = isError ? 'toast error' : 'toast'
   el.textContent = msg
-  document.body.appendChild(el)
-  setTimeout(() => el.remove(), 6000)
+  region.appendChild(el)
+  setTimeout(() => el.remove(), 4500)
+}
+
+/* ── injection des icônes SVG ── */
+function initIcons() {
+  $('.brand-mark').innerHTML = iconBrandMark(22)
+  brainsToggle.innerHTML = iconMenu(18)
+  settingsToggle.innerHTML = iconSliders(18)
+  $('.search-icon').innerHTML = iconSearch(16)
+  searchClear.innerHTML = iconClose(15)
+  $('#settings-close').innerHTML = iconClose(16)
+  $('#detail-close').innerHTML = iconClose(16)
+  $('[data-ic="brain"]').innerHTML = iconBrain(15)
+  $('[data-ic="filter"]').innerHTML = iconFilter(15)
+}
+
+/* ── dock latéral & tiroir mobile ── */
+function syncDockAria() {
+  if (isMobile()) {
+    const open = brainsPanel.classList.contains('open')
+    brainsToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+    drawerBackdrop.hidden = !open
+  } else {
+    brainsPanel.classList.remove('open')
+    drawerBackdrop.hidden = true
+    const expanded = !brainsPanel.classList.contains('collapsed')
+    brainsToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+  }
+}
+
+function setDrawerOpen(open: boolean) {
+  if (isMobile()) {
+    brainsPanel.classList.toggle('open', open)
+  } else {
+    brainsPanel.classList.toggle('collapsed', !open)
+  }
+  syncDockAria()
+}
+
+function wireDock() {
+  syncDockAria()
+  brainsToggle.addEventListener('click', () => {
+    if (isMobile()) setDrawerOpen(!brainsPanel.classList.contains('open'))
+    else setDrawerOpen(brainsPanel.classList.contains('collapsed'))
+  })
+  drawerBackdrop.addEventListener('click', () => setDrawerOpen(false))
+  $('#scene').addEventListener('pointerdown', () => {
+    if (isMobile() && brainsPanel.classList.contains('open')) setDrawerOpen(false)
+  })
+  addEventListener('resize', syncDockAria)
+
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('.dock-tab')]
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab
+      tabs.forEach(t => {
+        const active = t === tab
+        t.classList.toggle('active', active)
+        t.setAttribute('aria-selected', active ? 'true' : 'false')
+      })
+      $('#tab-brains').hidden = target !== 'brains'
+      $('#tab-filters').hidden = target !== 'filters'
+    })
+  })
 }
 
 /* ── disposition des cerveaux : spirale dorée ── */
 function layoutBrains(brains: Brain[]) {
+  centers.clear()
   const sorted = [...brains].sort((a, b) => b.total - a.total)
   const max = Math.max(...sorted.map(b => b.total), 1)
   sorted.forEach((b, i) => {
@@ -81,18 +179,19 @@ function layoutBrains(brains: Brain[]) {
 /* ── fil d'Ariane ── */
 function updateCrumb() {
   const crumb = $('#crumb')
+  const sep = `<span class="crumb-sep" aria-hidden="true">${iconChevronRight(12)}</span>`
   const parts: string[] = []
   parts.push(focused
-    ? `<button class="crumb-link" data-nav="root">constellation</button>`
+    ? `<button type="button" class="crumb-link" data-nav="root">constellation</button>`
     : `<span class="crumb-cur">constellation</span>`)
   if (focused) {
-    parts.push(`<span class="crumb-sep">›</span>`)
+    parts.push(sep)
     parts.push(currentMemory
-      ? `<button class="crumb-link" data-nav="brain">${esc(focused)}</button>`
+      ? `<button type="button" class="crumb-link" data-nav="brain">${esc(focused)}</button>`
       : `<span class="crumb-cur">${esc(focused)}</span>`)
   }
   if (currentMemory) {
-    parts.push(`<span class="crumb-sep">›</span><span class="crumb-cur crumb-mem">souvenir ${esc(currentMemory.id.slice(0, 8))}</span>`)
+    parts.push(`${sep}<span class="crumb-cur crumb-mem">souvenir ${esc(currentMemory.id.slice(0, 8))}</span>`)
   }
   crumb.innerHTML = parts.join('')
   crumb.querySelectorAll<HTMLButtonElement>('.crumb-link').forEach(btn => {
@@ -101,8 +200,8 @@ function updateCrumb() {
       else if (btn.dataset.nav === 'brain' && focused) {
         detail.hidden = true
         currentMemory = null
-        nebula.selectNode(focused, null)
-        nebula.focusBrain(focused)
+        nebula?.selectNode(focused, null)
+        nebula?.focusBrain(focused)
         updateCrumb()
       }
     })
@@ -111,20 +210,37 @@ function updateCrumb() {
 
 /* ── panneau liste des cerveaux ── */
 function renderBrainList() {
+  if (!overview) return
   const ul = $('#brain-list')
   ul.innerHTML = ''
   const sorted = [...overview.brains].sort((a, b) => b.total - a.total)
+  const maxTotal = Math.max(...sorted.map(b => b.total), 1)
+  $('#brains-count').textContent = String(sorted.length)
+
   for (const b of sorted) {
     const li = document.createElement('li')
-    li.className = 'brain-item'
-    li.dataset.agent = b.agent_id
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'brain-btn'
+    btn.dataset.agent = b.agent_id
+    btn.setAttribute('aria-pressed', focused === b.agent_id ? 'true' : 'false')
+    btn.classList.toggle('active', focused === b.agent_id)
     const topComp = Object.entries(b.compartments).sort((a, c) => c[1] - a[1])[0]?.[0] ?? ''
     const color = regionColor(topComp)
-    li.innerHTML = `<span class="brain-orb" style="background:${color};box-shadow:0 0 10px ${color}"></span>
-      <span class="brain-name">${esc(b.agent_id)}</span>
-      <span class="brain-n">${fmt(b.total)}</span>`
-    li.title = `${fmt(b.total)} souvenirs · dernier écrit ${relTime(b.last_write)}`
-    li.addEventListener('click', () => focusBrainUI(b.agent_id))
+    const barPct = Math.max(4, Math.round((b.total / maxTotal) * 100))
+    btn.innerHTML = `
+      <span class="brain-row">
+        <span class="brain-orb" style="background:${color};box-shadow:0 0 8px ${color}"></span>
+        <span class="brain-name">${esc(b.agent_id)}</span>
+        <span class="brain-n">${fmt(b.total)}</span>
+      </span>
+      <span class="brain-sub">
+        <span class="brain-bar"><i style="width:${barPct}%;background:${color}"></i></span>
+        <span class="brain-age">${relTime(b.last_write)}</span>
+      </span>`
+    btn.title = `${fmt(b.total)} souvenirs · dernier écrit ${relTime(b.last_write)}`
+    btn.addEventListener('click', () => focusBrainUI(b.agent_id))
+    li.appendChild(btn)
     ul.appendChild(li)
   }
 }
@@ -133,103 +249,195 @@ function focusBrainUI(agent: string | null) {
   focused = agent
   currentMemory = null
   detail.hidden = true
-  nebula.focusBrain(agent)
-  document.querySelectorAll('.brain-item').forEach(el =>
-    el.classList.toggle('active', (el as HTMLElement).dataset.agent === agent))
-  if (isMobile()) brainsPanel.classList.remove('open')
+  nebula?.focusBrain(agent)
+  document.querySelectorAll<HTMLButtonElement>('.brain-btn').forEach(el => {
+    const isAct = el.dataset.agent === agent
+    el.classList.toggle('active', isAct)
+    el.setAttribute('aria-pressed', isAct ? 'true' : 'false')
+  })
+  if (isMobile()) setDrawerOpen(false)
   updateCrumb()
+  renderLegend()
 }
 
-/* ── légende / filtres ── */
+/* ── légende / filtres par région ── */
+function countRegionInScope(comp: string): number {
+  if (!overview) return 0
+  if (focused) {
+    const b = overview.brains.find(x => x.agent_id === focused)
+    return b?.compartments[comp] ?? 0
+  }
+  return overview.brains.reduce((acc, b) => acc + (b.compartments[comp] ?? 0), 0)
+}
+
+function updateFilterIndicators() {
+  const hiddenCount = hiddenRegions.size
+  filtersBadge.textContent = hiddenCount ? String(hiddenCount) : ''
+  filtersBadge.hidden = hiddenCount === 0
+  legendReset.hidden = hiddenCount === 0
+
+  if (overview) {
+    const visibleTotal = Object.keys(REGIONS).reduce(
+      (sum, k) => (hiddenRegions.has(k) ? sum : sum + countRegionInScope(k)),
+      0,
+    )
+    emptyFilterBanner.hidden = visibleTotal > 0 || hiddenCount === 0
+  }
+}
+
+function resetRegionFilters() {
+  hiddenRegions.clear()
+  renderLegend()
+  nebula?.setRegionFilter(hiddenRegions)
+}
+
 function renderLegend() {
   const ul = $('#legend-list')
   ul.innerHTML = ''
   for (const [key, r] of Object.entries(REGIONS)) {
     const li = document.createElement('li')
-    li.className = 'legend-item'
-    li.innerHTML = `<span class="legend-dot" style="background:${r.color};box-shadow:0 0 8px ${r.color}"></span>
-      <span>${r.title}</span><span class="legend-region">${r.region}</span>`
-    li.addEventListener('click', () => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'legend-btn'
+    btn.dataset.region = key
+    const isHidden = hiddenRegions.has(key)
+    btn.classList.toggle('off', isHidden)
+    btn.setAttribute('aria-pressed', isHidden ? 'false' : 'true')
+    const count = countRegionInScope(key)
+    btn.innerHTML = `
+      <span class="legend-dot" style="background:${r.color};box-shadow:0 0 8px ${r.color}"></span>
+      <span class="legend-labels">
+        <span class="legend-title">${r.title}</span>
+        <span class="legend-region">${r.region}</span>
+      </span>
+      <span class="legend-count">${fmt(count)}</span>`
+    btn.addEventListener('click', () => {
       if (hiddenRegions.has(key)) hiddenRegions.delete(key)
       else hiddenRegions.add(key)
-      li.classList.toggle('off', hiddenRegions.has(key))
-      nebula.setRegionFilter(hiddenRegions)
+      const nowHidden = hiddenRegions.has(key)
+      btn.classList.toggle('off', nowHidden)
+      btn.setAttribute('aria-pressed', nowHidden ? 'false' : 'true')
+      nebula?.setRegionFilter(hiddenRegions)
+      updateFilterIndicators()
     })
+    li.appendChild(btn)
     ul.appendChild(li)
   }
+  updateFilterIndicators()
 }
+
+legendReset.addEventListener('click', resetRegionFilters)
+$('#empty-filter-reset').addEventListener('click', resetRegionFilters)
 
 /* ── tooltip au survol ── */
 function onHover(p: PickResult | null) {
-  if (!p) { tooltip.classList.remove('show'); return }
+  if (!p) { tooltip.classList.remove('show'); tooltip.setAttribute('aria-hidden', 'true'); return }
   const r = REGIONS[p.node.c]
   tooltip.innerHTML = `<div class="tt-meta">${esc(p.agent)} · ${r?.title ?? p.node.c} · ${relTime(p.node.ts)}</div>
     <div>${esc(p.node.x || p.node.content.slice(0, 140))}</div>`
-  tooltip.style.left = `${Math.min(p.screen.x, innerWidth - 340)}px`
-  tooltip.style.top = `${Math.min(p.screen.y, innerHeight - 120)}px`
+  tooltip.style.left = `${Math.max(12, Math.min(p.screen.x, innerWidth - 340))}px`
+  tooltip.style.top = `${Math.max(68, Math.min(p.screen.y, innerHeight - 130))}px`
   tooltip.classList.add('show')
+  tooltip.setAttribute('aria-hidden', 'false')
 }
 
 /* ── panneau détail d'un souvenir ── */
+function renderDetailSkeleton() {
+  return `
+    <div class="skel-wrap" aria-busy="true" aria-label="Chargement du souvenir">
+      <div class="skel-pills"><span class="skel-pill"></span><span class="skel-pill"></span><span class="skel-pill"></span></div>
+      <div class="skel-line"></div>
+      <div class="skel-line w85"></div>
+      <div class="skel-line w65"></div>
+      <div class="skel-grid"><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div></div>
+      <div class="skel-card"></div>
+    </div>`
+}
+
 async function openMemory(agent: string, id: string) {
   currentMemory = { agent, id }
   detail.hidden = false
-  detailBody.innerHTML = '<p class="d-loading">lecture du souvenir…</p>'
-  nebula.selectNode(agent, id)
+  detailBody.innerHTML = renderDetailSkeleton()
+  nebula?.selectNode(agent, id)
   updateCrumb()
   try {
     const m = await api.memory(id)
+    if (currentMemory?.id !== id) return
     const r = REGIONS[m.compartment]
     const color = regionColor(m.compartment)
     const meters = [
-      ['importance', m.importance], ['confiance', m.confidence], ['récompense', m.reward],
-    ] as const
+      { label: 'Importance', val: pct(m.importance), w: clampPct(m.importance) },
+      { label: 'Confiance', val: pct(m.confidence), w: clampPct(m.confidence) },
+      { label: 'Récompense', val: fmtReward(m.reward), w: clampPct(Math.min(1, Math.max(0, m.reward))) },
+    ]
     detailBody.innerHTML = `
       <div class="d-tags">
         <span class="d-tag region" style="background:${color}">${r?.title ?? esc(m.compartment)}</span>
-        <span class="d-tag">${r?.region ?? ''}</span>
+        ${r?.region ? `<span class="d-tag">${r.region}</span>` : ''}
         <span class="d-tag">${esc(m.agent_id)}</span>
         <span class="d-tag">${esc(m.status)}</span>
       </div>
       <div class="d-content">${esc(m.content)}</div>
       <div class="d-meters">
-        ${meters.map(([label, v]) => `<div class="d-meter"><b>${pct(v)}</b><span>${label}</span>
-          <div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div></div>`).join('')}
+        ${meters.map(mt => `<div class="d-meter"><b>${mt.val}</b><span>${mt.label}</span>
+          <div class="bar"><i style="width:${mt.w}%"></i></div></div>`).join('')}
       </div>
       <div class="d-facts">
-        <span title="${fullDate(m.created_at)}">créé ${relTime(m.created_at)} · ${fullDate(m.created_at)}</span>
-        <span>accédé ${m.access_count}× · ${relTime(m.last_accessed ?? null)}</span>
-        <span>${m.links.length} lien${m.links.length > 1 ? 's' : ''} d’intrication${m.source ? ' · source ' + esc(m.source) : ''}</span>
-        <span style="opacity:.6">${esc(m.id)}</span>
+        <div class="d-fact" title="${fullDate(m.created_at)}"><span class="d-fact-ic">${iconClock(13)}</span><span>Créé ${relTime(m.created_at)} · ${fullDate(m.created_at)}</span></div>
+        <div class="d-fact"><span class="d-fact-ic">${iconEye(13)}</span><span>Accédé ${m.access_count}× · ${relTime(m.last_accessed ?? null)}</span></div>
+        <div class="d-fact"><span class="d-fact-ic">${iconLink(13)}</span><span>${m.links.length} lien${m.links.length > 1 ? 's' : ''} d’intrication${m.source ? ' · source ' + esc(m.source) : ''}</span></div>
+        <div class="d-id-row">
+          <span class="d-id-val" title="${esc(m.id)}">${esc(m.id)}</span>
+          <button type="button" class="d-copy-btn" id="d-copy-id">${iconCopy(13)}<span>Copier l’ID</span></button>
+        </div>
       </div>
-      ${m.links.length ? `<div class="d-links"><h3>souvenirs liés · ${m.links.length}</h3>
-        ${m.links.map(l => `<div class="d-link" data-id="${l.other_id}" data-agent="${esc(l.agent_id)}" tabindex="0" role="button">
-          <em>${esc(l.agent_id)} · ${REGIONS[l.c]?.title ?? l.c} · ${esc(l.kind)}</em>${esc(l.excerpt || '…')}</div>`).join('')}
-      </div>` : ''}`
-    detailBody.querySelectorAll<HTMLElement>('.d-link').forEach(el => {
-      const go = () => openMemory(el.dataset.agent!, el.dataset.id!)
-      el.addEventListener('click', go)
-      el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go() } })
+      ${m.links.length ? `<div class="d-links"><h3>Souvenirs liés · ${m.links.length}</h3>
+        ${m.links.map(l => `<button type="button" class="d-link" data-id="${l.other_id}" data-agent="${esc(l.agent_id)}">
+          <em>${esc(l.agent_id)} · ${REGIONS[l.c]?.title ?? l.c} · ${esc(l.kind)}</em>
+          <span class="d-link-x">${esc(l.excerpt || '…')}</span>
+        </button>`).join('')}
+      </div>` : `<div class="d-empty">Aucune intrication active sur ce souvenir.</div>`}`
+
+    const copyBtn = detailBody.querySelector<HTMLButtonElement>('#d-copy-id')
+    copyBtn?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(m.id)
+        copyBtn.innerHTML = `${iconCheck(13)}<span>Copié</span>`
+        toast('Identifiant copié dans le presse-papiers')
+        setTimeout(() => { copyBtn.innerHTML = `${iconCopy(13)}<span>Copier l’ID</span>` }, 2000)
+      } catch {
+        toast('Impossible de copier l’identifiant', true)
+      }
     })
-    // flèches haut/bas entre souvenirs liés
-    detail.addEventListener('keydown', e => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      const links = [...detail.querySelectorAll<HTMLElement>('.d-link')]
-      if (!links.length) return
-      e.preventDefault()
-      const i = links.indexOf(document.activeElement as HTMLElement)
-      const next = e.key === 'ArrowDown' ? Math.min(i + 1, links.length - 1) : Math.max(i - 1, 0)
-      links[next].focus()
+
+    detailBody.querySelectorAll<HTMLButtonElement>('.d-link').forEach(el => {
+      el.addEventListener('click', () => openMemory(el.dataset.agent!, el.dataset.id!))
     })
   } catch (e) {
-    detailBody.innerHTML = `<p class="d-loading">souvenir introuvable — ${(e as Error).message}</p>`
+    detailBody.innerHTML = `
+      <div class="d-error">
+        <span>Impossible de lire ce souvenir — ${esc((e as Error).message)}</span>
+        <button type="button" class="retry-btn" id="d-retry">${iconRefresh(14)}<span>Réessayer</span></button>
+      </div>`
+    detailBody.querySelector('#d-retry')?.addEventListener('click', () => openMemory(agent, id))
   }
 }
+
+// flèches haut/bas entre souvenirs liés — un seul écouteur global sur #detail
+detail.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const links = [...detail.querySelectorAll<HTMLElement>('.d-link')]
+  if (!links.length) return
+  e.preventDefault()
+  const i = links.indexOf(document.activeElement as HTMLElement)
+  const next = e.key === 'ArrowDown' ? Math.min(i + 1, links.length - 1) : Math.max(i - 1, 0)
+  links[next].focus()
+})
 
 function closeDetail() {
   detail.hidden = true
   currentMemory = null
-  if (focused) nebula.selectNode(focused, null)
+  if (focused) nebula?.selectNode(focused, null)
   updateCrumb()
 }
 $('#detail-close').addEventListener('click', closeDetail)
@@ -267,8 +475,8 @@ function highlight(text: string, q: string): string {
   if (!terms.length) return safe
   return safe.replace(new RegExp(`(${terms.join('|')})`, 'gi'), '<mark>$1</mark>')
 }
-function srItems(): HTMLElement[] {
-  return [...searchResults.querySelectorAll<HTMLElement>('.sr-item')]
+function srItems(): HTMLButtonElement[] {
+  return [...searchResults.querySelectorAll<HTMLButtonElement>('.sr-item[data-id]')]
 }
 function setSrActive(i: number) {
   const items = srItems()
@@ -281,10 +489,24 @@ function setSrActive(i: number) {
 }
 function hideResults() {
   searchResults.hidden = true
+  search.setAttribute('aria-expanded', 'false')
   srActive = -1
 }
+function syncSearchInputUI() {
+  const hasVal = search.value.length > 0
+  searchWrap.classList.toggle('has-value', hasVal)
+  searchClear.hidden = !hasVal
+}
+
+searchClear.addEventListener('click', () => {
+  search.value = ''
+  syncSearchInputUI()
+  hideResults()
+  search.focus()
+})
 
 search.addEventListener('input', () => {
+  syncSearchInputUI()
   clearTimeout(searchTimer)
   const q = search.value.trim()
   if (q.length < 2) { hideResults(); return }
@@ -292,9 +514,10 @@ search.addEventListener('input', () => {
     try {
       const hits = await api.search(q, focused ?? undefined)
       renderResults(hits, q)
-    } catch (e) { toast((e as Error).message) }
+    } catch (e) { toast((e as Error).message, true) }
   }, 220)
 })
+
 search.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.stopPropagation(); hideResults(); search.blur(); return }
   if (searchResults.hidden) return
@@ -306,23 +529,26 @@ search.addEventListener('keydown', e => {
 function renderResults(hits: Awaited<ReturnType<typeof api.search>>, q: string) {
   srActive = -1
   if (!hits.length) {
-    searchResults.innerHTML = '<div class="sr-item"><span class="sr-x" style="color:var(--dim)">aucun écho dans la mémoire…</span></div>'
+    searchResults.innerHTML = '<div class="sr-empty">Aucun écho dans la mémoire pour cette requête.</div>'
     searchResults.hidden = false
+    search.setAttribute('aria-expanded', 'true')
     return
   }
   searchResults.innerHTML = hits.map(h => {
     const r = REGIONS[h.compartment]
-    return `<div class="sr-item" data-id="${h.id}" data-agent="${esc(h.agent_id)}" role="option" aria-selected="false">
+    return `<button type="button" class="sr-item" data-id="${h.id}" data-agent="${esc(h.agent_id)}" role="option" aria-selected="false">
       <div class="sr-meta"><span class="sr-dot" style="background:${regionColor(h.compartment)}"></span>
         ${esc(h.agent_id)} · ${r?.title ?? h.compartment} · importance ${pct(h.score)}</div>
-      <div class="sr-x">${highlight(h.excerpt, q)}</div></div>`
+      <div class="sr-x">${highlight(h.excerpt, q)}</div></button>`
   }).join('')
   searchResults.hidden = false
-  searchResults.querySelectorAll<HTMLElement>('.sr-item').forEach((el, i) => {
+  search.setAttribute('aria-expanded', 'true')
+  searchResults.querySelectorAll<HTMLButtonElement>('.sr-item').forEach((el, i) => {
     el.addEventListener('click', () => {
       if (!el.dataset.id) return
       hideResults()
       search.value = ''
+      syncSearchInputUI()
       const agent = el.dataset.agent!
       if (focused !== agent) focusBrainUI(agent)
       openMemory(agent, el.dataset.id)
@@ -330,26 +556,34 @@ function renderResults(hits: Awaited<ReturnType<typeof api.search>>, q: string) 
     el.addEventListener('mouseenter', () => setSrActive(i))
   })
 }
+
 document.addEventListener('click', e => {
-  if (!(e.target as HTMLElement).closest('#searchwrap')) hideResults()
+  const target = e.target as HTMLElement
+  if (!target.closest('#searchwrap')) hideResults()
+  if (!settingsPanel.hidden && !target.closest('#settings') && !target.closest('#settings-toggle')) {
+    setSettingsOpen(false)
+  }
 })
 
-/* ── tiroir mobile des cerveaux ── */
-$('#brains-toggle').addEventListener('click', () => brainsPanel.classList.toggle('open'))
-$('#scene').addEventListener('pointerdown', () => brainsPanel.classList.remove('open'))
-
 /* ── panneau de réglages ── */
+function setSettingsOpen(open: boolean) {
+  settingsPanel.hidden = !open
+  settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+}
+
 function wireSettings() {
   const s = loadSettings()
-  $('#settings-toggle').addEventListener('click', () => { settingsPanel.hidden = !settingsPanel.hidden })
+  settingsToggle.addEventListener('click', () => setSettingsOpen(settingsPanel.hidden))
+  $('#settings-close').addEventListener('click', () => setSettingsOpen(false))
+
   const rows: { id: string; key: keyof Settings; apply: (v: number) => void }[] = [
-    { id: 'set-bloom', key: 'bloom', apply: v => nebula.setBloom(v) },
-    { id: 'set-density', key: 'density', apply: v => nebula.setPointScale(v) },
-    { id: 'set-rotation', key: 'rotation', apply: v => nebula.setRotation(v) },
+    { id: 'set-bloom', key: 'bloom', apply: v => nebula?.setBloom(v) },
+    { id: 'set-density', key: 'density', apply: v => nebula?.setPointScale(v) },
+    { id: 'set-rotation', key: 'rotation', apply: v => nebula?.setRotation(v) },
   ]
   const sync = () => {
     for (const row of rows) {
-      const input = $('#' + row.id) as HTMLInputElement
+      const input = $<HTMLInputElement>('#' + row.id)
       input.value = String(s[row.key])
       const out = input.parentElement?.querySelector('output')
       if (out) out.textContent = s[row.key].toFixed(2)
@@ -357,7 +591,7 @@ function wireSettings() {
     }
   }
   for (const row of rows) {
-    const input = $('#' + row.id) as HTMLInputElement
+    const input = $<HTMLInputElement>('#' + row.id)
     input.addEventListener('input', () => {
       s[row.key] = Number(input.value)
       const out = input.parentElement?.querySelector('output')
@@ -378,8 +612,8 @@ function wireSettings() {
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!searchResults.hidden) { hideResults(); return }
-    if (!settingsPanel.hidden) { settingsPanel.hidden = true; return }
-    if (brainsPanel.classList.contains('open')) { brainsPanel.classList.remove('open'); return }
+    if (!settingsPanel.hidden) { setSettingsOpen(false); return }
+    if (isMobile() && brainsPanel.classList.contains('open')) { setDrawerOpen(false); return }
     if (!detail.hidden) closeDetail()
     else if (focused) focusBrainUI(null)
     return
@@ -392,6 +626,11 @@ addEventListener('keydown', e => {
 
 /* ── démarrage ── */
 async function boot() {
+  if (booting) return
+  booting = true
+  veilRetry.hidden = true
+  veil.classList.remove('gone')
+
   try {
     veilStatus.textContent = 'cartographie de la constellation…'
     overview = await api.overview()
@@ -404,13 +643,15 @@ async function boot() {
       <div class="stat"><b>${fmt(overview.totals.agents)}</b><span>cerveaux</span></div>
       <div class="stat"><b>${fmt(overview.graph.edges)}</b><span>synapses</span></div>`
 
-    nebula = new Nebula(
-      document.getElementById('scene') as HTMLCanvasElement,
-      onHover,
-      p => { if (p) openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
-      agent => focusBrainUI(agent),
-    )
-    wireSettings()
+    if (!nebula) {
+      nebula = new Nebula(
+        document.getElementById('scene') as HTMLCanvasElement,
+        onHover,
+        p => { if (p) openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
+        agent => focusBrainUI(agent),
+      )
+      wireSettings()
+    }
 
     // charger les cerveaux par vagues, le plus gros en dernier pour un reveal progressif
     const order = [...overview.brains].sort((a, b) => a.total - b.total)
@@ -424,22 +665,32 @@ async function boot() {
           graphCache.set(b.agent_id, p)
           const graph = await p
           const c = centers.get(b.agent_id)!
-          nebula.addBrain(b.agent_id, graph, c.pos, c.r)
+          nebula!.addBrain(b.agent_id, graph, c.pos, c.r)
           done++
           veilStatus.textContent = `éveil des cerveaux… ${done}/${order.length}`
-          if (done === 1) $('#veil').classList.add('gone')
+          if (done === 1) veil.classList.add('gone')
         } catch (e) {
           console.error(b.agent_id, e)
         }
       }
     }
     await Promise.all([worker(), worker()])
-    $('#veil').classList.add('gone')
-    if (!done) toast('aucun cerveau chargé — vérifie l’API')
+    veil.classList.add('gone')
+    if (!done) {
+      toast('Aucun cerveau chargé — vérifiez l’API', true)
+      veilRetry.hidden = false
+      veil.classList.remove('gone')
+    }
   } catch (e) {
     veilStatus.textContent = 'constellation injoignable — ' + (e as Error).message
-    toast('API injoignable : ' + (e as Error).message)
+    veilRetry.hidden = false
+    toast('API injoignable : ' + (e as Error).message, true)
+  } finally {
+    booting = false
   }
 }
 
-boot()
+initIcons()
+wireDock()
+veilRetryBtn.addEventListener('click', () => { void boot() })
+void boot()

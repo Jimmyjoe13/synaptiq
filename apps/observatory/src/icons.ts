@@ -1,0 +1,55 @@
+/* Icônes SVG géométriques homogènes (stroke 1.6px, sans dépendance externe). */
+
+const svg = (paths: string, size = 18, extra = '') =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${paths}</svg>`
+
+export const iconBrandMark = (size = 20) =>
+  svg(
+    `<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
+     <ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(-24 12 12)"/>
+     <ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(36 12 12)" opacity="0.65"/>`,
+    size,
+  )
+
+export const iconMenu = (size = 18) =>
+  svg(`<path d="M4 6.5h16M4 12h11M4 17.5h16"/>`, size)
+
+export const iconSearch = (size = 16) =>
+  svg(`<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>`, size)
+
+export const iconClose = (size = 16) =>
+  svg(`<path d="M18 6 6 18M6 6l12 12"/>`, size)
+
+export const iconSliders = (size = 18) =>
+  svg(`<path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/>`, size)
+
+export const iconBrain = (size = 15) =>
+  svg(
+    `<circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="7" r="1.5"/><circle cx="19" cy="7" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="18" cy="18" r="1.5"/>
+     <path d="m6.3 8.1 3.7 2.6M17.7 8.1 14 10.7M7.2 16.9l3-3.2M16.8 16.9l-3-3.2"/>`,
+    size,
+  )
+
+export const iconFilter = (size = 15) =>
+  svg(`<path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z"/>`, size)
+
+export const iconCopy = (size = 14) =>
+  svg(`<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>`, size)
+
+export const iconCheck = (size = 14) =>
+  svg(`<path d="M20 6 9 17l-5-5"/>`, size)
+
+export const iconRefresh = (size = 15) =>
+  svg(`<path d="M3 12a9 9 0 0 1 15.3-6.3L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.3 6.3L3 16M3 21v-5h5"/>`, size)
+
+export const iconLink = (size = 13) =>
+  svg(`<path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7.1-7.1L11.5 5.3M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7.1 7.1l1.4-1.4"/>`, size)
+
+export const iconClock = (size = 13) =>
+  svg(`<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`, size)
+
+export const iconEye = (size = 13) =>
+  svg(`<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`, size)
+
+export const iconChevronRight = (size = 13) =>
+  svg(`<path d="m9 6 6 6-6 6"/>`, size)

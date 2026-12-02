@@ -66,18 +66,18 @@ export const api = {
 }
 
 export const REGIONS: Record<string, { title: string; region: string; color: string }> = {
-  reflexes:      { title: 'Réflexes',      region: 'Tronc cérébral',  color: '#ff5d73' },
-  decisions:     { title: 'Décisions',     region: 'Lobe frontal',    color: '#ffb454' },
-  savoir_faire:  { title: 'Savoir-faire',  region: 'Cervelet',        color: '#ffe66d' },
-  alertes:       { title: 'Alertes',       region: 'Amygdale',        color: '#ff7b54' },
-  environnement: { title: 'Environnement', region: 'Cortex pariétal', color: '#6ee7b7' },
-  savoirs:       { title: 'Savoirs',       region: 'Cortex temporal', color: '#5eead4' },
-  episodes:      { title: 'Épisodes',      region: 'Hippocampe',      color: '#7dd3fc' },
-  observations:  { title: 'Observations',  region: 'Cortex visuel',   color: '#a5b4fc' },
-  croyances:     { title: 'Croyances',     region: 'Lobe limbique',   color: '#d8b4fe' },
-  archives:      { title: 'Archives',      region: 'Sédiments',       color: '#64748b' },
+  reflexes:      { title: 'Réflexes',      region: 'Tronc cérébral',  color: '#fb6f84' },
+  decisions:     { title: 'Décisions',     region: 'Lobe frontal',    color: '#f6b656' },
+  savoir_faire:  { title: 'Savoir-faire',  region: 'Cervelet',        color: '#e8d86b' },
+  alertes:       { title: 'Alertes',       region: 'Amygdale',        color: '#f4845f' },
+  environnement: { title: 'Environnement', region: 'Cortex pariétal', color: '#52e0a8' },
+  savoirs:       { title: 'Savoirs',       region: 'Cortex temporal', color: '#38e0d0' },
+  episodes:      { title: 'Épisodes',      region: 'Hippocampe',      color: '#63c5fa' },
+  observations:  { title: 'Observations',  region: 'Cortex visuel',   color: '#8ea8ff' },
+  croyances:     { title: 'Croyances',     region: 'Lobe limbique',   color: '#c39cf8' },
+  archives:      { title: 'Archives',      region: 'Sédiments',       color: '#7d8ea6' },
 }
 
 export function regionColor(c: string): string {
-  return REGIONS[c]?.color ?? '#8fb7ff'
+  return REGIONS[c]?.color ?? '#7eb8ff'
 }

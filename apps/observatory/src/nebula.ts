@@ -46,6 +46,8 @@ export class Nebula {
   private downAt = { x: 0, y: 0 }
   private disposed = false
   private tmpV = new THREE.Vector3()
+  private bgMaterials: THREE.ShaderMaterial[] = []
+  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -58,8 +60,8 @@ export class Nebula {
     this.onPick = onPick
     this.onBrainClick = onBrainClick
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setClearColor(0x04050c)
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setClearColor(0x03060d)
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth <= 900 ? 1.5 : 2))
     this.renderer.setSize(innerWidth, innerHeight)
 
     this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 3000)
@@ -71,7 +73,7 @@ export class Nebula {
     this.controls.rotateSpeed = 0.5
     this.controls.minDistance = 6
     this.controls.maxDistance = 420
-    this.controls.autoRotate = true
+    this.controls.autoRotate = !this.reducedMotion
     this.controls.autoRotateSpeed = 0.25
     // molette progressive : on gère le dolly nous-mêmes, lissé image par image
     this.controls.enableZoom = false
@@ -137,7 +139,9 @@ export class Nebula {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
-    this.scene.add(new THREE.Points(g, this.starMaterial(0.4)))
+    const mat = this.starMaterial(0.4)
+    this.bgMaterials.push(mat)
+    this.scene.add(new THREE.Points(g, mat))
   }
 
   private buildDust() {
@@ -157,7 +161,9 @@ export class Nebula {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
-    this.scene.add(new THREE.Points(g, this.starMaterial(0.10)))
+    const mat = this.starMaterial(0.10)
+    this.bgMaterials.push(mat)
+    this.scene.add(new THREE.Points(g, mat))
   }
 
   private starMaterial(opacity: number): THREE.ShaderMaterial {
@@ -189,24 +195,24 @@ export class Nebula {
     const pad = 28
     const cv = document.createElement('canvas')
     const ctx = cv.getContext('2d')!
-    const font = '600 44px "Syne", sans-serif'
+    const font = '700 42px "Syne", sans-serif'
     ctx.font = font
     const w = Math.ceil(ctx.measureText(agent).width) + pad * 2
-    cv.width = w
+    cv.width = Math.max(w, 260)
     cv.height = 96
     ctx.font = font
     ctx.textBaseline = 'middle'
     ctx.shadowColor = color
-    ctx.shadowBlur = 18
-    ctx.fillStyle = '#e8edff'
-    ctx.fillText(agent, pad, 40)
+    ctx.shadowBlur = 12
+    ctx.fillStyle = '#dde7ff'
+    ctx.fillText(agent, pad, 38)
     ctx.shadowBlur = 0
-    ctx.font = '300 26px "IBM Plex Mono", monospace'
-    ctx.fillStyle = 'rgba(168, 177, 220, 0.9)'
-    ctx.fillText(`${total} souvenirs`, pad, 76)
+    ctx.font = '400 24px "JetBrains Mono", monospace'
+    ctx.fillStyle = 'rgba(180, 195, 223, 0.88)'
+    ctx.fillText(`${total.toLocaleString('fr-FR')} souvenirs`, pad, 74)
     const tex = new THREE.CanvasTexture(cv)
     tex.colorSpace = THREE.SRGBColorSpace
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.95 })
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.92 })
     const sprite = new THREE.Sprite(mat)
     const scale = 0.055
     sprite.scale.set(cv.width * scale, cv.height * scale, 1)
@@ -317,12 +323,13 @@ export class Nebula {
 
     // arêtes d'intrication
     if (graph.edges.length) {
+      const nodeById = new Map<string, GNode>(nodes.map(n => [n.id, n]))
       const ep: number[] = [], ec: number[] = []
       for (const e of graph.edges) {
         const a = localPos.get(e.s), b = localPos.get(e.t)
         if (!a || !b) continue
         ep.push(a.x, a.y, a.z, b.x, b.y, b.z)
-        const c = new THREE.Color(regionColor(nodes.find(n => n.id === e.s)?.c ?? ''))
+        const c = new THREE.Color(regionColor(nodeById.get(e.s)?.c ?? ''))
         const dim = e.k === 'entangled_with' ? 0.3 : 0.12
         ec.push(c.r * dim, c.g * dim, c.b * dim, c.r * dim, c.g * dim, c.b * dim)
       }
@@ -465,6 +472,7 @@ export class Nebula {
   private onResize = () => {
     this.camera.aspect = innerWidth / innerHeight
     this.camera.updateProjectionMatrix()
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth <= 900 ? 1.5 : 2))
     this.renderer.setSize(innerWidth, innerHeight)
     this.composer.setSize(innerWidth, innerHeight)
   }
@@ -503,16 +511,14 @@ export class Nebula {
     if (this.disposed) return
     const t = this.clock.getElapsedTime()
     for (const p of this.pointClouds) (p.material as THREE.ShaderMaterial).uniforms.uTime.value = t
-    this.scene.traverse(o => {
-      if (o instanceof THREE.Points && (o.material as THREE.ShaderMaterial).uniforms?.uTime && !this.pointClouds.includes(o)) {
-        ;(o.material as THREE.ShaderMaterial).uniforms.uTime.value = t
-      }
-    })
+    for (const m of this.bgMaterials) m.uniforms.uTime.value = t
     // lente respiration des cerveaux
-    let i = 0
-    for (const g of this.brainGroups.values()) {
-      g.rotation.y = Math.sin(t * 0.05 + i * 1.7) * 0.12 + t * 0.048 * this.rotationSpeed
-      i++
+    if (!this.reducedMotion) {
+      let i = 0
+      for (const g of this.brainGroups.values()) {
+        g.rotation.y = Math.sin(t * 0.05 + i * 1.7) * 0.12 + t * 0.048 * this.rotationSpeed
+        i++
+      }
     }
     if (this.focusTarget && this.focusCam) {
       this.controls.target.lerp(this.focusTarget, 0.06)

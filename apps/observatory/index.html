@@ -3,85 +3,131 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#04050c" />
+  <meta name="theme-color" content="#03060d" />
   <title>SynaptiQ · Observatoire des Cerveaux</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400..800&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,300&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2303060d'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='10' fill='none' stroke='%2338e8ff' stroke-width='2.5' transform='rotate(-25 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='10' fill='none' stroke='%2338e8ff' stroke-opacity='.55' stroke-width='2.2' transform='rotate(35 32 32)'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%2338e8ff'/%3E%3C/svg%3E" />
 </head>
 <body>
-  <div id="veil">
+  <div id="veil" role="status" aria-live="polite">
     <div class="veil-core">
-      <div class="veil-pulse"></div>
+      <div class="veil-orbit" aria-hidden="true">
+        <span class="veil-ring"></span>
+        <span class="veil-node"></span>
+      </div>
       <h1>SYNAPTIQ</h1>
       <p id="veil-status">connexion aux cerveaux…</p>
+      <div id="veil-retry" hidden>
+        <button id="veil-retry-btn" type="button" class="retry-btn">Réessayer la connexion</button>
+      </div>
     </div>
   </div>
 
-  <canvas id="scene"></canvas>
-  <div id="grain"></div>
+  <canvas id="scene" aria-label="Nébuleuse 3D des cerveaux SynaptiQ"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="grain" aria-hidden="true"></div>
 
   <header id="topbar">
-    <button id="brains-toggle" aria-label="liste des cerveaux" title="les cerveaux">☰</button>
+    <button id="brains-toggle" type="button" class="icon-btn" aria-label="Afficher ou masquer le panneau latéral" aria-expanded="true" aria-controls="brains" title="Panneau d'exploration"></button>
     <div class="brand">
-      <span class="brand-mark">◉</span>
+      <span class="brand-mark" aria-hidden="true"></span>
       <div class="brand-text">
         <strong>SYNAPTIQ</strong>
-        <em>observatoire des cerveaux</em>
+        <em>Observatoire</em>
       </div>
     </div>
     <div id="searchwrap">
-      <input id="search" type="text" placeholder="interroger la mémoire collective…" autocomplete="off"
-             role="combobox" aria-expanded="false" aria-controls="search-results" aria-label="recherche" />
-      <div id="search-results" hidden role="listbox"></div>
+      <span class="search-icon" aria-hidden="true"></span>
+      <input id="search" type="search" placeholder="Interroger la mémoire collective…" autocomplete="off"
+             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Rechercher un souvenir" />
+      <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      <button id="search-clear" type="button" class="search-clear" hidden aria-label="Effacer la recherche" title="Effacer"></button>
+      <div id="search-results" hidden role="listbox" aria-label="Résultats de recherche"></div>
     </div>
-    <div id="stats"></div>
-    <button id="settings-toggle" aria-label="réglages" title="réglages du rendu">⚙</button>
+    <div id="stats" aria-live="polite"></div>
+    <button id="settings-toggle" type="button" class="icon-btn" aria-label="Réglages du rendu" aria-expanded="false" aria-controls="settings" title="Réglages du rendu"></button>
   </header>
 
-  <section id="settings" hidden aria-label="réglages du rendu">
-    <h2>réglages</h2>
-    <div class="set-row">
-      <label for="set-bloom">lueur</label>
-      <input id="set-bloom" type="range" min="0" max="1.2" step="0.02" />
-      <output>0.42</output>
+  <section id="settings" hidden aria-label="Réglages du rendu">
+    <div class="panel-head">
+      <h2>Réglages du rendu</h2>
+      <button id="settings-close" type="button" class="icon-btn-sm" aria-label="Fermer les réglages" title="Fermer"></button>
     </div>
     <div class="set-row">
-      <label for="set-density">taille des étoiles</label>
-      <input id="set-density" type="range" min="0.4" max="2" step="0.05" />
-      <output>1.00</output>
+      <label for="set-bloom">Lueur bioluminescente</label>
+      <div class="set-ctrl">
+        <input id="set-bloom" type="range" min="0" max="1.2" step="0.02" />
+        <output>0.42</output>
+      </div>
     </div>
     <div class="set-row">
-      <label for="set-rotation">rotation</label>
-      <input id="set-rotation" type="range" min="0" max="2" step="0.05" />
-      <output>0.25</output>
+      <label for="set-density">Taille des étoiles</label>
+      <div class="set-ctrl">
+        <input id="set-density" type="range" min="0.4" max="2" step="0.05" />
+        <output>1.00</output>
+      </div>
     </div>
-    <button id="set-reset">réinitialiser</button>
+    <div class="set-row">
+      <label for="set-rotation">Rotation orbitale</label>
+      <div class="set-ctrl">
+        <input id="set-rotation" type="range" min="0" max="2" step="0.05" />
+        <output>0.25</output>
+      </div>
+    </div>
+    <button id="set-reset" type="button">Réinitialiser</button>
   </section>
 
-  <nav id="crumb" aria-label="fil d'Ariane"></nav>
-  <div id="tooltip" aria-hidden="true"></div>
+  <nav id="crumb" aria-label="Fil d'Ariane"></nav>
+  <div id="tooltip" role="tooltip" aria-hidden="true"></div>
+  <div id="drawer-backdrop" hidden aria-hidden="true"></div>
 
-  <nav id="brains">
-    <h2>les cerveaux</h2>
-    <ul id="brain-list"></ul>
-  </nav>
+  <aside id="brains" aria-label="Panneau d'exploration">
+    <div class="dock-tabs" role="tablist" aria-label="Vues du panneau">
+      <button type="button" class="dock-tab active" role="tab" aria-selected="true" aria-controls="tab-brains" data-tab="brains">
+        <span class="tab-ic" data-ic="brain"></span>
+        <span>Cerveaux</span>
+        <span id="brains-count" class="tab-badge"></span>
+      </button>
+      <button type="button" class="dock-tab" role="tab" aria-selected="false" aria-controls="tab-filters" data-tab="filters">
+        <span class="tab-ic" data-ic="filter"></span>
+        <span>Régions</span>
+        <span id="filters-badge" class="tab-badge accent" hidden></span>
+      </button>
+    </div>
 
-  <aside id="legend">
-    <h2>régions</h2>
-    <ul id="legend-list"></ul>
+    <div id="tab-brains" class="dock-panel" role="tabpanel">
+      <ul id="brain-list"></ul>
+    </div>
+
+    <div id="tab-filters" class="dock-panel" role="tabpanel" hidden>
+      <section id="legend" aria-label="Filtrer par région cérébrale">
+        <div class="legend-head">
+          <h2>Régions cérébrales</h2>
+          <button id="legend-reset" type="button" class="ghost-link" hidden>Tout afficher</button>
+        </div>
+        <ul id="legend-list"></ul>
+      </section>
+    </div>
   </aside>
 
-  <section id="detail" hidden>
+  <div id="empty-filter-banner" hidden role="status" aria-live="polite">
+    <span>Aucun souvenir visible avec les régions sélectionnées.</span>
+    <button id="empty-filter-reset" type="button" class="ghost-link">Tout afficher</button>
+  </div>
+
+  <section id="detail" hidden aria-label="Détail du souvenir">
     <div id="detail-grip" aria-hidden="true"></div>
-    <button id="detail-close" aria-label="fermer">✕</button>
+    <button id="detail-close" type="button" class="icon-btn" aria-label="Fermer le détail" title="Fermer"></button>
     <div id="detail-body"></div>
   </section>
 
-  <footer id="hint">
-    <span>glisser · orbite</span><span>molette / pincer · plongée</span><span>clic · souvenir</span><span>échap · retour</span><span>/ · recherche</span>
+  <footer id="hint" aria-hidden="true">
+    <span>Glisser · orbite</span><span>Molette · plongée</span><span>Clic · souvenir</span><span>Échap · retour</span><span>/ · recherche</span>
   </footer>
+
+  <div id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>
