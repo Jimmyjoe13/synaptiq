@@ -1,0 +1,15 @@
+:80 {
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy observatory-api:8010
+	}
+	handle /health {
+		reverse_proxy observatory-api:8010
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

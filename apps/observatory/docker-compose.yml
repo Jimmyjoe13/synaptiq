@@ -1,0 +1,28 @@
+# SynaptiQ Observatory — frontend + BFF graphe, tailnet uniquement.
+# Déploiement : /opt/synaptiq-observatory sur l'instance OCI.
+services:
+  observatory-api:
+    build: ./server
+    container_name: synaptiq-observatory-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      SYNAPTIQ_TENANT: ${SYNAPTIQ_TENANT:-default}
+    networks: [synaptiq]
+    # aucune publication de port : seul le web l'atteint
+
+  observatory-web:
+    image: caddy:2-alpine
+    container_name: synaptiq-observatory-web
+    restart: unless-stopped
+    volumes:
+      - ./dist:/srv:ro
+      - ./Caddyfile.web:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8081:80"   # boucle locale uniquement, exposé au tailnet par tailscale serve
+    networks: [synaptiq]
+
+networks:
+  synaptiq:
+    external: true
+    name: synaptiq_synaptiq-network
