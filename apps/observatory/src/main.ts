@@ -8,6 +8,7 @@ import {
   iconArrowRight,
   iconBrain,
   iconBrandMark,
+  iconCamera,
   iconCheck,
   iconChevronRight,
   iconClock,
@@ -15,6 +16,7 @@ import {
   iconCopy,
   iconEye,
   iconFilter,
+  iconHelp,
   iconLink,
   iconMenu,
   iconPulse,
@@ -86,6 +88,7 @@ interface Settings {
   clusterOrbit: number
   galaxyOrbit: number
   showOrbits: boolean
+  theme: 'dark' | 'light'
 }
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches
 const DEFAULTS: Settings = {
@@ -97,8 +100,10 @@ const DEFAULTS: Settings = {
   clusterOrbit: REDUCED_MOTION ? 0 : 0.30,
   galaxyOrbit: REDUCED_MOTION ? 0 : 0.22,
   showOrbits: true,
+  theme: 'dark',
 }
 const SETTINGS_KEY = 'synaptiq-observatory:settings'
+const ONBOARDING_KEY = 'synaptiq-observatory:onboarded'
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
@@ -149,6 +154,11 @@ function initIcons() {
   $('.brand-mark').innerHTML = iconBrandMark(22)
   brainsToggle.innerHTML = iconMenu(18)
   settingsToggle.innerHTML = iconSliders(18)
+  $('#export-btn').innerHTML = iconCamera(17)
+  $('#help-toggle').innerHTML = iconHelp(17)
+  $('#set-export-png').innerHTML = `${iconCamera(15)}<span>Exporter la vue PNG</span>`
+  $('#set-open-guide').innerHTML = `${iconHelp(15)}<span>Guide rapide</span>`
+  $('#ob-close').innerHTML = iconClose(15)
   $('.search-icon').innerHTML = iconSearch(16)
   searchClear.innerHTML = iconClose(15)
   $('#settings-close').innerHTML = iconClose(16)
@@ -737,6 +747,105 @@ document.addEventListener('click', e => {
   }
 })
 
+/* ── thème clair / sombre ── */
+function applyTheme(theme: 'dark' | 'light') {
+  document.documentElement.dataset.theme = theme
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#eef2f7' : '#03060d')
+  nebula?.setTheme(theme)
+  minimap?.setTheme(theme)
+}
+
+/* ── export PNG de la vue 3D ── */
+function exportViewPNG() {
+  if (!nebula) return
+  try {
+    const rawUrl = nebula.capturePNG()
+    const img = new Image()
+    img.onload = () => {
+      const cv = document.createElement('canvas')
+      cv.width = img.width
+      cv.height = img.height
+      const ctx = cv.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+
+      const isLight = document.documentElement.dataset.theme === 'light'
+      const label = `SYNAPTIQ · OBSERVATOIRE · ${focused ?? 'constellation'} · ${new Date().toLocaleDateString('fr-FR')}`
+      ctx.font = '500 13px "JetBrains Mono", monospace'
+      const tw = ctx.measureText(label).width
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.84)' : 'rgba(6, 10, 22, 0.78)'
+      ctx.fillRect(16, cv.height - 42, tw + 24, 28)
+      ctx.fillStyle = isLight ? '#0f172a' : '#dce7ff'
+      ctx.fillText(label, 28, cv.height - 23)
+
+      const scope = (focused ?? 'constellation').replace(/[^a-z0-9_-]+/gi, '-')
+      const dateStr = new Date().toISOString().slice(0, 10)
+      const a = document.createElement('a')
+      a.href = cv.toDataURL('image/png')
+      a.download = `synaptiq-observatoire-${scope}-${dateStr}.png`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      toast('Capture PNG enregistrée')
+    }
+    img.src = rawUrl
+  } catch (e) {
+    toast('Impossible d’exporter la capture : ' + (e as Error).message, true)
+  }
+}
+
+/* ── onboarding discret au premier lancement ── */
+const ONBOARDING_STEPS = [
+  {
+    title: 'Naviguer la constellation',
+    text: 'Glissez pour orbiter, utilisez la molette ou pincez pour plonger. Cliquez un cerveau ou le Radar pour y voler directement.',
+  },
+  {
+    title: 'Rechercher & filtrer',
+    text: 'Appuyez sur / pour interroger tous les souvenirs, filtrez par date, importance ou région, ou activez le mode 24 h.',
+  },
+  {
+    title: 'Mécanique céleste & outils',
+    text: 'Ouvrez Réglages pour piloter la gravité et les orbites (étoiles, amas, galaxies), basculer le thème clair ou exporter en PNG.',
+  },
+]
+
+const obEl = $('#onboarding')
+let obStep = 0
+
+function renderOnboardingStep() {
+  const step = ONBOARDING_STEPS[obStep]
+  $('#ob-step-badge').textContent = `${obStep + 1} / ${ONBOARDING_STEPS.length}`
+  $('#ob-title').textContent = step.title
+  $('#ob-text').textContent = step.text
+  $('#ob-next').textContent = obStep === ONBOARDING_STEPS.length - 1 ? 'Explorer' : 'Suivant'
+  document.querySelectorAll('.ob-dot').forEach((d, idx) => d.classList.toggle('active', idx === obStep))
+}
+
+function openOnboarding(startAt = 0) {
+  obStep = startAt
+  renderOnboardingStep()
+  obEl.hidden = false
+}
+
+function closeOnboarding() {
+  obEl.hidden = true
+  try { localStorage.setItem(ONBOARDING_KEY, '1') } catch { /* stockage indisponible */ }
+}
+
+function wireOnboarding() {
+  $('#ob-next').addEventListener('click', () => {
+    if (obStep < ONBOARDING_STEPS.length - 1) { obStep++; renderOnboardingStep() }
+    else closeOnboarding()
+  })
+  $('#ob-skip').addEventListener('click', closeOnboarding)
+  $('#ob-close').addEventListener('click', closeOnboarding)
+  $('#help-toggle').addEventListener('click', () => openOnboarding(0))
+  $('#set-open-guide').addEventListener('click', () => { setSettingsOpen(false); openOnboarding(0) })
+  $('#export-btn').addEventListener('click', exportViewPNG)
+  $('#set-export-png').addEventListener('click', exportViewPNG)
+}
+
 /* ── panneau de réglages ── */
 function setSettingsOpen(open: boolean) {
   settingsPanel.hidden = !open
@@ -759,6 +868,7 @@ function wireSettings() {
     { id: 'set-galaxy-orbit', key: 'galaxyOrbit', apply: v => nebula?.setGalaxyOrbit(v) },
   ]
   const showOrbitsInput = $<HTMLInputElement>('#set-show-orbits')
+  const lightThemeInput = $<HTMLInputElement>('#set-light-theme')
 
   const sync = () => {
     for (const row of rows) {
@@ -770,6 +880,8 @@ function wireSettings() {
     }
     showOrbitsInput.checked = s.showOrbits
     nebula?.setShowOrbits(s.showOrbits)
+    lightThemeInput.checked = s.theme === 'light'
+    applyTheme(s.theme)
   }
   for (const row of rows) {
     const input = $<HTMLInputElement>('#' + row.id)
@@ -786,6 +898,11 @@ function wireSettings() {
     nebula?.setShowOrbits(s.showOrbits)
     saveSettings(s)
   })
+  lightThemeInput.addEventListener('change', () => {
+    s.theme = lightThemeInput.checked ? 'light' : 'dark'
+    applyTheme(s.theme)
+    saveSettings(s)
+  })
   $('#set-reset').addEventListener('click', () => {
     Object.assign(s, DEFAULTS)
     saveSettings(s)
@@ -799,6 +916,7 @@ addEventListener('keydown', e => {
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return }
   if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return }
   if (e.key === 'Escape') {
+    if (!obEl.hidden) { closeOnboarding(); return }
     if (!searchResults.hidden) { hideResults(); return }
     if (!settingsPanel.hidden) { setSettingsOpen(false); return }
     if (isMobile() && brainsPanel.classList.contains('open')) { setDrawerOpen(false); return }
@@ -839,13 +957,13 @@ async function boot() {
         p => { if (p) void openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
         agent => focusBrainUI(agent),
       )
-      wireSettings()
       minimap = new Minimap(
         $<HTMLCanvasElement>('#minimap-canvas'),
         $('#minimap-caption'),
         () => nebula!.getRadarSnapshot(),
         agent => focusBrainUI(agent),
       )
+      wireSettings()
       window.setInterval(() => {
         if (!minimap || isMobile() || minimapEl.classList.contains('collapsed') || !detail.hidden) return
         minimap.render()
@@ -878,6 +996,9 @@ async function boot() {
     await Promise.all([worker(), worker()])
     veil.classList.add('gone')
     minimap?.render()
+    if (done > 0 && localStorage.getItem(ONBOARDING_KEY) !== '1') {
+      openOnboarding(0)
+    }
     if (!done) {
       toast('Aucun cerveau chargé — vérifiez l’API', true)
       veilRetry.hidden = false
@@ -895,5 +1016,6 @@ async function boot() {
 initIcons()
 wireDock()
 wireFilters()
+wireOnboarding()
 veilRetryBtn.addEventListener('click', () => { void boot() })
 void boot()

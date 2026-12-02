@@ -52,6 +52,8 @@
       <span class="pill-label">24 h</span>
       <span id="recent-count" class="tab-badge accent" hidden></span>
     </button>
+    <button id="export-btn" type="button" class="icon-btn desktop-only" aria-label="Exporter la vue en PNG" title="Exporter la vue en PNG"></button>
+    <button id="help-toggle" type="button" class="icon-btn desktop-only" aria-label="Guide rapide de l'Observatoire" title="Guide rapide"></button>
     <button id="settings-toggle" type="button" class="icon-btn" aria-label="Réglages du rendu" aria-expanded="false" aria-controls="settings" title="Réglages du rendu"></button>
   </header>
 
@@ -83,6 +85,11 @@
           <output>0.25</output>
         </div>
       </div>
+      <label class="set-toggle" for="set-light-theme">
+        <span>Thème clair (Albâtre)</span>
+        <input id="set-light-theme" type="checkbox" role="switch" />
+        <span class="toggle-track" aria-hidden="true"></span>
+      </label>
 
       <h3 class="set-group-title">Mécanique céleste</h3>
       <div class="set-row">
@@ -118,6 +125,10 @@
         <input id="set-show-orbits" type="checkbox" role="switch" checked />
         <span class="toggle-track" aria-hidden="true"></span>
       </label>
+
+      <h3 class="set-group-title">Outils</h3>
+      <button id="set-export-png" type="button" class="set-action-btn"></button>
+      <button id="set-open-guide" type="button" class="set-action-btn"></button>
     </div>
     <button id="set-reset" type="button">Réinitialiser tout</button>
   </section>
@@ -203,6 +214,24 @@
     <div id="detail-grip" aria-hidden="true"></div>
     <button id="detail-close" type="button" class="icon-btn" aria-label="Fermer le détail" title="Fermer"></button>
     <div id="detail-body"></div>
+  </section>
+
+  <section id="onboarding" hidden role="dialog" aria-modal="false" aria-label="Guide rapide de l'Observatoire">
+    <div class="ob-head">
+      <span id="ob-step-badge" class="ob-badge">1 / 3</span>
+      <h2 id="ob-title"></h2>
+      <button id="ob-close" type="button" class="icon-btn-sm" aria-label="Fermer le guide rapide" title="Fermer"></button>
+    </div>
+    <p id="ob-text"></p>
+    <div class="ob-foot">
+      <div class="ob-dots" aria-hidden="true">
+        <span class="ob-dot"></span><span class="ob-dot"></span><span class="ob-dot"></span>
+      </div>
+      <div class="ob-actions">
+        <button id="ob-skip" type="button" class="ob-btn-ghost">Ignorer</button>
+        <button id="ob-next" type="button" class="ob-btn-primary">Suivant</button>
+      </div>
+    </div>
   </section>
 
   <footer id="hint" aria-hidden="true">

@@ -10,6 +10,7 @@ export class Minimap {
   private hitPoints: { agent: string; px: number; py: number }[] = []
   private hoveredAgent: string | null = null
   private size = 164
+  private theme: 'dark' | 'light' = 'dark'
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -60,6 +61,11 @@ export class Minimap {
     this.onSelectBrain(agent)
   }
 
+  setTheme(theme: 'dark' | 'light') {
+    this.theme = theme
+    this.render()
+  }
+
   render() {
     const snap = this.getSnapshot()
     const ctx = this.ctx
@@ -68,18 +74,19 @@ export class Minimap {
     const cy = s * 0.5
     const pad = 16
     const scale = (s * 0.5 - pad) / Math.max(snap.maxExtent, 40)
+    const isLight = this.theme === 'light'
 
     ctx.clearRect(0, 0, s, s)
 
     // cercles concentriques & axes discrets
-    ctx.strokeStyle = 'rgba(148, 184, 232, 0.11)'
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 184, 232, 0.11)'
     ctx.lineWidth = 1
     for (const frac of [0.33, 0.66, 1.0]) {
       ctx.beginPath()
       ctx.arc(cx, cy, (s * 0.5 - pad) * frac, 0, Math.PI * 2)
       ctx.stroke()
     }
-    ctx.strokeStyle = 'rgba(148, 184, 232, 0.07)'
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 184, 232, 0.07)'
     ctx.beginPath()
     ctx.moveTo(cx, pad * 0.5)
     ctx.lineTo(cx, s - pad * 0.5)
@@ -96,7 +103,7 @@ export class Minimap {
     const fov = 0.44
     const coneLen = 36
     ctx.save()
-    ctx.fillStyle = 'rgba(56, 232, 255, 0.12)'
+    ctx.fillStyle = isLight ? 'rgba(2, 132, 199, 0.18)' : 'rgba(56, 232, 255, 0.12)'
     ctx.beginPath()
     ctx.moveTo(camPx, camPy)
     ctx.arc(camPx, camPy, coneLen, ang - fov, ang + fov)
@@ -104,7 +111,7 @@ export class Minimap {
     ctx.fill()
     ctx.restore()
 
-    ctx.fillStyle = '#38e8ff'
+    ctx.fillStyle = isLight ? '#0284c7' : '#38e8ff'
     ctx.beginPath()
     ctx.arc(camPx, camPy, 2.4, 0, Math.PI * 2)
     ctx.fill()
@@ -118,14 +125,14 @@ export class Minimap {
       this.hitPoints.push({ agent: b.agent, px, py })
 
       if (b.focused || this.hoveredAgent === b.agent) {
-        ctx.strokeStyle = 'rgba(56, 232, 255, 0.72)'
+        ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.82)' : 'rgba(56, 232, 255, 0.72)'
         ctx.lineWidth = 1.5
         ctx.beginPath()
         ctx.arc(px, py, r + 3.5, 0, Math.PI * 2)
         ctx.stroke()
       }
       if (b.recentCount > 0) {
-        ctx.strokeStyle = 'rgba(245, 185, 99, 0.68)'
+        ctx.strokeStyle = isLight ? 'rgba(180, 83, 9, 0.78)' : 'rgba(245, 185, 99, 0.68)'
         ctx.lineWidth = 1.1
         ctx.beginPath()
         ctx.arc(px, py, r + 1.8, 0, Math.PI * 2)

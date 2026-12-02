@@ -13,6 +13,29 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
+## Observatoire des Cerveaux — refonte UI/UX ambitieuse (02/12/2026)
+
+Hors versionnement moteur : refonte complète du frontend `apps/observatory` en 4 chantiers
+livrés et validés sur la production (`https://<FQDN_TAILNET>:8443`), sans aucune
+modification du moteur ni du BFF lecture seule.
+
+- **Chantier A — Identité abyssale & accessibilité WCAG AA** (`ec346e6`) : pairing `Syne` +
+  `Plus Jakarta Sans` + `JetBrains Mono`, spectre calibré, icônes SVG inline (`icons.ts`),
+  dock latéral unifié et repliable (Cerveaux / Filtres), skeleton loaders, copie d'ID,
+  cibles tactiles ≥ 44 px, support `prefers-reduced-motion` et `prefers-reduced-transparency`.
+- **Chantier B — Mécanique céleste réglable, motion design & LOD** (`be6be79`) : nouveaux
+  réglages **Gravité**, **Orbite des étoiles**, **Orbite des amas**, **Orbite des galaxies**
+  et **Tracés orbitaux** (géométrie indexée partagée étoiles/synapses, suivi caméra au focus) ;
+  easing cinématique `easeInOutCubic`, hover magnétique GPU, halos `InstancedMesh`, LOD
+  synapses et déconfliction verticale des étiquettes 3D.
+- **Chantier C — Exploration avancée** (`da25e05`) : mode **Activité récente (24 h)** pulsé
+  en shader, filtres combinés (régions + fenêtre temporelle + importance minimale), **Radar
+  tactique 2D** (`minimap.ts`) et **Historique** Précédent / Suivant (`Alt+←` / `Alt+→`).
+- **Chantier D — Finitions produit** : **onboarding** discret en 3 étapes, **export PNG**
+  de la vue 3D avec cartouche daté, et **thème clair optionnel (*Albâtre Minéral*)**.
+- Validé Playwright desktop `1440×900` + mobile `390×844` sur la prod déployée : 0 erreur
+  console, zones saturées `0,0025 % – 0,0102 %` (`< 0,1 %`), 0 chevauchement d'étiquettes.
+
 ## Observatoire des Cerveaux — frontend 3D lecture seule (02/12/2026)
 
 Hors versionnement moteur : nouveau composant `apps/observatory`, aucun changement

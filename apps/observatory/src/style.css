@@ -689,6 +689,67 @@ button, input { font: inherit; color: inherit; }
 }
 #set-reset:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 
+/* ── boutons d'action outils dans réglages ── */
+.set-action-btn {
+  width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 0.48rem;
+  margin-bottom: 0.45rem; padding: 0 0.85rem; border-radius: var(--r-ctrl);
+  background: var(--surface-card); border: 1px solid var(--line);
+  color: var(--text); font-family: var(--font-mono); font-size: 0.74rem;
+  cursor: pointer; transition: border-color 0.16s, background 0.16s, color 0.16s;
+}
+.set-action-btn:hover { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+/* ── carte d'onboarding discrète ── */
+#onboarding {
+  position: fixed; bottom: 2.8rem; left: 50%; transform: translateX(-50%); z-index: 38;
+  width: min(440px, calc(100vw - 1.5rem));
+  padding: 1.05rem 1.15rem; border-radius: var(--r-panel);
+  background: var(--surface-strong); border: 1px solid var(--accent-line);
+  box-shadow: inset 0 1px 0 var(--specular), 0 18px 46px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(20px);
+}
+#onboarding[hidden] { display: none; }
+.ob-head {
+  display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.55rem;
+}
+.ob-badge {
+  font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500;
+  padding: 0.16rem 0.52rem; border-radius: var(--r-pill);
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent);
+  flex: none;
+}
+.ob-head h2 {
+  font-family: var(--font-display); font-size: 0.96rem; font-weight: 700;
+  color: var(--text); flex: 1;
+}
+#onboarding p {
+  font-size: 0.84rem; line-height: 1.58; color: var(--dim); margin-bottom: 0.95rem;
+}
+.ob-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+}
+.ob-dots { display: flex; gap: 0.35rem; }
+.ob-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--line-hot);
+  transition: width 0.2s, background 0.2s;
+}
+.ob-dot.active { width: 18px; border-radius: 999px; background: var(--accent); }
+.ob-actions { display: flex; align-items: center; gap: 0.45rem; }
+.ob-btn-ghost {
+  min-height: 44px; padding: 0 0.8rem; border-radius: var(--r-ctrl);
+  background: transparent; border: 1px solid transparent;
+  color: var(--dim); font-family: var(--font-mono); font-size: 0.74rem; cursor: pointer;
+}
+.ob-btn-ghost:hover { color: var(--text); background: var(--surface-card); }
+.ob-btn-primary {
+  min-height: 44px; padding: 0 1.05rem; border-radius: var(--r-ctrl);
+  background: var(--accent-soft); border: 1px solid var(--accent);
+  color: var(--text); font-family: var(--font-mono); font-size: 0.74rem; font-weight: 500; cursor: pointer;
+  transition: background 0.16s, transform 0.12s;
+}
+.ob-btn-primary:hover { background: rgba(56, 232, 255, 0.22); }
+.ob-btn-primary:active { transform: scale(0.97); }
+
 /* ── aide clavier bas d'écran ── */
 #hint {
   position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%); z-index: 9;
@@ -757,6 +818,7 @@ body.detail-open #minimap {
 
 /* ═══ mobile / tactile (<= 900px) ═══ */
 @media (max-width: 900px) {
+  .desktop-only { display: none; }
   #topbar { padding: 0 0.75rem; gap: 0.45rem; height: 58px; }
   .brand-text em { display: none; }
   .brand-text strong { font-size: 0.86rem; letter-spacing: 0.18em; }
@@ -811,6 +873,7 @@ body.detail-open #minimap {
   }
 
   #settings { top: 64px; right: 0.75rem; width: min(88vw, 290px); }
+  #onboarding { bottom: calc(0.9rem + env(safe-area-inset-bottom)); }
   #empty-filter-banner { top: 112px; width: calc(100vw - 1.5rem); justify-content: space-between; font-size: 0.76rem; }
   #hint { display: none; }
   #tooltip { display: none; }
@@ -820,11 +883,88 @@ body.detail-open #minimap {
   .brand-text { display: none; }
 }
 
+/* ═══ thème clair optionnel : Albâtre Minéral ═══ */
+:root[data-theme="light"] {
+  --ink: #eef2f7;
+  --ink-2: #e2e8f0;
+  --surface: rgba(248, 250, 253, 0.88);
+  --surface-strong: rgba(255, 255, 255, 0.96);
+  --surface-card: rgba(15, 23, 42, 0.048);
+  --line: rgba(15, 23, 42, 0.14);
+  --line-hot: rgba(15, 23, 42, 0.30);
+  --specular: rgba(255, 255, 255, 0.85);
+
+  --text: #0f172a;
+  --dim: #334155;
+  --faint: #475569;
+
+  --accent: #0284c7;
+  --accent-soft: rgba(2, 132, 199, 0.12);
+  --accent-line: rgba(2, 132, 199, 0.44);
+  --warm: #b45309;
+  --danger: #dc2626;
+}
+:root[data-theme="light"] #topbar {
+  background: linear-gradient(to bottom, rgba(238, 242, 247, 0.94), rgba(238, 242, 247, 0.55) 75%, transparent);
+}
+:root[data-theme="light"] #vignette {
+  background: radial-gradient(ellipse 76% 76% at 50% 50%, transparent 48%, rgba(148, 163, 184, 0.24) 100%);
+}
+:root[data-theme="light"] #grain { opacity: 0.02; }
+:root[data-theme="light"] #veil {
+  background: radial-gradient(ellipse 75% 60% at 50% 45%, #f8fafc 0%, #e2e8f0 74%);
+}
+:root[data-theme="light"] .glass,
+:root[data-theme="light"] #crumb,
+:root[data-theme="light"] .nav-history,
+:root[data-theme="light"] #brains,
+:root[data-theme="light"] #detail,
+:root[data-theme="light"] #settings,
+:root[data-theme="light"] #search,
+:root[data-theme="light"] #search-results,
+:root[data-theme="light"] #tooltip,
+:root[data-theme="light"] #empty-filter-banner,
+:root[data-theme="light"] #minimap,
+:root[data-theme="light"] #onboarding {
+  box-shadow: inset 0 1px 0 var(--specular), 0 12px 32px rgba(15, 23, 42, 0.10);
+}
+:root[data-theme="light"] .dock-tabs,
+:root[data-theme="light"] .minimap-head {
+  background: rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"] .comp-label {
+  background: rgba(255, 255, 255, 0.90);
+  border-color: var(--line);
+}
+:root[data-theme="light"] .toast {
+  background: #0f172a;
+  color: #f8fafc;
+}
+:root[data-theme="light"] #drawer-backdrop {
+  background: rgba(15, 23, 42, 0.28);
+}
+
 /* ═══ préférences système d'accessibilité ═══ */
 @media (prefers-reduced-transparency: reduce) {
-  .glass, #crumb, .nav-history, #brains, #detail, #settings, #search, #search-results, #tooltip, #empty-filter-banner, #minimap, .icon-btn, .pill-toggle {
+  .glass, #crumb, .nav-history, #brains, #detail, #settings, #search, #search-results, #tooltip, #empty-filter-banner, #minimap, #onboarding, .icon-btn, .pill-toggle {
     background: #080e1c;
     backdrop-filter: none;
+  }
+  :root[data-theme="light"] .glass,
+  :root[data-theme="light"] #crumb,
+  :root[data-theme="light"] .nav-history,
+  :root[data-theme="light"] #brains,
+  :root[data-theme="light"] #detail,
+  :root[data-theme="light"] #settings,
+  :root[data-theme="light"] #search,
+  :root[data-theme="light"] #search-results,
+  :root[data-theme="light"] #tooltip,
+  :root[data-theme="light"] #empty-filter-banner,
+  :root[data-theme="light"] #minimap,
+  :root[data-theme="light"] #onboarding,
+  :root[data-theme="light"] .icon-btn,
+  :root[data-theme="light"] .pill-toggle {
+    background: #ffffff;
   }
 }
 

@@ -77,6 +77,9 @@ interface BrainSim {
   orbitBaseY: number
   orbitAngularSpeed: number
   galaxyOrbitRing: THREE.LineLoop | null
+  galaxyOrbitMat: THREE.LineBasicMaterial | null
+  clusterOrbitMat: THREE.LineBasicMaterial
+  coreMeshMat: THREE.MeshBasicMaterial
   instanceIdx: number
   topColor: THREE.Color
   topColorCss: string
@@ -136,6 +139,7 @@ export class Nebula {
   private hovered: PickResult | null = null
   private filters: NodeFilterState = { hiddenRegions: new Set(), maxAgeHours: null, minImportance: 0 }
   private recentMode = false
+  private theme: 'dark' | 'light' = 'dark'
   private onHover: (p: PickResult | null) => void
   private onPick: (p: PickResult | null) => void
   private onBrainClick: (agent: string) => void
@@ -280,6 +284,7 @@ export class Nebula {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
     const mat = this.starMaterial(0.4)
+    mat.userData.baseOpacity = 0.4
     this.bgMaterials.push(mat)
     this.scene.add(new THREE.Points(g, mat))
   }
@@ -302,6 +307,7 @@ export class Nebula {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3))
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
     const mat = this.starMaterial(0.10)
+    mat.userData.baseOpacity = 0.10
     this.bgMaterials.push(mat)
     this.scene.add(new THREE.Points(g, mat))
   }
@@ -331,31 +337,37 @@ export class Nebula {
   }
 
   /* ── étiquette nom de cerveau (sprite 3D) ── */
-  private makeNameSprite(agent: string, total: number, color: string): THREE.Sprite {
+  private renderNameTexture(agent: string, total: number, color: string, light: boolean): { tex: THREE.CanvasTexture; w: number; h: number } {
     const pad = 28
     const cv = document.createElement('canvas')
     const ctx = cv.getContext('2d')!
     const font = '700 42px "Syne", sans-serif'
     ctx.font = font
-    const w = Math.ceil(ctx.measureText(agent).width) + pad * 2
-    cv.width = Math.max(w, 260)
-    cv.height = 96
+    const w = Math.max(Math.ceil(ctx.measureText(agent).width) + pad * 2, 260)
+    const h = 96
+    cv.width = w
+    cv.height = h
     ctx.font = font
     ctx.textBaseline = 'middle'
-    ctx.shadowColor = color
-    ctx.shadowBlur = 12
-    ctx.fillStyle = '#dde7ff'
+    ctx.shadowColor = light ? 'rgba(15, 23, 42, 0.14)' : color
+    ctx.shadowBlur = light ? 6 : 12
+    ctx.fillStyle = light ? '#0f172a' : '#dde7ff'
     ctx.fillText(agent, pad, 38)
     ctx.shadowBlur = 0
     ctx.font = '400 24px "JetBrains Mono", monospace'
-    ctx.fillStyle = 'rgba(180, 195, 223, 0.88)'
+    ctx.fillStyle = light ? 'rgba(51, 65, 85, 0.92)' : 'rgba(180, 195, 223, 0.88)'
     ctx.fillText(`${total.toLocaleString('fr-FR')} souvenirs`, pad, 74)
     const tex = new THREE.CanvasTexture(cv)
     tex.colorSpace = THREE.SRGBColorSpace
+    return { tex, w, h }
+  }
+
+  private makeNameSprite(agent: string, total: number, color: string, light = false): THREE.Sprite {
+    const { tex, w, h } = this.renderNameTexture(agent, total, color, light)
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.92 })
     const sprite = new THREE.Sprite(mat)
     const scale = 0.055
-    sprite.scale.set(cv.width * scale, cv.height * scale, 1)
+    sprite.scale.set(w * scale, h * scale, 1)
     return sprite
   }
 
@@ -481,8 +493,12 @@ export class Nebula {
     g.setAttribute('aAgeHours', new THREE.BufferAttribute(ageHours, 1))
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), radius * 3.0)
 
+    const isLight = this.theme === 'light'
     const pointMat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: isLight ? THREE.NormalBlending : THREE.AdditiveBlending,
+      vertexColors: true,
       uniforms: {
         uTime: { value: 0 },
         uSelected: { value: -1 },
@@ -490,6 +506,7 @@ export class Nebula {
         uDim: { value: 1 },
         uScale: { value: this.pointScale },
         uRecentMode: { value: this.recentMode ? 1 : 0 },
+        uLight: { value: isLight ? 1 : 0 },
       },
       vertexShader: `
         attribute float aSize; attribute float aPhase; attribute float aId; attribute float aAgeHours;
@@ -509,7 +526,7 @@ export class Nebula {
         }`,
       fragmentShader: `
         varying vec3 vColor; varying float vSel; varying float vHov; varying float vRecent;
-        uniform float uDim; uniform float uRecentMode;
+        uniform float uDim; uniform float uRecentMode; uniform float uLight;
         void main() {
           float d = length(gl_PointCoord - 0.5);
           float core = smoothstep(0.5, 0.02, d);
@@ -517,9 +534,14 @@ export class Nebula {
           float ring = smoothstep(0.50, 0.43, d) * smoothstep(0.31, 0.39, d) * max(vHov, vSel) * 0.65;
           float recRing = uRecentMode * vRecent * smoothstep(0.50, 0.40, d) * smoothstep(0.28, 0.36, d) * 0.42;
           float recDim = mix(1.0, mix(0.18, 1.0, max(vRecent, step(0.5, vSel))), uRecentMode);
-          vec3 baseC = mix(vColor, vec3(0.96, 0.72, 0.38), uRecentMode * vRecent * 0.38);
-          vec3 c = mix(baseC, vec3(0.88, 0.96, 1.0), max(vSel * 0.52, vHov * 0.35));
-          gl_FragColor = vec4(c, (core + halo + ring + recRing) * uDim * recDim);
+          vec3 darkBase = mix(vColor, vec3(0.96, 0.72, 0.38), uRecentMode * vRecent * 0.38);
+          vec3 lightBase = mix(vColor * 0.58, vec3(0.75, 0.42, 0.06), uRecentMode * vRecent * 0.55);
+          vec3 baseC = mix(darkBase, lightBase, uLight);
+          vec3 hiC = mix(vec3(0.88, 0.96, 1.0), vec3(0.02, 0.35, 0.58), uLight);
+          vec3 c = mix(baseC, hiC, max(vSel * 0.55, vHov * 0.38));
+          float alpha = (core + halo + ring + recRing) * uDim * recDim;
+          if (uLight > 0.5) alpha = min(1.0, alpha * 1.15);
+          gl_FragColor = vec4(c, alpha);
         }`,
     })
     const points = new THREE.Points(g, pointMat)
@@ -550,7 +572,7 @@ export class Nebula {
           vertexColors: true,
           transparent: true,
           opacity: 0.20,
-          blending: THREE.AdditiveBlending,
+          blending: isLight ? THREE.NormalBlending : THREE.AdditiveBlending,
           depthWrite: false,
         })
         lines = new THREE.LineSegments(eg, lineMat)
@@ -561,13 +583,13 @@ export class Nebula {
 
     // cœur lumineux du cerveau (calibré pour éviter toute saturation)
     const coreGeo = new THREE.SphereGeometry(radius * 0.048, 16, 16)
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0x7fa4d8, transparent: true, opacity: 0.48 })
+    const coreMat = new THREE.MeshBasicMaterial({ color: isLight ? 0x3b6ea8 : 0x7fa4d8, transparent: true, opacity: 0.48 })
     group.add(new THREE.Mesh(coreGeo, coreMat))
 
     // nom du cerveau flottant au-dessus de la galaxie
     const topComp = [...comps].sort((a, b) => (byCompartment.get(b)?.length ?? 0) - (byCompartment.get(a)?.length ?? 0))[0]
     const topColor = regionColor(topComp ?? '')
-    const nameSprite = this.makeNameSprite(agent, nodes.length, topColor)
+    const nameSprite = this.makeNameSprite(agent, nodes.length, topColor, isLight)
     nameSprite.position.set(0, radius * 1.25, 0)
     group.add(nameSprite)
 
@@ -578,14 +600,15 @@ export class Nebula {
     const orbitAngularSpeed = orbitRadius > 1 ? 0.12 / Math.pow(orbitRadius / 70, 1.35) : 0
 
     let galaxyOrbitRing: THREE.LineLoop | null = null
+    let galaxyOrbitMat: THREE.LineBasicMaterial | null = null
     if (orbitRadius > 1) {
-      const gMat = new THREE.LineBasicMaterial({
-        color: 0x5a84c2,
+      galaxyOrbitMat = new THREE.LineBasicMaterial({
+        color: isLight ? 0x64748b : 0x5a84c2,
         transparent: true,
-        opacity: 0.11,
+        opacity: isLight ? 0.22 : 0.11,
         depthWrite: false,
       })
-      galaxyOrbitRing = new THREE.LineLoop(this.unitCircleGeo, gMat)
+      galaxyOrbitRing = new THREE.LineLoop(this.unitCircleGeo, galaxyOrbitMat)
       galaxyOrbitRing.scale.set(orbitRadius, 1, orbitRadius)
       galaxyOrbitRing.position.y = orbitBaseY
       galaxyOrbitRing.visible = this.showOrbits && !this.focusedAgent
@@ -626,6 +649,9 @@ export class Nebula {
       orbitBaseY,
       orbitAngularSpeed,
       galaxyOrbitRing,
+      galaxyOrbitMat,
+      clusterOrbitMat,
+      coreMeshMat: coreMat,
       instanceIdx,
       topColor: topC,
       topColorCss: topColor,
@@ -1148,6 +1174,54 @@ export class Nebula {
       const showCl = show && this.focusedAgent === sim.agent
       for (const cl of sim.clusters) cl.ring.visible = showCl
     }
+  }
+
+  setTheme(theme: 'dark' | 'light') {
+    this.theme = theme
+    const isLight = theme === 'light'
+    this.renderer.setClearColor(isLight ? 0xeef2f7 : 0x03060d)
+    this.bloomPass.enabled = !isLight
+
+    const blend = isLight ? THREE.NormalBlending : THREE.AdditiveBlending
+    for (const mat of this.bgMaterials) {
+      const base = (mat.userData.baseOpacity as number) ?? 0.2
+      mat.uniforms.uOpacity.value = isLight ? base * 0.18 : base
+    }
+    const ringMat = this.coreRingsMesh.material as THREE.MeshBasicMaterial
+    ringMat.blending = blend
+    ringMat.opacity = isLight ? 0.25 : 0.15
+    ringMat.needsUpdate = true
+
+    for (const sim of this.brainSims.values()) {
+      sim.pointMat.uniforms.uLight.value = isLight ? 1 : 0
+      sim.pointMat.blending = blend
+      sim.pointMat.needsUpdate = true
+
+      if (sim.lineMat) {
+        sim.lineMat.blending = blend
+        sim.lineMat.needsUpdate = true
+      }
+      if (sim.galaxyOrbitMat) {
+        sim.galaxyOrbitMat.color.setHex(isLight ? 0x64748b : 0x5a84c2)
+        sim.galaxyOrbitMat.opacity = isLight ? 0.22 : 0.11
+      }
+      sim.clusterOrbitMat.color.setHex(isLight ? 0x475569 : 0x7ca6de)
+      sim.clusterOrbitMat.opacity = isLight ? 0.24 : 0.13
+      sim.coreMeshMat.color.setHex(isLight ? 0x3b6ea8 : 0x7fa4d8)
+
+      const sMat = sim.nameSprite.material as THREE.SpriteMaterial
+      const oldMap = sMat.map
+      const { tex, w, h } = this.renderNameTexture(sim.agent, sim.nodes.length, sim.topColorCss, isLight)
+      sMat.map = tex
+      sMat.needsUpdate = true
+      sim.nameSprite.scale.set(w * 0.055, h * 0.055, 1)
+      oldMap?.dispose()
+    }
+  }
+
+  capturePNG(): string {
+    this.composer.render()
+    return this.canvas.toDataURL('image/png')
   }
 
   /* ── pincement tactile : zoom à deux doigts ── */

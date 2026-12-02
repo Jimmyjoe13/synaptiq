@@ -18,8 +18,11 @@ Le FQDN est obligatoire (certificat Tailscale) ; l'IP `<IP_TAILNET>` ne suffit p
 
 ```
 apps/observatory/
-├── src/            main.ts (UI, ~445 l) · nebula.ts (moteur 3D, ~560 l) · style.css · api.ts
-├── index.html      coquille : tiroir cerveaux, réglages, bottom sheet mobile, grip
+├── src/            main.ts (UI + historique + onboarding + export)
+│                   nebula.ts (moteur 3D, mécanique céleste, LOD, shaders)
+│                   minimap.ts (radar tactique 2D) · icons.ts (SVG inline)
+│                   style.css (thèmes Abyssal & Albâtre) · api.ts
+├── index.html      coquille : dock unifié, barre historique, radar, réglages, onboarding
 ├── server/
 │   ├── graph_api.py   BFF FastAPI lecture seule, accès Postgres direct (pool 1-4), aucune écriture
 │   └── Dockerfile     python:3.12-alpine
@@ -52,6 +55,34 @@ apps/observatory/
 Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, zones saturées
 < 0,1 % de l'écran mesurées au rendu réel.
 
+## Refonte UI/UX — Chantiers A à D (02/12/2026)
+
+1. **Chantier A — Identité abyssale, dock unifié & accessibilité WCAG AA** (`ec346e6`) :
+   - Typographie `Syne` + `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), vignettage,
+     grain léger, icônes SVG inline (`icons.ts`) sans glyphes bruts.
+   - Dock gauche repliable sur desktop (onglets Cerveaux / Filtres), skeleton loaders
+     au chargement du détail, bouton « Copier l'ID », états vides et erreurs avec réessai.
+   - Boutons natifs, `:focus-visible`, cibles tactiles ≥ 44 px, support
+     `prefers-reduced-motion` et `prefers-reduced-transparency`.
+2. **Chantier B — Mécanique céleste, motion design & LOD** (`be6be79`) :
+   - Réglages physiques persistés : **Gravité**, **Orbite des étoiles**, **Orbite des amas**,
+     **Orbite des galaxies** et **Tracés orbitaux** (géométrie indexée partagée entre
+     étoiles et synapses, suivi caméra verrouillé au focus).
+   - Transitions caméra `easeInOutCubic` indépendantes du framerate, hover magnétique
+     shader (`uHovered` + tooltip ancré), anneaux de cœur `InstancedMesh`, LOD synapses
+     et déconfliction verticale des étiquettes 3D (zéro chevauchement).
+3. **Chantier C — Exploration avancée** (`da25e05`) :
+   - Mode **Activité récente (24 h)** (`#recent-toggle`, onde pulsée ambre-cyan via `aAgeHours`).
+   - Filtres combinés : régions cérébrales + fenêtre temporelle (`Tout` / `24 h` / `7 j` / `30 j`)
+     + seuil d'importance minimale (`0 %` – `100 %`) avec résumé temps réel.
+   - **Minimap / Radar tactique 2D** (`minimap.ts`) avec cône caméra et vol au clic.
+   - **Historique de navigation** Précédent / Suivant (`Alt+←` / `Alt+→`).
+4. **Chantier D — Finitions produit** :
+   - **Onboarding discret** en 3 étapes au premier lancement (réouvrable via `?`).
+   - **Export PNG** synchrone de la vue 3D avec cartouche daté.
+   - **Thème clair optionnel (*Albâtre Minéral*)** basculable dans Réglages (`NormalBlending`,
+     bloom désactivé et sprites adaptés pour un contraste élevé sur fond clair).
+
 ## Développement
 
 ```bash
@@ -80,7 +111,11 @@ sudo rm -rf dist && mv dist-new dist && docker restart synaptiq-observatory-web
 
 ## Tests
 
-Validé en conditions réelles via Playwright (MCP navigateur), zéro erreur console :
-desktop 3 924 souvenirs / 8 cerveaux / 4 879 synapses, recherche 25 résultats + 25 marques,
-détail ouvert, fil d'Ariane OK ; mobile 390×844 : tiroir, bottom sheet, swipe, pinch, réglages.
-Captures : `observatoire-constellation.png`, `observatoire-master.png`, `observatoire-detail.png`.
+Validé en conditions réelles via Playwright sur la prod déployée (`https://<FQDN_TAILNET>:8443/`),
+zéro erreur console ni pageerror sur tout le parcours :
+- **Desktop 1440×900** : 3 924 souvenirs / 8 cerveaux / 4 879 synapses, onboarding 3 étapes,
+  mode 24 h (0,0025 % saturés), constellation sombre (0,0092 % saturés), zoom `master`
+  (0,0102 % saturés, 0 chevauchement d'étiquettes), filtres combinés + état vide, radar 2D,
+  recherche clavier + détail, historique Précédent/Suivant, export PNG (596 Ko), thème clair Albâtre.
+- **Mobile 390×844** : onboarding, cibles tactiles ≥ 44 px, tiroir + backdrop, bottom sheet
+  + swipe `TouchEvent`, pinch à deux doigts, accès aux réglages et outils.
