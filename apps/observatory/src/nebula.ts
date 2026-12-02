@@ -12,6 +12,32 @@ const MAX_BRAINS = 32
 
 export interface PickResult { node: GNode; agent: string; screen: { x: number; y: number } }
 
+export interface NodeFilterState {
+  hiddenRegions: Set<string>
+  maxAgeHours: number | null
+  minImportance: number
+}
+
+export interface RadarBrainPoint {
+  agent: string
+  x: number
+  z: number
+  radius: number
+  color: string
+  focused: boolean
+  recentCount: number
+}
+
+export interface RadarSnapshot {
+  brains: RadarBrainPoint[]
+  maxExtent: number
+  camX: number
+  camZ: number
+  targetX: number
+  targetZ: number
+  focused: string | null
+}
+
 interface ClusterSim {
   comp: string
   count: number
@@ -42,6 +68,9 @@ interface BrainSim {
   starLocalAngle: Float32Array
   starLocalY: Float32Array
   starOmega: Float32Array
+  ageHours: Float32Array
+  nodeVisible: Uint8Array
+  recentCount24h: number
   positionsInitialized: boolean
   orbitRadius: number
   orbitAngle: number
@@ -50,6 +79,7 @@ interface BrainSim {
   galaxyOrbitRing: THREE.LineLoop | null
   instanceIdx: number
   topColor: THREE.Color
+  topColorCss: string
   nameSprite: THREE.Sprite
 }
 
@@ -104,7 +134,8 @@ export class Nebula {
   private camAnim: CameraAnim | null = null
   private zoomGoal: number | null = null
   private hovered: PickResult | null = null
-  private hiddenRegions = new Set<string>()
+  private filters: NodeFilterState = { hiddenRegions: new Set(), maxAgeHours: null, minImportance: 0 }
+  private recentMode = false
   private onHover: (p: PickResult | null) => void
   private onPick: (p: PickResult | null) => void
   private onBrainClick: (agent: string) => void
@@ -420,12 +451,22 @@ export class Nebula {
     const col = new Float32Array(nodes.length * 3)
     const size = new Float32Array(nodes.length)
     const phase = new Float32Array(nodes.length)
+    const ageHours = new Float32Array(nodes.length)
+    const nodeVisible = new Uint8Array(nodes.length)
+    const nowMs = Date.now()
+    let recentCount24h = 0
+
     nodes.forEach((n, i) => {
       const c = new THREE.Color(regionColor(n.c))
       const boost = 0.55 + n.i * 0.45
       col.set([c.r * boost, c.g * boost, c.b * boost], i * 3)
       size[i] = 1.0 + n.i * 2.6 + Math.min(n.a, 40) * 0.04
       phase[i] = Math.random() * Math.PI * 2
+      const parsed = Date.parse(n.ts)
+      const hrs = Number.isFinite(parsed) ? Math.max(0, (nowMs - parsed) / 3600000) : 99999
+      ageHours[i] = hrs
+      if (hrs <= 24) recentCount24h++
+      nodeVisible[i] = 1
     })
 
     const g = new THREE.BufferGeometry()
@@ -437,6 +478,7 @@ export class Nebula {
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
     g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1))
     g.setAttribute('aId', new THREE.BufferAttribute(new Float32Array(nodes.map((_, i) => i)), 1))
+    g.setAttribute('aAgeHours', new THREE.BufferAttribute(ageHours, 1))
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), radius * 3.0)
 
     const pointMat = new THREE.ShaderMaterial({
@@ -447,29 +489,37 @@ export class Nebula {
         uHovered: { value: -1 },
         uDim: { value: 1 },
         uScale: { value: this.pointScale },
+        uRecentMode: { value: this.recentMode ? 1 : 0 },
       },
       vertexShader: `
-        attribute float aSize; attribute float aPhase; attribute float aId;
-        varying vec3 vColor; varying float vSel; varying float vHov;
-        uniform float uTime; uniform float uSelected; uniform float uHovered; uniform float uScale;
+        attribute float aSize; attribute float aPhase; attribute float aId; attribute float aAgeHours;
+        varying vec3 vColor; varying float vSel; varying float vHov; varying float vRecent;
+        uniform float uTime; uniform float uSelected; uniform float uHovered; uniform float uScale; uniform float uRecentMode;
         void main() {
           vColor = color;
+          float rec24 = step(aAgeHours, 24.0);
+          vRecent = rec24;
           float breathe = 0.88 + 0.12 * sin(uTime * 1.3 + aPhase);
+          float pulse = uRecentMode * rec24 * (0.5 + 0.5 * sin(uTime * 3.4 + aPhase)) * 0.72;
           vSel = (abs(aId - uSelected) < 0.5) ? 1.0 : 0.0;
           vHov = (abs(aId - uHovered) < 0.5) ? 1.0 : 0.0;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * breathe * (1.0 + vSel * 1.45 + vHov * 0.85) * uScale * (260.0 / -mv.z);
+          gl_PointSize = aSize * breathe * (1.0 + vSel * 1.45 + vHov * 0.85 + pulse) * uScale * (260.0 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
-        varying vec3 vColor; varying float vSel; varying float vHov; uniform float uDim;
+        varying vec3 vColor; varying float vSel; varying float vHov; varying float vRecent;
+        uniform float uDim; uniform float uRecentMode;
         void main() {
           float d = length(gl_PointCoord - 0.5);
           float core = smoothstep(0.5, 0.02, d);
           float halo = smoothstep(0.5, 0.30, d) * 0.16;
           float ring = smoothstep(0.50, 0.43, d) * smoothstep(0.31, 0.39, d) * max(vHov, vSel) * 0.65;
-          vec3 c = mix(vColor, vec3(0.88, 0.96, 1.0), max(vSel * 0.52, vHov * 0.35));
-          gl_FragColor = vec4(c, (core + halo + ring) * uDim);
+          float recRing = uRecentMode * vRecent * smoothstep(0.50, 0.40, d) * smoothstep(0.28, 0.36, d) * 0.42;
+          float recDim = mix(1.0, mix(0.18, 1.0, max(vRecent, step(0.5, vSel))), uRecentMode);
+          vec3 baseC = mix(vColor, vec3(0.96, 0.72, 0.38), uRecentMode * vRecent * 0.38);
+          vec3 c = mix(baseC, vec3(0.88, 0.96, 1.0), max(vSel * 0.52, vHov * 0.35));
+          gl_FragColor = vec4(c, (core + halo + ring + recRing) * uDim * recDim);
         }`,
     })
     const points = new THREE.Points(g, pointMat)
@@ -567,6 +617,9 @@ export class Nebula {
       starLocalAngle,
       starLocalY,
       starOmega,
+      ageHours,
+      nodeVisible,
+      recentCount24h,
       positionsInitialized: false,
       orbitRadius,
       orbitAngle,
@@ -575,6 +628,7 @@ export class Nebula {
       galaxyOrbitRing,
       instanceIdx,
       topColor: topC,
+      topColorCss: topColor,
       nameSprite,
     }
 
@@ -584,6 +638,7 @@ export class Nebula {
 
     this.brainSims.set(agent, sim)
     this.scene.add(group)
+    this.applyFiltersToSim(sim)
     return group
   }
 
@@ -725,20 +780,99 @@ export class Nebula {
     }
   }
 
-  setRegionFilter(hidden: Set<string>) {
-    this.hiddenRegions = hidden
+  private applyFiltersToSim(sim: BrainSim) {
+    const f = this.filters
+    const colAttr = sim.points.geometry.getAttribute('color') as THREE.BufferAttribute
+    const compVisible = new Map<string, number>()
+
+    sim.nodes.forEach((n, i) => {
+      const ok = !f.hiddenRegions.has(n.c)
+        && (f.maxAgeHours === null || sim.ageHours[i] <= f.maxAgeHours)
+        && n.i >= f.minImportance
+      sim.nodeVisible[i] = ok ? 1 : 0
+      if (ok) compVisible.set(n.c, (compVisible.get(n.c) ?? 0) + 1)
+      const c = new THREE.Color(regionColor(n.c))
+      const boost = ok ? (0.55 + n.i * 0.45) : 0.025
+      colAttr.setXYZ(i, c.r * boost, c.g * boost, c.b * boost)
+    })
+    colAttr.needsUpdate = true
+
+    for (const cl of sim.clusters) {
+      cl.el.dataset.off = (compVisible.get(cl.comp) ?? 0) > 0 ? '' : '1'
+    }
+  }
+
+  setFilters(f: NodeFilterState) {
+    this.filters = {
+      hiddenRegions: new Set(f.hiddenRegions),
+      maxAgeHours: f.maxAgeHours,
+      minImportance: f.minImportance,
+    }
     for (const sim of this.brainSims.values()) {
-      const colAttr = sim.points.geometry.getAttribute('color') as THREE.BufferAttribute
-      sim.nodes.forEach((n, i) => {
-        const c = new THREE.Color(regionColor(n.c))
-        const off = hidden.has(n.c)
-        const boost = off ? 0.04 : 0.55 + n.i * 0.45
-        colAttr.setXYZ(i, c.r * boost, c.g * boost, c.b * boost)
-      })
-      colAttr.needsUpdate = true
-      for (const cl of sim.clusters) {
-        cl.el.dataset.off = hidden.has(cl.comp) ? '1' : ''
+      this.applyFiltersToSim(sim)
+    }
+  }
+
+  setRegionFilter(hidden: Set<string>) {
+    this.setFilters({ ...this.filters, hiddenRegions: hidden })
+  }
+
+  getFilterCounts(scopeAgent: string | null): { visible: number; total: number; byRegion: Record<string, number> } {
+    const f = this.filters
+    const byRegion: Record<string, number> = {}
+    let visible = 0
+    let total = 0
+    for (const sim of this.brainSims.values()) {
+      if (scopeAgent && sim.agent !== scopeAgent) continue
+      total += sim.nodes.length
+      for (let i = 0; i < sim.nodes.length; i++) {
+        const n = sim.nodes[i]
+        const timeAndImp = (f.maxAgeHours === null || sim.ageHours[i] <= f.maxAgeHours) && n.i >= f.minImportance
+        if (timeAndImp) byRegion[n.c] = (byRegion[n.c] ?? 0) + 1
+        if (sim.nodeVisible[i] === 1) visible++
       }
+    }
+    return { visible, total, byRegion }
+  }
+
+  setRecentMode(active: boolean) {
+    this.recentMode = active
+    for (const sim of this.brainSims.values()) {
+      sim.pointMat.uniforms.uRecentMode.value = active ? 1 : 0
+    }
+  }
+
+  getRecentCount24h(): number {
+    let sum = 0
+    for (const sim of this.brainSims.values()) sum += sim.recentCount24h
+    return sum
+  }
+
+  getRadarSnapshot(): RadarSnapshot {
+    const brains: RadarBrainPoint[] = []
+    let maxExtent = 60
+    for (const sim of this.brainSims.values()) {
+      const x = sim.group.position.x
+      const z = sim.group.position.z
+      maxExtent = Math.max(maxExtent, Math.hypot(x, z) + sim.radius + 15)
+      brains.push({
+        agent: sim.agent,
+        x,
+        z,
+        radius: sim.radius,
+        color: sim.topColorCss,
+        focused: this.focusedAgent === sim.agent,
+        recentCount: sim.recentCount24h,
+      })
+    }
+    return {
+      brains,
+      maxExtent,
+      camX: this.camera.position.x,
+      camZ: this.camera.position.z,
+      targetX: this.controls.target.x,
+      targetZ: this.controls.target.z,
+      focused: this.focusedAgent,
     }
   }
 
@@ -766,11 +900,11 @@ export class Nebula {
       const nodes = this.nodeIndex.get(pts)!
       const idx = h.index!
       const n = nodes[idx]
-      if (!n || this.hiddenRegions.has(n.c)) continue
-      const dim = (pts.material as THREE.ShaderMaterial).uniforms.uDim.value as number
-      if (dim < 0.5) continue
       const agent = pts.userData.agent as string
       const sim = this.brainSims.get(agent)
+      if (!n || (sim && sim.nodeVisible[idx] === 0)) continue
+      const dim = (pts.material as THREE.ShaderMaterial).uniforms.uDim.value as number
+      if (dim < 0.5) continue
       let sx = e.clientX
       let sy = e.clientY
       if (sim) {

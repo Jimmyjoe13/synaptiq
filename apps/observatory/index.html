@@ -47,6 +47,11 @@
       <div id="search-results" hidden role="listbox" aria-label="Résultats de recherche"></div>
     </div>
     <div id="stats" aria-live="polite"></div>
+    <button id="recent-toggle" type="button" class="pill-toggle" aria-pressed="false" aria-label="Mode activité récente (24 heures)" title="Mettre en évidence les souvenirs des dernières 24 h">
+      <span class="pill-ic" data-ic="pulse"></span>
+      <span class="pill-label">24 h</span>
+      <span id="recent-count" class="tab-badge accent" hidden></span>
+    </button>
     <button id="settings-toggle" type="button" class="icon-btn" aria-label="Réglages du rendu" aria-expanded="false" aria-controls="settings" title="Réglages du rendu"></button>
   </header>
 
@@ -117,7 +122,13 @@
     <button id="set-reset" type="button">Réinitialiser tout</button>
   </section>
 
-  <nav id="crumb" aria-label="Fil d'Ariane"></nav>
+  <div id="nav-strip">
+    <div class="nav-history" role="group" aria-label="Historique de navigation">
+      <button id="nav-back" type="button" class="nav-hist-btn" disabled aria-label="Vue précédente (Alt+Flèche gauche)" title="Précédent (Alt+←)"></button>
+      <button id="nav-forward" type="button" class="nav-hist-btn" disabled aria-label="Vue suivante (Alt+Flèche droite)" title="Suivant (Alt+→)"></button>
+    </div>
+    <nav id="crumb" aria-label="Fil d'Ariane"></nav>
+  </div>
   <div id="tooltip" role="tooltip" aria-hidden="true"></div>
   <div id="drawer-backdrop" hidden aria-hidden="true"></div>
 
@@ -130,7 +141,7 @@
       </button>
       <button type="button" class="dock-tab" role="tab" aria-selected="false" aria-controls="tab-filters" data-tab="filters">
         <span class="tab-ic" data-ic="filter"></span>
-        <span>Régions</span>
+        <span>Filtres</span>
         <span id="filters-badge" class="tab-badge accent" hidden></span>
       </button>
     </div>
@@ -140,13 +151,46 @@
     </div>
 
     <div id="tab-filters" class="dock-panel" role="tabpanel" hidden>
+      <div class="filter-block">
+        <span class="filter-label">Fenêtre temporelle</span>
+        <div class="chip-row" role="group" aria-label="Filtrer par ancienneté">
+          <button type="button" class="chip-btn active" data-window="all" aria-pressed="true">Tout</button>
+          <button type="button" class="chip-btn" data-window="24h" aria-pressed="false">24 h</button>
+          <button type="button" class="chip-btn" data-window="7d" aria-pressed="false">7 j</button>
+          <button type="button" class="chip-btn" data-window="30d" aria-pressed="false">30 j</button>
+        </div>
+      </div>
+
+      <div class="filter-block">
+        <div class="filter-label-row">
+          <label class="filter-label" for="filter-importance">Importance min.</label>
+          <output id="filter-importance-val">0%</output>
+        </div>
+        <input id="filter-importance" class="filter-range" type="range" min="0" max="100" step="5" value="0" />
+      </div>
+
+      <div id="filter-summary-row">
+        <span id="filter-summary"></span>
+        <button id="legend-reset" type="button" class="ghost-link" hidden>Réinitialiser</button>
+      </div>
+
       <section id="legend" aria-label="Filtrer par région cérébrale">
         <div class="legend-head">
           <h2>Régions cérébrales</h2>
-          <button id="legend-reset" type="button" class="ghost-link" hidden>Tout afficher</button>
         </div>
         <ul id="legend-list"></ul>
       </section>
+    </div>
+  </aside>
+
+  <aside id="minimap" aria-label="Radar de la constellation">
+    <div class="minimap-head">
+      <span class="minimap-title"><span class="mm-ic" data-ic="radar"></span><span>Radar</span></span>
+      <button id="minimap-toggle" type="button" class="minimap-btn" aria-expanded="true" aria-label="Replier ou afficher le radar" title="Replier/afficher le radar"></button>
+    </div>
+    <div class="minimap-body">
+      <canvas id="minimap-canvas" width="164" height="164" aria-label="Carte tactique de la constellation"></canvas>
+      <div id="minimap-caption">Constellation</div>
     </div>
   </aside>
 

@@ -53,3 +53,16 @@ export const iconEye = (size = 13) =>
 
 export const iconChevronRight = (size = 13) =>
   svg(`<path d="m9 6 6 6-6 6"/>`, size)
+
+export const iconPulse = (size = 16) =>
+  svg(`<path d="M2 12h3.5l2.5-6 4 12 2.5-6H22"/>`, size)
+
+export const iconArrowLeft = (size = 15) =>
+  svg(`<path d="m15 18-6-6 6-6"/>`, size)
+
+export const iconArrowRight = (size = 15) =>
+  svg(`<path d="m9 18 6-6-6-6"/>`, size)
+
+export const iconRadar = (size = 15) =>
+  svg(`<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>`, size)
+

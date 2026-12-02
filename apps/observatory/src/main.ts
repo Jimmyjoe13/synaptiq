@@ -2,7 +2,10 @@ import './style.css'
 import * as THREE from 'three'
 import { api, REGIONS, regionColor, type Brain, type Overview } from './api'
 import { Nebula, type PickResult } from './nebula'
+import { Minimap } from './minimap'
 import {
+  iconArrowLeft,
+  iconArrowRight,
   iconBrain,
   iconBrandMark,
   iconCheck,
@@ -14,17 +17,30 @@ import {
   iconFilter,
   iconLink,
   iconMenu,
+  iconPulse,
+  iconRadar,
   iconRefresh,
   iconSearch,
   iconSliders,
 } from './icons'
 
 /* ── état global ── */
+type TimeWindow = 'all' | '24h' | '7d' | '30d'
+interface NavEntry { brain: string | null; memoryId: string | null }
+
 let overview: Overview | null = null
 let nebula: Nebula | null = null
+let minimap: Minimap | null = null
 let focused: string | null = null
 let currentMemory: { agent: string; id: string } | null = null
 let booting = false
+let recentMode = false
+let timeWindow: TimeWindow = 'all'
+let minImportance = 0
+let navigatingHistory = false
+const navStack: NavEntry[] = [{ brain: null, memoryId: null }]
+let navIdx = 0
+
 const hiddenRegions = new Set<string>()
 const centers = new Map<string, { pos: THREE.Vector3; r: number }>()
 const graphCache = new Map<string, ReturnType<typeof api.brain>>()
@@ -46,9 +62,18 @@ const brainsToggle = $<HTMLButtonElement>('#brains-toggle')
 const drawerBackdrop = $('#drawer-backdrop')
 const settingsPanel = $('#settings')
 const settingsToggle = $<HTMLButtonElement>('#settings-toggle')
+const recentToggle = $<HTMLButtonElement>('#recent-toggle')
+const recentCountEl = $('#recent-count')
+const navBackBtn = $<HTMLButtonElement>('#nav-back')
+const navForwardBtn = $<HTMLButtonElement>('#nav-forward')
 const legendReset = $('#legend-reset')
 const filtersBadge = $('#filters-badge')
+const filterSummary = $('#filter-summary')
+const filterImportance = $<HTMLInputElement>('#filter-importance')
+const filterImportanceVal = $('#filter-importance-val')
 const emptyFilterBanner = $('#empty-filter-banner')
+const minimapEl = $('#minimap')
+const minimapToggle = $<HTMLButtonElement>('#minimap-toggle')
 const isMobile = () => matchMedia('(max-width: 900px)').matches
 
 /* ── réglages persistés ── */
@@ -130,7 +155,59 @@ function initIcons() {
   $('#detail-close').innerHTML = iconClose(16)
   $('[data-ic="brain"]').innerHTML = iconBrain(15)
   $('[data-ic="filter"]').innerHTML = iconFilter(15)
+  $('[data-ic="pulse"]').innerHTML = iconPulse(15)
+  $('[data-ic="radar"]').innerHTML = iconRadar(14)
+  navBackBtn.innerHTML = iconArrowLeft(15)
+  navForwardBtn.innerHTML = iconArrowRight(15)
+  minimapToggle.innerHTML = iconClose(14)
 }
+
+/* ── historique de navigation ── */
+function syncHistoryButtons() {
+  navBackBtn.disabled = navIdx <= 0
+  navForwardBtn.disabled = navIdx >= navStack.length - 1
+}
+
+function pushHistory(brain: string | null, memoryId: string | null) {
+  if (navigatingHistory) return
+  const cur = navStack[navIdx]
+  if (cur && cur.brain === brain && cur.memoryId === memoryId) return
+  navStack.splice(navIdx + 1)
+  navStack.push({ brain, memoryId })
+  if (navStack.length > 50) navStack.shift()
+  navIdx = navStack.length - 1
+  syncHistoryButtons()
+}
+
+function applyHistory(entry: NavEntry) {
+  navigatingHistory = true
+  try {
+    if (entry.memoryId && entry.brain) {
+      if (focused !== entry.brain) focusBrainUI(entry.brain)
+      void openMemory(entry.brain, entry.memoryId)
+    } else {
+      focusBrainUI(entry.brain)
+    }
+  } finally {
+    navigatingHistory = false
+    syncHistoryButtons()
+  }
+}
+
+function goBack() {
+  if (navIdx <= 0) return
+  navIdx--
+  applyHistory(navStack[navIdx])
+}
+
+function goForward() {
+  if (navIdx >= navStack.length - 1) return
+  navIdx++
+  applyHistory(navStack[navIdx])
+}
+
+navBackBtn.addEventListener('click', goBack)
+navForwardBtn.addEventListener('click', goForward)
 
 /* ── dock latéral & tiroir mobile ── */
 function syncDockAria() {
@@ -147,11 +224,8 @@ function syncDockAria() {
 }
 
 function setDrawerOpen(open: boolean) {
-  if (isMobile()) {
-    brainsPanel.classList.toggle('open', open)
-  } else {
-    brainsPanel.classList.toggle('collapsed', !open)
-  }
+  if (isMobile()) brainsPanel.classList.toggle('open', open)
+  else brainsPanel.classList.toggle('collapsed', !open)
   syncDockAria()
 }
 
@@ -228,6 +302,7 @@ function updateCrumb() {
         nebula?.selectNode(focused, null)
         nebula?.focusBrain(focused)
         updateCrumb()
+        pushHistory(focused, null)
       }
     })
   })
@@ -284,10 +359,19 @@ function focusBrainUI(agent: string | null) {
   if (isMobile()) setDrawerOpen(false)
   updateCrumb()
   renderLegend()
+  applyFilters()
+  pushHistory(agent, null)
 }
 
-/* ── légende / filtres par région ── */
-function countRegionInScope(comp: string): number {
+/* ── filtres combinés (fenêtre temporelle + importance + régions) ── */
+function windowToHours(w: TimeWindow): number | null {
+  if (w === '24h') return 24
+  if (w === '7d') return 168
+  if (w === '30d') return 720
+  return null
+}
+
+function countRegionFallback(comp: string): number {
   if (!overview) return 0
   if (focused) {
     const b = overview.brains.find(x => x.agent_id === focused)
@@ -296,30 +380,71 @@ function countRegionInScope(comp: string): number {
   return overview.brains.reduce((acc, b) => acc + (b.compartments[comp] ?? 0), 0)
 }
 
-function updateFilterIndicators() {
-  const hiddenCount = hiddenRegions.size
-  filtersBadge.textContent = hiddenCount ? String(hiddenCount) : ''
-  filtersBadge.hidden = hiddenCount === 0
-  legendReset.hidden = hiddenCount === 0
+function applyFilters() {
+  const maxAgeHours = windowToHours(timeWindow)
+  nebula?.setFilters({ hiddenRegions, maxAgeHours, minImportance })
 
-  if (overview) {
-    const visibleTotal = Object.keys(REGIONS).reduce(
-      (sum, k) => (hiddenRegions.has(k) ? sum : sum + countRegionInScope(k)),
-      0,
-    )
-    emptyFilterBanner.hidden = visibleTotal > 0 || hiddenCount === 0
+  const activeFilterCount = hiddenRegions.size + (timeWindow !== 'all' ? 1 : 0) + (minImportance > 0 ? 1 : 0)
+  filtersBadge.textContent = activeFilterCount ? String(activeFilterCount) : ''
+  filtersBadge.hidden = activeFilterCount === 0
+  legendReset.hidden = activeFilterCount === 0
+
+  const counts = nebula?.getFilterCounts(focused)
+  if (counts && counts.total > 0) {
+    filterSummary.textContent = `${fmt(counts.visible)} / ${fmt(counts.total)} visibles`
+    emptyFilterBanner.hidden = counts.visible > 0
+    document.querySelectorAll<HTMLButtonElement>('.legend-btn').forEach(btn => {
+      const reg = btn.dataset.region!
+      const cEl = btn.querySelector('.legend-count')
+      if (cEl) cEl.textContent = fmt(counts.byRegion[reg] ?? 0)
+    })
+  } else {
+    filterSummary.textContent = ''
+    emptyFilterBanner.hidden = true
   }
 }
 
-function resetRegionFilters() {
+function resetAllFilters() {
   hiddenRegions.clear()
+  timeWindow = 'all'
+  minImportance = 0
+  filterImportance.value = '0'
+  filterImportanceVal.textContent = '0%'
+  document.querySelectorAll<HTMLButtonElement>('.chip-btn[data-window]').forEach(btn => {
+    const act = btn.dataset.window === 'all'
+    btn.classList.toggle('active', act)
+    btn.setAttribute('aria-pressed', act ? 'true' : 'false')
+  })
   renderLegend()
-  nebula?.setRegionFilter(hiddenRegions)
+  applyFilters()
+}
+
+function wireFilters() {
+  document.querySelectorAll<HTMLButtonElement>('.chip-btn[data-window]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      timeWindow = btn.dataset.window as TimeWindow
+      document.querySelectorAll<HTMLButtonElement>('.chip-btn[data-window]').forEach(b => {
+        const act = b === btn
+        b.classList.toggle('active', act)
+        b.setAttribute('aria-pressed', act ? 'true' : 'false')
+      })
+      applyFilters()
+    })
+  })
+  filterImportance.addEventListener('input', () => {
+    const val = Number(filterImportance.value)
+    minImportance = val / 100
+    filterImportanceVal.textContent = `${val}%`
+    applyFilters()
+  })
+  legendReset.addEventListener('click', resetAllFilters)
+  $('#empty-filter-reset').addEventListener('click', resetAllFilters)
 }
 
 function renderLegend() {
   const ul = $('#legend-list')
   ul.innerHTML = ''
+  const counts = nebula?.getFilterCounts(focused)
   for (const [key, r] of Object.entries(REGIONS)) {
     const li = document.createElement('li')
     const btn = document.createElement('button')
@@ -329,7 +454,7 @@ function renderLegend() {
     const isHidden = hiddenRegions.has(key)
     btn.classList.toggle('off', isHidden)
     btn.setAttribute('aria-pressed', isHidden ? 'false' : 'true')
-    const count = countRegionInScope(key)
+    const count = counts && counts.total > 0 ? (counts.byRegion[key] ?? 0) : countRegionFallback(key)
     btn.innerHTML = `
       <span class="legend-dot" style="background:${r.color};box-shadow:0 0 8px ${r.color}"></span>
       <span class="legend-labels">
@@ -343,17 +468,33 @@ function renderLegend() {
       const nowHidden = hiddenRegions.has(key)
       btn.classList.toggle('off', nowHidden)
       btn.setAttribute('aria-pressed', nowHidden ? 'false' : 'true')
-      nebula?.setRegionFilter(hiddenRegions)
-      updateFilterIndicators()
+      applyFilters()
     })
     li.appendChild(btn)
     ul.appendChild(li)
   }
-  updateFilterIndicators()
 }
 
-legendReset.addEventListener('click', resetRegionFilters)
-$('#empty-filter-reset').addEventListener('click', resetRegionFilters)
+/* ── mode activité récente (24 h) ── */
+function updateRecentBadge() {
+  if (!nebula) return
+  const n = nebula.getRecentCount24h()
+  recentCountEl.textContent = n > 0 ? fmt(n) : ''
+  recentCountEl.hidden = n === 0
+}
+
+recentToggle.addEventListener('click', () => {
+  recentMode = !recentMode
+  recentToggle.setAttribute('aria-pressed', recentMode ? 'true' : 'false')
+  nebula?.setRecentMode(recentMode)
+})
+
+/* ── minimap / radar ── */
+minimapToggle.addEventListener('click', () => {
+  const collapsed = minimapEl.classList.toggle('collapsed')
+  minimapToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+  minimapToggle.innerHTML = collapsed ? iconRadar(14) : iconClose(14)
+})
 
 /* ── tooltip au survol ── */
 function onHover(p: PickResult | null) {
@@ -389,6 +530,7 @@ async function openMemory(agent: string, id: string) {
   detailBody.innerHTML = renderDetailSkeleton()
   nebula?.selectNode(agent, id)
   updateCrumb()
+  pushHistory(agent, id)
   try {
     const m = await api.memory(id)
     if (currentMemory?.id !== id) return
@@ -452,7 +594,6 @@ async function openMemory(agent: string, id: string) {
   }
 }
 
-// flèches haut/bas entre souvenirs liés — un seul écouteur global sur #detail
 detail.addEventListener('keydown', e => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const links = [...detail.querySelectorAll<HTMLElement>('.d-link')]
@@ -469,6 +610,7 @@ function closeDetail() {
   currentMemory = null
   if (focused) nebula?.selectNode(focused, null)
   updateCrumb()
+  pushHistory(focused, null)
 }
 $('#detail-close').addEventListener('click', closeDetail)
 
@@ -581,7 +723,7 @@ function renderResults(hits: Awaited<ReturnType<typeof api.search>>, q: string) 
       syncSearchInputUI()
       const agent = el.dataset.agent!
       if (focused !== agent) focusBrainUI(agent)
-      openMemory(agent, el.dataset.id)
+      void openMemory(agent, el.dataset.id)
     })
     el.addEventListener('mouseenter', () => setSrActive(i))
   })
@@ -654,6 +796,8 @@ function wireSettings() {
 
 /* ── raccourcis clavier globaux ── */
 addEventListener('keydown', e => {
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return }
+  if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return }
   if (e.key === 'Escape') {
     if (!searchResults.hidden) { hideResults(); return }
     if (!settingsPanel.hidden) { setSettingsOpen(false); return }
@@ -682,6 +826,7 @@ async function boot() {
     renderBrainList()
     renderLegend()
     updateCrumb()
+    syncHistoryButtons()
     $('#stats').innerHTML = `
       <div class="stat"><b>${fmt(overview.totals.total)}</b><span>souvenirs</span></div>
       <div class="stat"><b>${fmt(overview.totals.agents)}</b><span>cerveaux</span></div>
@@ -691,10 +836,20 @@ async function boot() {
       nebula = new Nebula(
         document.getElementById('scene') as HTMLCanvasElement,
         onHover,
-        p => { if (p) openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
+        p => { if (p) void openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
         agent => focusBrainUI(agent),
       )
       wireSettings()
+      minimap = new Minimap(
+        $<HTMLCanvasElement>('#minimap-canvas'),
+        $('#minimap-caption'),
+        () => nebula!.getRadarSnapshot(),
+        agent => focusBrainUI(agent),
+      )
+      window.setInterval(() => {
+        if (!minimap || isMobile() || minimapEl.classList.contains('collapsed') || !detail.hidden) return
+        minimap.render()
+      }, 65)
     }
 
     // charger les cerveaux par vagues, le plus gros en dernier pour un reveal progressif
@@ -711,6 +866,8 @@ async function boot() {
           const c = centers.get(b.agent_id)!
           nebula!.addBrain(b.agent_id, graph, c.pos, c.r)
           done++
+          updateRecentBadge()
+          applyFilters()
           veilStatus.textContent = `éveil des cerveaux… ${done}/${order.length}`
           if (done === 1) veil.classList.add('gone')
         } catch (e) {
@@ -720,6 +877,7 @@ async function boot() {
     }
     await Promise.all([worker(), worker()])
     veil.classList.add('gone')
+    minimap?.render()
     if (!done) {
       toast('Aucun cerveau chargé — vérifiez l’API', true)
       veilRetry.hidden = false
@@ -736,5 +894,6 @@ async function boot() {
 
 initIcons()
 wireDock()
+wireFilters()
 veilRetryBtn.addEventListener('click', () => { void boot() })
 void boot()
