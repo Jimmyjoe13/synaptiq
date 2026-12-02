@@ -13,6 +13,26 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
+## Observatoire des Cerveaux — frontend 3D lecture seule (02/12/2026)
+
+Hors versionnement moteur : nouveau composant `apps/observatory`, aucun changement
+au moteur, à l'API principale ni au MCP. Commits `a9ab7ef` + `d808197`.
+
+- **Nébuleuse 3D** (Three.js + Vite + TS) : une galaxie par cerveau, amas par compartiment
+  colorés par région cérébrale, points = souvenirs, arêtes = intrications. Survol, zoom
+  caméra, panneau détail (jauges importance/confiance/récompense, liens navigables).
+- **BFF graphe** `server/graph_api.py` : FastAPI lecture seule sur Postgres (pool 1-4,
+  aucune écriture), endpoints overview / brains / memories / search / health. Conteneur
+  dédié sans port publié + edge Caddy statique, exposé **tailnet uniquement** sur
+  `https://<FQDN_TAILNET>:8443` (`tailscale serve`, serve 443 existant intact).
+- **UX livrée (6 chantiers)** : étiquettes 3D + compartiments au survol ; fil d'Ariane
+  constellation → cerveau → souvenir ; détail avec date lisible et région en toutes
+  lettres ; recherche plein texte au clavier (flèches, entrée, échap, surbrillance) ;
+  mobile tactile (tiroir cerveaux, bottom sheet, swipe, pinch) ; réglages bloom / densité /
+  rotation persistés en localStorage. Contraste calibré (bloom ÷2, saturés < 0,1 %).
+- Validé Playwright desktop + mobile 390×844, zéro erreur console : 8 cerveaux,
+  3 924 souvenirs, 4 879 synapses. Documentation : `apps/observatory/README.md`.
+
 ## 0.5.0 — le SOMMEIL, la récompense et la plasticité (lot 2, 23/11/2026)
 
 Décisions de Jimmy du 23/11 : (1) le LLM est un modèle GRATUIT de la bibliothèque OpenCode
