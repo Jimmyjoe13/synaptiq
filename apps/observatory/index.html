@@ -52,31 +52,69 @@
 
   <section id="settings" hidden aria-label="Réglages du rendu">
     <div class="panel-head">
-      <h2>Réglages du rendu</h2>
+      <h2>Réglages</h2>
       <button id="settings-close" type="button" class="icon-btn-sm" aria-label="Fermer les réglages" title="Fermer"></button>
     </div>
-    <div class="set-row">
-      <label for="set-bloom">Lueur bioluminescente</label>
-      <div class="set-ctrl">
-        <input id="set-bloom" type="range" min="0" max="1.2" step="0.02" />
-        <output>0.42</output>
+    <div class="settings-body">
+      <h3 class="set-group-title">Rendu</h3>
+      <div class="set-row">
+        <label for="set-bloom">Lueur bioluminescente</label>
+        <div class="set-ctrl">
+          <input id="set-bloom" type="range" min="0" max="1.2" step="0.02" />
+          <output>0.42</output>
+        </div>
       </div>
-    </div>
-    <div class="set-row">
-      <label for="set-density">Taille des étoiles</label>
-      <div class="set-ctrl">
-        <input id="set-density" type="range" min="0.4" max="2" step="0.05" />
-        <output>1.00</output>
+      <div class="set-row">
+        <label for="set-density">Taille des étoiles</label>
+        <div class="set-ctrl">
+          <input id="set-density" type="range" min="0.4" max="2" step="0.05" />
+          <output>1.00</output>
+        </div>
       </div>
-    </div>
-    <div class="set-row">
-      <label for="set-rotation">Rotation orbitale</label>
-      <div class="set-ctrl">
-        <input id="set-rotation" type="range" min="0" max="2" step="0.05" />
-        <output>0.25</output>
+      <div class="set-row">
+        <label for="set-rotation">Rotation caméra</label>
+        <div class="set-ctrl">
+          <input id="set-rotation" type="range" min="0" max="2" step="0.05" />
+          <output>0.25</output>
+        </div>
       </div>
+
+      <h3 class="set-group-title">Mécanique céleste</h3>
+      <div class="set-row">
+        <label for="set-gravity">Gravité</label>
+        <div class="set-ctrl">
+          <input id="set-gravity" type="range" min="0" max="2" step="0.05" />
+          <output>1.00</output>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="set-star-orbit">Orbite des étoiles</label>
+        <div class="set-ctrl">
+          <input id="set-star-orbit" type="range" min="0" max="2" step="0.05" />
+          <output>0.35</output>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="set-cluster-orbit">Orbite des amas</label>
+        <div class="set-ctrl">
+          <input id="set-cluster-orbit" type="range" min="0" max="2" step="0.05" />
+          <output>0.30</output>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="set-galaxy-orbit">Orbite des galaxies</label>
+        <div class="set-ctrl">
+          <input id="set-galaxy-orbit" type="range" min="0" max="2" step="0.05" />
+          <output>0.22</output>
+        </div>
+      </div>
+      <label class="set-toggle" for="set-show-orbits">
+        <span>Tracés orbitaux</span>
+        <input id="set-show-orbits" type="checkbox" role="switch" checked />
+        <span class="toggle-track" aria-hidden="true"></span>
+      </label>
     </div>
-    <button id="set-reset" type="button">Réinitialiser</button>
+    <button id="set-reset" type="button">Réinitialiser tout</button>
   </section>
 
   <nav id="crumb" aria-label="Fil d'Ariane"></nav>

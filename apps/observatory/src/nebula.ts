@@ -1,4 +1,4 @@
-/* Nébuleuse WebGL — cerveaux SynaptiQ en galaxies de souvenirs. */
+/* Nébuleuse WebGL — cerveaux SynaptiQ en galaxies de souvenirs & mécanique céleste. */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -8,10 +8,65 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { REGIONS, regionColor, type BrainGraph, type GNode } from './api'
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5))
+const MAX_BRAINS = 32
 
 export interface PickResult { node: GNode; agent: string; screen: { x: number; y: number } }
 
-interface CompInfo { comp: string; count: number; centroid: THREE.Vector3; el: HTMLDivElement }
+interface ClusterSim {
+  comp: string
+  count: number
+  baseRadiusXZ: number
+  baseAngle: number
+  baseY: number
+  orbitAngularSpeed: number
+  currentAngle: number
+  currentCentroid: THREE.Vector3
+  el: HTMLDivElement
+  ring: THREE.LineLoop
+}
+
+interface BrainSim {
+  agent: string
+  group: THREE.Group
+  radius: number
+  points: THREE.Points
+  pointMat: THREE.ShaderMaterial
+  lines: THREE.LineSegments | null
+  lineMat: THREE.LineBasicMaterial | null
+  nodes: GNode[]
+  nodeByIdIdx: Map<string, number>
+  posAttr: THREE.BufferAttribute
+  clusters: ClusterSim[]
+  nodeClusterIdx: Uint16Array
+  starLocalR: Float32Array
+  starLocalAngle: Float32Array
+  starLocalY: Float32Array
+  starOmega: Float32Array
+  positionsInitialized: boolean
+  orbitRadius: number
+  orbitAngle: number
+  orbitBaseY: number
+  orbitAngularSpeed: number
+  galaxyOrbitRing: THREE.LineLoop | null
+  instanceIdx: number
+  topColor: THREE.Color
+  nameSprite: THREE.Sprite
+}
+
+interface CameraAnim {
+  fromPos: THREE.Vector3
+  toPos: THREE.Vector3
+  fromTarget: THREE.Vector3
+  toTarget: THREE.Vector3
+  elapsed: number
+  duration: number
+}
+
+interface PlacedBox { l: number; t: number; r: number; b: number }
+
+function easeInOutCubic(u: number): number {
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
+}
 
 export class Nebula {
   private renderer: THREE.WebGLRenderer
@@ -20,33 +75,47 @@ export class Nebula {
   private controls: OrbitControls
   private composer: EffectComposer
   private bloomPass: UnrealBloomPass
+
   private rotationSpeed = 0.25
   private pointScale = 1
+  private gravityTarget = 1
+  private gravityCurrent = 1
+  private starOrbit = 0.35
+  private clusterOrbit = 0.30
+  private galaxyOrbit = 0.22
+  private showOrbits = true
+
   private pinchDist = 0
   private raycaster = new THREE.Raycaster()
   private clock = new THREE.Clock()
-  private brainGroups = new Map<string, THREE.Group>()
+  private elapsed = 0
+  private brainSims = new Map<string, BrainSim>()
   private pointClouds: THREE.Points[] = []
   private nodeIndex = new Map<THREE.Points, GNode[]>()
-  private edgeLines: THREE.LineSegments[] = []
-  private nameSprites = new Map<string, THREE.Sprite>()
-  private compLabels = new Map<string, CompInfo[]>()
+  private bgMaterials: THREE.ShaderMaterial[] = []
   private labelLayer: HTMLDivElement
+
+  private coreRingsMesh: THREE.InstancedMesh
+  private unitCircleGeo: THREE.BufferGeometry
+  private dummyObj = new THREE.Object3D()
+
   private focusedAgent: string | null = null
-  private focusTarget: THREE.Vector3 | null = null
-  private focusCam: THREE.Vector3 | null = null
+  private selectedNodeIdx = -1
+  private camAnim: CameraAnim | null = null
   private zoomGoal: number | null = null
   private hovered: PickResult | null = null
-  private highlight: THREE.Points | null = null
   private hiddenRegions = new Set<string>()
   private onHover: (p: PickResult | null) => void
   private onPick: (p: PickResult | null) => void
   private onBrainClick: (agent: string) => void
   private canvas: HTMLCanvasElement
   private downAt = { x: 0, y: 0 }
+  private pointerDown = false
   private disposed = false
   private tmpV = new THREE.Vector3()
-  private bgMaterials: THREE.ShaderMaterial[] = []
+  private anchorBefore = new THREE.Vector3()
+  private anchorAfter = new THREE.Vector3()
+  private deltaVec = new THREE.Vector3()
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(
@@ -59,13 +128,14 @@ export class Nebula {
     this.onHover = onHover
     this.onPick = onPick
     this.onBrainClick = onBrainClick
+
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
     this.renderer.setClearColor(0x03060d)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth <= 900 ? 1.5 : 2))
     this.renderer.setSize(innerWidth, innerHeight)
 
     this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 3000)
-    this.camera.position.set(0, 55, 150)
+    this.camera.position.set(0, 58, 158)
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -91,25 +161,43 @@ export class Nebula {
     this.composer.addPass(this.bloomPass)
     this.composer.addPass(new OutputPass())
 
+    this.unitCircleGeo = this.buildUnitCircleGeometry(96)
+
+    // anneaux de cœur instanciés pour l'ensemble des galaxies
+    const torusGeo = new THREE.TorusGeometry(1, 0.025, 8, 48)
+    const torusMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.15,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+    this.coreRingsMesh = new THREE.InstancedMesh(torusGeo, torusMat, MAX_BRAINS)
+    this.coreRingsMesh.count = 0
+    this.coreRingsMesh.frustumCulled = false
+    this.scene.add(this.coreRingsMesh)
+
     this.buildStarfield()
     this.buildDust()
 
     addEventListener('resize', this.onResize)
     canvas.addEventListener('pointermove', this.onMove)
-    canvas.addEventListener('pointerdown', e => { this.downAt = { x: e.clientX, y: e.clientY }; canvas.classList.add('dragging') })
-    canvas.addEventListener('pointerup', e => {
-      canvas.classList.remove('dragging')
-      const dx = e.clientX - this.downAt.x, dy = e.clientY - this.downAt.y
-      if (dx * dx + dy * dy < 25) {
-        if (this.hovered) this.onPick(this.hovered)
-        else {
-          const agent = this.brainUnderPointer(e)
-          if (agent) this.onBrainClick(agent)
-          else this.onPick(null)
-        }
-      }
-    })
+    canvas.addEventListener('pointerdown', this.onPointerDown)
+    canvas.addEventListener('pointerup', this.onPointerUp)
     this.renderer.setAnimationLoop(this.tick)
+  }
+
+  private buildUnitCircleGeometry(segments: number): THREE.BufferGeometry {
+    const pts = new Float32Array(segments * 3)
+    for (let i = 0; i < segments; i++) {
+      const a = (i / segments) * Math.PI * 2
+      pts[i * 3] = Math.cos(a)
+      pts[i * 3 + 1] = 0
+      pts[i * 3 + 2] = Math.sin(a)
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pts, 3))
+    return g
   }
 
   /* ── molette progressive ── */
@@ -118,7 +206,28 @@ export class Nebula {
     const cur = this.zoomGoal ?? this.camera.position.distanceTo(this.controls.target)
     const factor = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) * 0.0016)
     this.zoomGoal = THREE.MathUtils.clamp(cur * factor, this.controls.minDistance, this.controls.maxDistance)
-    this.focusCam = null // la main reprend sur la distance, la cible reste
+    this.camAnim = null
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.pointerDown = true
+    this.downAt = { x: e.clientX, y: e.clientY }
+    this.canvas.classList.add('dragging')
+  }
+
+  private onPointerUp = (e: PointerEvent) => {
+    this.pointerDown = false
+    this.canvas.classList.remove('dragging')
+    const dx = e.clientX - this.downAt.x
+    const dy = e.clientY - this.downAt.y
+    if (dx * dx + dy * dy < 25) {
+      if (this.hovered) this.onPick(this.hovered)
+      else {
+        const agent = this.brainUnderPointer(e)
+        if (agent) this.onBrainClick(agent)
+        else this.onPick(null)
+      }
+    }
   }
 
   /* ── décor ── */
@@ -219,7 +328,7 @@ export class Nebula {
     return sprite
   }
 
-  /* ── cerveaux ── */
+  /* ── ajout d'un cerveau & physique orbitale à 3 échelles ── */
   addBrain(agent: string, graph: BrainGraph, center: THREE.Vector3, radius: number) {
     const group = new THREE.Group()
     group.position.copy(center)
@@ -232,138 +341,316 @@ export class Nebula {
       byCompartment.get(n.c)!.push(n)
     }
     const comps = [...byCompartment.keys()]
-    const localPos = new Map<string, THREE.Vector3>()
-    const compInfos: CompInfo[] = []
+    const nodeByIdIdx = new Map<string, number>()
+    nodes.forEach((n, i) => nodeByIdIdx.set(n.id, i))
 
-    // chaque compartiment : sous-amas sur une sphère fibonacci, gaussienne locale
+    const clusterIdxByNode = new Uint16Array(nodes.length)
+    const starLocalR = new Float32Array(nodes.length)
+    const starLocalAngle = new Float32Array(nodes.length)
+    const starLocalY = new Float32Array(nodes.length)
+    const starOmega = new Float32Array(nodes.length)
+    const clusters: ClusterSim[] = []
+
+    const clusterOrbitMat = new THREE.LineBasicMaterial({
+      color: 0x7ca6de,
+      transparent: true,
+      opacity: 0.13,
+      depthWrite: false,
+    })
+
+    // amas (compartiments) sur une coque fibonacci autour du noyau galactique
     comps.forEach((comp, ci) => {
       const list = byCompartment.get(comp)!
-      const y = 1 - (2 * (ci + 0.5)) / comps.length
-      const rr = Math.sqrt(1 - y * y)
+      const yNorm = 1 - (2 * (ci + 0.5)) / comps.length
+      const rr = Math.sqrt(Math.max(0, 1 - yNorm * yNorm))
       const th = GOLDEN * ci
       const shellR = radius * 0.62
-      const cc = new THREE.Vector3(Math.cos(th) * rr * shellR, y * shellR * 0.72, Math.sin(th) * rr * shellR)
+      const baseRadiusXZ = Math.max(rr * shellR, radius * 0.18)
+      const baseY = yNorm * shellR * 0.72
+      const orbitAngularSpeed = 0.24 / Math.pow(Math.max(baseRadiusXZ / (radius * 0.5), 0.38), 1.15)
       const spread = radius * (0.16 + 0.2 * Math.cbrt(list.length / Math.max(nodes.length, 1)))
+
       list.forEach((n, j) => {
+        const idx = nodeByIdIdx.get(n.id)!
+        clusterIdxByNode[idx] = ci
         const t = GOLDEN * j
         const u = (j + 0.5) / list.length
         const yr = 1 - 2 * u
         const rrr = Math.sqrt(Math.max(0, 1 - yr * yr))
         const gr = spread * Math.cbrt(((j * 2654435761) % 1000) / 1000 + 0.05)
-        const p = new THREE.Vector3(
-          cc.x + Math.cos(t) * rrr * gr,
-          cc.y + yr * gr * 0.85,
-          cc.z + Math.sin(t) * rrr * gr,
-        )
-        localPos.set(n.id, p)
+        const rx = Math.max(rrr * gr, 0.35)
+        starLocalR[idx] = rx
+        starLocalAngle[idx] = t
+        starLocalY[idx] = yr * gr * 0.85
+        starOmega[idx] = 0.48 / Math.pow(Math.max(rx / Math.max(spread, 0.5), 0.25), 0.9)
       })
+
       const r = REGIONS[comp]
       const el = document.createElement('div')
       el.className = 'comp-label'
       el.style.opacity = '0'
-      el.innerHTML = `<span class="cl-dot" style="background:${r?.color ?? '#8fb7ff'};box-shadow:0 0 8px ${r?.color ?? '#8fb7ff'}"></span>
+      el.innerHTML = `<span class="cl-dot" style="background:${r?.color ?? '#7eb8ff'};box-shadow:0 0 8px ${r?.color ?? '#7eb8ff'}"></span>
         <span class="cl-title">${r?.title ?? comp}</span>
         <span class="cl-region">${r?.region ?? ''}</span>
         <span class="cl-n">${list.length}</span>`
       this.labelLayer.appendChild(el)
-      compInfos.push({ comp, count: list.length, centroid: cc, el })
-    })
-    this.compLabels.set(agent, compInfos)
 
-    // points
+      const ring = new THREE.LineLoop(this.unitCircleGeo, clusterOrbitMat)
+      ring.scale.set(baseRadiusXZ, 1, baseRadiusXZ)
+      ring.position.y = baseY
+      ring.visible = false
+      group.add(ring)
+
+      clusters.push({
+        comp,
+        count: list.length,
+        baseRadiusXZ,
+        baseAngle: th,
+        baseY,
+        orbitAngularSpeed,
+        currentAngle: th,
+        currentCentroid: new THREE.Vector3(Math.cos(th) * baseRadiusXZ, baseY, Math.sin(th) * baseRadiusXZ),
+        el,
+        ring,
+      })
+    })
+
+    // attributs géométriques des étoiles
     const pos = new Float32Array(nodes.length * 3)
     const col = new Float32Array(nodes.length * 3)
     const size = new Float32Array(nodes.length)
     const phase = new Float32Array(nodes.length)
     nodes.forEach((n, i) => {
-      const p = localPos.get(n.id)!
-      pos.set([p.x, p.y, p.z], i * 3)
       const c = new THREE.Color(regionColor(n.c))
       const boost = 0.55 + n.i * 0.45
       col.set([c.r * boost, c.g * boost, c.b * boost], i * 3)
       size[i] = 1.0 + n.i * 2.6 + Math.min(n.a, 40) * 0.04
       phase[i] = Math.random() * Math.PI * 2
     })
+
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    const posAttr = new THREE.BufferAttribute(pos, 3)
+    posAttr.setUsage(THREE.DynamicDrawUsage)
+    const colAttr = new THREE.BufferAttribute(col, 3)
+    g.setAttribute('position', posAttr)
+    g.setAttribute('color', colAttr)
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
     g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1))
     g.setAttribute('aId', new THREE.BufferAttribute(new Float32Array(nodes.map((_, i) => i)), 1))
-    const mat = new THREE.ShaderMaterial({
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), radius * 3.0)
+
+    const pointMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-      uniforms: { uTime: { value: 0 }, uSelected: { value: -1 }, uDim: { value: 1 }, uScale: { value: this.pointScale } },
+      uniforms: {
+        uTime: { value: 0 },
+        uSelected: { value: -1 },
+        uHovered: { value: -1 },
+        uDim: { value: 1 },
+        uScale: { value: this.pointScale },
+      },
       vertexShader: `
         attribute float aSize; attribute float aPhase; attribute float aId;
-        varying vec3 vColor; varying float vSel;
-        uniform float uTime; uniform float uSelected; uniform float uScale;
+        varying vec3 vColor; varying float vSel; varying float vHov;
+        uniform float uTime; uniform float uSelected; uniform float uHovered; uniform float uScale;
         void main() {
           vColor = color;
           float breathe = 0.88 + 0.12 * sin(uTime * 1.3 + aPhase);
           vSel = (abs(aId - uSelected) < 0.5) ? 1.0 : 0.0;
+          vHov = (abs(aId - uHovered) < 0.5) ? 1.0 : 0.0;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * breathe * (1.0 + vSel * 1.6) * uScale * (260.0 / -mv.z);
+          gl_PointSize = aSize * breathe * (1.0 + vSel * 1.45 + vHov * 0.85) * uScale * (260.0 / -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
-        varying vec3 vColor; varying float vSel; uniform float uDim;
+        varying vec3 vColor; varying float vSel; varying float vHov; uniform float uDim;
         void main() {
           float d = length(gl_PointCoord - 0.5);
           float core = smoothstep(0.5, 0.02, d);
-          float halo = smoothstep(0.5, 0.32, d) * 0.16;
-          vec3 c = mix(vColor, vec3(1.0), vSel * 0.55);
-          gl_FragColor = vec4(c, (core + halo) * uDim);
+          float halo = smoothstep(0.5, 0.30, d) * 0.16;
+          float ring = smoothstep(0.50, 0.43, d) * smoothstep(0.31, 0.39, d) * max(vHov, vSel) * 0.65;
+          vec3 c = mix(vColor, vec3(0.88, 0.96, 1.0), max(vSel * 0.52, vHov * 0.35));
+          gl_FragColor = vec4(c, (core + halo + ring) * uDim);
         }`,
     })
-    const points = new THREE.Points(g, mat)
+    const points = new THREE.Points(g, pointMat)
     points.userData.agent = agent
+    points.frustumCulled = false
     group.add(points)
     this.pointClouds.push(points)
     this.nodeIndex.set(points, nodes)
 
-    // arêtes d'intrication
+    // arêtes d'intrication : géométrie indexée partageant position & color avec Points
+    let lines: THREE.LineSegments | null = null
+    let lineMat: THREE.LineBasicMaterial | null = null
     if (graph.edges.length) {
-      const nodeById = new Map<string, GNode>(nodes.map(n => [n.id, n]))
-      const ep: number[] = [], ec: number[] = []
+      const edgeIndices: number[] = []
       for (const e of graph.edges) {
-        const a = localPos.get(e.s), b = localPos.get(e.t)
-        if (!a || !b) continue
-        ep.push(a.x, a.y, a.z, b.x, b.y, b.z)
-        const c = new THREE.Color(regionColor(nodeById.get(e.s)?.c ?? ''))
-        const dim = e.k === 'entangled_with' ? 0.3 : 0.12
-        ec.push(c.r * dim, c.g * dim, c.b * dim, c.r * dim, c.g * dim, c.b * dim)
+        const si = nodeByIdIdx.get(e.s)
+        const ti = nodeByIdIdx.get(e.t)
+        if (si === undefined || ti === undefined) continue
+        edgeIndices.push(si, ti)
       }
-      const eg = new THREE.BufferGeometry()
-      eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3))
-      eg.setAttribute('color', new THREE.Float32BufferAttribute(ec, 3))
-      const em = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false })
-      const lines = new THREE.LineSegments(eg, em)
-      group.add(lines)
-      this.edgeLines.push(lines)
+      if (edgeIndices.length) {
+        const eg = new THREE.BufferGeometry()
+        eg.setAttribute('position', posAttr)
+        eg.setAttribute('color', colAttr)
+        eg.setIndex(edgeIndices)
+        eg.boundingSphere = g.boundingSphere
+        lineMat = new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.20,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+        lines = new THREE.LineSegments(eg, lineMat)
+        lines.frustumCulled = false
+        group.add(lines)
+      }
     }
 
-    // cœur lumineux du cerveau
-    const coreGeo = new THREE.SphereGeometry(radius * 0.05, 16, 16)
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0x9fb8e8, transparent: true, opacity: 0.75 })
+    // cœur lumineux du cerveau (calibré pour éviter toute saturation)
+    const coreGeo = new THREE.SphereGeometry(radius * 0.048, 16, 16)
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0x7fa4d8, transparent: true, opacity: 0.48 })
     group.add(new THREE.Mesh(coreGeo, coreMat))
 
     // nom du cerveau flottant au-dessus de la galaxie
-    const topComp = comps.sort((a, b) => (byCompartment.get(b)?.length ?? 0) - (byCompartment.get(a)?.length ?? 0))[0]
-    const sprite = this.makeNameSprite(agent, nodes.length, regionColor(topComp ?? ''))
-    sprite.position.set(0, radius * 1.25, 0)
-    group.add(sprite)
-    this.nameSprites.set(agent, sprite)
+    const topComp = [...comps].sort((a, b) => (byCompartment.get(b)?.length ?? 0) - (byCompartment.get(a)?.length ?? 0))[0]
+    const topColor = regionColor(topComp ?? '')
+    const nameSprite = this.makeNameSprite(agent, nodes.length, topColor)
+    nameSprite.position.set(0, radius * 1.25, 0)
+    group.add(nameSprite)
 
-    group.userData.localPos = localPos
-    group.userData.radius = radius
-    this.brainGroups.set(agent, group)
+    // orbite galactique autour du centre de la constellation
+    const orbitRadius = Math.hypot(center.x, center.z)
+    const orbitAngle = Math.atan2(center.z, center.x)
+    const orbitBaseY = center.y
+    const orbitAngularSpeed = orbitRadius > 1 ? 0.12 / Math.pow(orbitRadius / 70, 1.35) : 0
+
+    let galaxyOrbitRing: THREE.LineLoop | null = null
+    if (orbitRadius > 1) {
+      const gMat = new THREE.LineBasicMaterial({
+        color: 0x5a84c2,
+        transparent: true,
+        opacity: 0.11,
+        depthWrite: false,
+      })
+      galaxyOrbitRing = new THREE.LineLoop(this.unitCircleGeo, gMat)
+      galaxyOrbitRing.scale.set(orbitRadius, 1, orbitRadius)
+      galaxyOrbitRing.position.y = orbitBaseY
+      galaxyOrbitRing.visible = this.showOrbits && !this.focusedAgent
+      this.scene.add(galaxyOrbitRing)
+    }
+
+    const instanceIdx = this.brainSims.size
+    const topC = new THREE.Color(topColor)
+    if (instanceIdx < MAX_BRAINS) {
+      this.coreRingsMesh.setColorAt(instanceIdx, topC)
+      if (this.coreRingsMesh.instanceColor) this.coreRingsMesh.instanceColor.needsUpdate = true
+      this.coreRingsMesh.count = instanceIdx + 1
+    }
+
+    const sim: BrainSim = {
+      agent,
+      group,
+      radius,
+      points,
+      pointMat,
+      lines,
+      lineMat,
+      nodes,
+      nodeByIdIdx,
+      posAttr,
+      clusters,
+      nodeClusterIdx: clusterIdxByNode,
+      starLocalR,
+      starLocalAngle,
+      starLocalY,
+      starOmega,
+      positionsInitialized: false,
+      orbitRadius,
+      orbitAngle,
+      orbitBaseY,
+      orbitAngularSpeed,
+      galaxyOrbitRing,
+      instanceIdx,
+      topColor: topC,
+      nameSprite,
+    }
+
+    // initialiser immédiatement les positions à t=0 pour que raycast/selectNode fonctionnent dès addBrain
+    this.updateBrainPositions(sim, 0, true)
+    this.updateCoreRingInstance(sim, 0)
+
+    this.brainSims.set(agent, sim)
     this.scene.add(group)
     return group
   }
 
   brainCenter(agent: string): THREE.Vector3 | null {
-    const g = this.brainGroups.get(agent)
-    return g ? g.position.clone() : null
+    const sim = this.brainSims.get(agent)
+    return sim ? sim.group.position.clone() : null
+  }
+
+  private getNodeWorldPos(sim: BrainSim, idx: number, out: THREE.Vector3): THREE.Vector3 {
+    const arr = sim.posAttr.array as Float32Array
+    out.set(arr[idx * 3], arr[idx * 3 + 1], arr[idx * 3 + 2])
+    return sim.group.localToWorld(out)
+  }
+
+  private gravityFactors(g: number) {
+    const clusterScale = g <= 1 ? 1.38 - 0.38 * g : 1.0 - 0.42 * (g - 1)
+    const starScale = g <= 1 ? 1.46 - 0.46 * g : 1.0 - 0.52 * (g - 1)
+    const gravBoost = 0.65 + 0.35 * g
+    return { clusterScale, starScale, gravBoost }
+  }
+
+  private updateBrainPositions(sim: BrainSim, dt: number, force: boolean) {
+    const { clusterScale, starScale, gravBoost } = this.gravityFactors(this.gravityCurrent)
+    const needStars = force || !sim.positionsInitialized || this.starOrbit > 0 || this.clusterOrbit > 0
+    if (!needStars) return
+
+    const cSpeed = this.clusterOrbit * gravBoost
+    for (const cl of sim.clusters) {
+      cl.currentAngle += cl.orbitAngularSpeed * cSpeed * dt
+      const cr = cl.baseRadiusXZ * clusterScale
+      const cy = cl.baseY * clusterScale
+      cl.currentCentroid.set(Math.cos(cl.currentAngle) * cr, cy, Math.sin(cl.currentAngle) * cr)
+      cl.ring.scale.set(cr, 1, cr)
+      cl.ring.position.y = cy
+    }
+
+    const sSpeed = this.starOrbit * gravBoost
+    const arr = sim.posAttr.array as Float32Array
+    const n = sim.nodes.length
+    for (let i = 0; i < n; i++) {
+      const cl = sim.clusters[sim.nodeClusterIdx[i]]
+      const ang = sim.starLocalAngle[i] + sim.starOmega[i] * sSpeed * dt
+      sim.starLocalAngle[i] = ang
+      const sr = sim.starLocalR[i] * starScale
+      const sy = sim.starLocalY[i] * starScale
+      const i3 = i * 3
+      arr[i3] = cl.currentCentroid.x + Math.cos(ang) * sr
+      arr[i3 + 1] = cl.currentCentroid.y + sy
+      arr[i3 + 2] = cl.currentCentroid.z + Math.sin(ang) * sr
+    }
+    sim.posAttr.needsUpdate = true
+    sim.positionsInitialized = true
+  }
+
+  private updateCoreRingInstance(sim: BrainSim, t: number) {
+    if (sim.instanceIdx >= MAX_BRAINS) return
+    const { clusterScale } = this.gravityFactors(this.gravityCurrent)
+    const s = sim.radius * 0.24 * clusterScale
+    this.dummyObj.position.copy(sim.group.position)
+    this.dummyObj.rotation.set(
+      Math.PI * 0.38 + Math.sin(t * 0.25 + sim.instanceIdx) * 0.14,
+      t * 0.22 + sim.instanceIdx * 0.9,
+      Math.cos(t * 0.18 + sim.instanceIdx) * 0.1,
+    )
+    this.dummyObj.scale.set(s, s, s)
+    this.dummyObj.updateMatrix()
+    this.coreRingsMesh.setMatrixAt(sim.instanceIdx, this.dummyObj.matrix)
   }
 
   /* ── clic dans le vide : quel cerveau le rayon traverse-t-il ? ── */
@@ -376,94 +663,134 @@ export class Nebula {
     this.raycaster.setFromCamera(ndc, this.camera)
     let best: string | null = null
     let bestDist = Infinity
-    for (const [agent, g] of this.brainGroups) {
-      const r = (g.userData.radius as number) ?? 20
-      const d = this.raycaster.ray.distanceToPoint(g.position)
-      if (d < r * 1.15) {
-        const camDist = this.camera.position.distanceTo(g.position)
+    for (const [agent, sim] of this.brainSims) {
+      const d = this.raycaster.ray.distanceToPoint(sim.group.position)
+      if (d < sim.radius * 1.15) {
+        const camDist = this.camera.position.distanceTo(sim.group.position)
         if (camDist < bestDist) { bestDist = camDist; best = agent }
       }
     }
     return best
   }
 
-  focusBrain(agent: string | null) {
-    this.focusedAgent = agent
-    this.zoomGoal = null
-    if (!agent) {
-      this.focusTarget = new THREE.Vector3(0, 0, 0)
-      this.focusCam = new THREE.Vector3(0, 60, 165)
-      for (const p of this.pointClouds) (p.material as THREE.ShaderMaterial).uniforms.uDim.value = 1
-      return
-    }
-    const g = this.brainGroups.get(agent)
-    if (!g) return
-    const r = (g.userData.radius as number) ?? 20
-    this.focusTarget = g.position.clone()
-    const dir = this.camera.position.clone().sub(g.position).normalize()
-    this.focusCam = g.position.clone().add(dir.multiplyScalar(r * 2.6)).add(new THREE.Vector3(0, r * 0.5, 0))
-    for (const p of this.pointClouds) {
-      ;(p.material as THREE.ShaderMaterial).uniforms.uDim.value = p.userData.agent === agent ? 1 : 0.12
+  private startCameraAnim(toTarget: THREE.Vector3, toPos: THREE.Vector3, duration: number) {
+    this.camAnim = {
+      fromPos: this.camera.position.clone(),
+      toPos,
+      fromTarget: this.controls.target.clone(),
+      toTarget,
+      elapsed: 0,
+      duration: this.reducedMotion ? 0.01 : duration,
     }
   }
 
+  focusBrain(agent: string | null) {
+    this.focusedAgent = agent
+    this.selectedNodeIdx = -1
+    this.zoomGoal = null
+    for (const sim of this.brainSims.values()) {
+      sim.pointMat.uniforms.uSelected.value = -1
+      sim.pointMat.uniforms.uDim.value = !agent || sim.agent === agent ? 1 : 0.12
+      if (sim.galaxyOrbitRing) sim.galaxyOrbitRing.visible = this.showOrbits && !agent
+      const showCl = this.showOrbits && agent === sim.agent
+      for (const cl of sim.clusters) cl.ring.visible = showCl
+    }
+    if (!agent) {
+      this.startCameraAnim(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 58, 165), 0.9)
+      return
+    }
+    const sim = this.brainSims.get(agent)
+    if (!sim) return
+    const target = sim.group.position.clone()
+    const dir = this.camera.position.clone().sub(target)
+    if (dir.lengthSq() < 0.01) dir.set(0, 0.3, 1)
+    dir.normalize()
+    const toPos = target.clone().add(dir.multiplyScalar(sim.radius * 2.6)).add(new THREE.Vector3(0, sim.radius * 0.45, 0))
+    this.startCameraAnim(target, toPos, 0.85)
+  }
+
   selectNode(agent: string, id: string | null) {
-    const g = this.brainGroups.get(agent)
-    if (!g) return
-    const points = g.children.find(c => c instanceof THREE.Points) as THREE.Points | undefined
-    if (!points) return
-    const nodes = this.nodeIndex.get(points)!
-    const idx = id ? nodes.findIndex(n => n.id === id) : -1
-    ;(points.material as THREE.ShaderMaterial).uniforms.uSelected.value = idx
+    const sim = this.brainSims.get(agent)
+    if (!sim) return
+    const idx = id ? (sim.nodeByIdIdx.get(id) ?? -1) : -1
+    this.selectedNodeIdx = idx
+    sim.pointMat.uniforms.uSelected.value = idx
     if (idx >= 0) {
-      const local = (g.userData.localPos as Map<string, THREE.Vector3>).get(id!)!
-      const world = g.localToWorld(local.clone())
-      this.focusTarget = world
-      const dir = this.camera.position.clone().sub(world).normalize()
-      this.focusCam = world.clone().add(dir.multiplyScalar(14))
+      const world = this.getNodeWorldPos(sim, idx, new THREE.Vector3())
+      const dir = this.camera.position.clone().sub(world)
+      if (dir.lengthSq() < 0.01) dir.set(0, 0.25, 1)
+      dir.normalize()
       this.zoomGoal = null
+      this.startCameraAnim(world, world.clone().add(dir.multiplyScalar(14)), 0.62)
     }
   }
 
   setRegionFilter(hidden: Set<string>) {
     this.hiddenRegions = hidden
-    for (const points of this.pointClouds) {
-      const nodes = this.nodeIndex.get(points)!
-      const colAttr = points.geometry.getAttribute('color') as THREE.BufferAttribute
-      nodes.forEach((n, i) => {
+    for (const sim of this.brainSims.values()) {
+      const colAttr = sim.points.geometry.getAttribute('color') as THREE.BufferAttribute
+      sim.nodes.forEach((n, i) => {
         const c = new THREE.Color(regionColor(n.c))
         const off = hidden.has(n.c)
         const boost = off ? 0.04 : 0.55 + n.i * 0.45
         colAttr.setXYZ(i, c.r * boost, c.g * boost, c.b * boost)
       })
       colAttr.needsUpdate = true
-    }
-    for (const infos of this.compLabels.values()) {
-      for (const ci of infos) ci.el.dataset.off = hidden.has(ci.comp) ? '1' : ''
+      for (const cl of sim.clusters) {
+        cl.el.dataset.off = hidden.has(cl.comp) ? '1' : ''
+      }
     }
   }
 
-  /* ── interaction ── */
+  /* ── interaction & hover magnétique ── */
   private onMove = (e: PointerEvent) => {
+    if (this.pointerDown) {
+      const dx = e.clientX - this.downAt.x
+      const dy = e.clientY - this.downAt.y
+      if (dx * dx + dy * dy > 16) this.camAnim = null
+    }
     const rect = this.canvas.getBoundingClientRect()
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     )
     this.raycaster.setFromCamera(ndc, this.camera)
-    this.raycaster.params.Points.threshold = 0.9
+    this.raycaster.params.Points.threshold = 0.95
     const hits = this.raycaster.intersectObjects(this.pointClouds, false)
     let found: PickResult | null = null
+    let hoveredCloud: THREE.Points | null = null
+    let hoveredIdx = -1
+
     for (const h of hits) {
       const pts = h.object as THREE.Points
       const nodes = this.nodeIndex.get(pts)!
-      const n = nodes[h.index!]
-      if (this.hiddenRegions.has(n.c)) continue
+      const idx = h.index!
+      const n = nodes[idx]
+      if (!n || this.hiddenRegions.has(n.c)) continue
       const dim = (pts.material as THREE.ShaderMaterial).uniforms.uDim.value as number
       if (dim < 0.5) continue
-      found = { node: n, agent: pts.userData.agent as string, screen: { x: e.clientX, y: e.clientY } }
+      const agent = pts.userData.agent as string
+      const sim = this.brainSims.get(agent)
+      let sx = e.clientX
+      let sy = e.clientY
+      if (sim) {
+        this.getNodeWorldPos(sim, idx, this.tmpV)
+        this.tmpV.project(this.camera)
+        if (this.tmpV.z <= 1) {
+          sx = (this.tmpV.x * 0.5 + 0.5) * innerWidth
+          sy = (-this.tmpV.y * 0.5 + 0.5) * innerHeight
+        }
+      }
+      found = { node: n, agent, screen: { x: sx, y: sy } }
+      hoveredCloud = pts
+      hoveredIdx = idx
       break
     }
+
+    for (const pts of this.pointClouds) {
+      ;(pts.material as THREE.ShaderMaterial).uniforms.uHovered.value = pts === hoveredCloud ? hoveredIdx : -1
+    }
+
     this.hovered = found
     this.canvas.classList.toggle('pick', !!found)
     this.onHover(found)
@@ -477,69 +804,195 @@ export class Nebula {
     this.composer.setSize(innerWidth, innerHeight)
   }
 
-  /* ── étiquettes de compartiments projetées à l'écran ── */
+  /* ── LOD & déconfliction des étiquettes de compartiments ── */
   private updateLabels() {
-    const w = innerWidth, h = innerHeight
-    for (const [agent, infos] of this.compLabels) {
-      const g = this.brainGroups.get(agent)!
+    const w = innerWidth
+    const h = innerHeight
+    const candidates: {
+      ci: ClusterSim
+      x: number
+      y: number
+      priority: number
+    }[] = []
+
+    for (const [agent, sim] of this.brainSims) {
       const isFocus = this.focusedAgent === agent
       const hoverComp = !this.focusedAgent && this.hovered?.agent === agent ? this.hovered.node.c : null
-      for (const ci of infos) {
+
+      // LOD des synapses selon la distance caméra
+      if (sim.lineMat) {
+        const dist = this.camera.position.distanceTo(sim.group.position)
+        const baseOp = isFocus ? 0.28 : this.focusedAgent ? 0.05 : 0.22
+        const lodFactor = THREE.MathUtils.clamp(1.3 - dist / 260, 0.45, 1.0)
+        sim.lineMat.opacity = baseOp * lodFactor
+      }
+
+      // noms des cerveaux : visibles en constellation, discrets en plongée
+      const sMat = sim.nameSprite.material as THREE.SpriteMaterial
+      const goal = this.focusedAgent ? (isFocus ? 0.28 : 0.05) : 0.92
+      sMat.opacity += (goal - sMat.opacity) * 0.09
+
+      for (const ci of sim.clusters) {
         const show = !ci.el.dataset.off && (isFocus || ci.comp === hoverComp)
-        if (!show) { ci.el.style.opacity = '0'; continue }
-        this.tmpV.copy(ci.centroid)
-        g.localToWorld(this.tmpV)
+        if (!show) {
+          ci.el.style.opacity = '0'
+          continue
+        }
+        this.tmpV.copy(ci.currentCentroid)
+        sim.group.localToWorld(this.tmpV)
         this.tmpV.project(this.camera)
-        if (this.tmpV.z > 1) { ci.el.style.opacity = '0'; continue }
+        if (this.tmpV.z > 1) {
+          ci.el.style.opacity = '0'
+          continue
+        }
         const x = (this.tmpV.x * 0.5 + 0.5) * w
         const y = (-this.tmpV.y * 0.5 + 0.5) * h
-        if (x < -80 || x > w + 80 || y < -40 || y > h + 40) { ci.el.style.opacity = '0'; continue }
-        ci.el.style.left = `${x}px`
-        ci.el.style.top = `${y}px`
-        ci.el.style.opacity = isFocus ? '1' : '0.95'
+        if (x < 40 || x > w - 40 || y < 74 || y > h - 28) {
+          ci.el.style.opacity = '0'
+          continue
+        }
+        candidates.push({
+          ci,
+          x,
+          y,
+          priority: (ci.comp === hoverComp ? 100000 : 0) + ci.count,
+        })
       }
     }
-    // noms des cerveaux : visibles en constellation, discrets en plongée
-    for (const [agent, sprite] of this.nameSprites) {
-      const mat = sprite.material as THREE.SpriteMaterial
-      const goal = this.focusedAgent ? (this.focusedAgent === agent ? 0.25 : 0.06) : 0.95
-      mat.opacity += (goal - mat.opacity) * 0.08
+
+    candidates.sort((a, b) => b.priority - a.priority)
+    const placed: PlacedBox[] = []
+    const offsets = [0, 34, -34, 68, -68]
+    const margin = 6
+
+    for (const item of candidates) {
+      const el = item.ci.el
+      const bw = el.offsetWidth || 180
+      const bh = el.offsetHeight || 28
+      let placedY: number | null = null
+
+      for (const dy of offsets) {
+        const cy = item.y + dy
+        // transform: translate(-50%, -130%)
+        const l = item.x - bw * 0.5 - margin
+        const r = item.x + bw * 0.5 + margin
+        const t = cy - bh * 1.3 - margin
+        const b = cy - bh * 0.3 + margin
+        if (t < 64 || b > h - 24 || l < 12 || r > w - 12) continue
+        const hit = placed.some(p => l < p.r && r > p.l && t < p.b && b > p.t)
+        if (!hit) {
+          placed.push({ l, t, r, b })
+          placedY = cy
+          break
+        }
+      }
+
+      if (placedY === null) {
+        el.style.opacity = '0'
+      } else {
+        el.style.left = `${item.x}px`
+        el.style.top = `${placedY}px`
+        el.style.opacity = this.focusedAgent ? '1' : '0.95'
+      }
+    }
+  }
+
+  private stepPhysicsAndOrbits(dt: number) {
+    const prevG = this.gravityCurrent
+    this.gravityCurrent += (this.gravityTarget - this.gravityCurrent) * Math.min(1, dt * 6)
+    const gravityMoved = Math.abs(this.gravityCurrent - prevG) > 0.0004 || Math.abs(this.gravityTarget - this.gravityCurrent) > 0.0004
+    const { gravBoost } = this.gravityFactors(this.gravityCurrent)
+
+    // mémoriser le point d'ancrage caméra avant de déplacer les corps célestes
+    const focusedSim = this.focusedAgent ? this.brainSims.get(this.focusedAgent) : undefined
+    let hasAnchor = false
+    if (focusedSim) {
+      if (this.selectedNodeIdx >= 0) this.getNodeWorldPos(focusedSim, this.selectedNodeIdx, this.anchorBefore)
+      else this.anchorBefore.copy(focusedSim.group.position)
+      hasAnchor = true
+    }
+
+    let instancesUpdated = false
+    for (const sim of this.brainSims.values()) {
+      // 1. Orbite des galaxies dans le super-amas
+      if (sim.orbitRadius > 1 && this.galaxyOrbit > 0) {
+        sim.orbitAngle += sim.orbitAngularSpeed * this.galaxyOrbit * gravBoost * dt
+        sim.group.position.set(
+          Math.cos(sim.orbitAngle) * sim.orbitRadius,
+          sim.orbitBaseY,
+          Math.sin(sim.orbitAngle) * sim.orbitRadius,
+        )
+      }
+
+      // 2. Orbites des amas & des étoiles
+      this.updateBrainPositions(sim, dt, gravityMoved)
+
+      // 3. Mise à jour du halo instancié du cœur
+      this.updateCoreRingInstance(sim, this.elapsed)
+      instancesUpdated = true
+    }
+
+    if (instancesUpdated && this.coreRingsMesh.count > 0) {
+      this.coreRingsMesh.instanceMatrix.needsUpdate = true
+    }
+
+    // accompagner la cible focalisée sans mal de mer
+    if (hasAnchor && focusedSim) {
+      if (this.selectedNodeIdx >= 0) this.getNodeWorldPos(focusedSim, this.selectedNodeIdx, this.anchorAfter)
+      else this.anchorAfter.copy(focusedSim.group.position)
+      this.deltaVec.subVectors(this.anchorAfter, this.anchorBefore)
+      if (this.deltaVec.lengthSq() > 1e-10) {
+        this.controls.target.add(this.deltaVec)
+        this.camera.position.add(this.deltaVec)
+        if (this.camAnim) {
+          this.camAnim.fromTarget.add(this.deltaVec)
+          this.camAnim.toTarget.add(this.deltaVec)
+          this.camAnim.fromPos.add(this.deltaVec)
+          this.camAnim.toPos.add(this.deltaVec)
+        }
+      }
     }
   }
 
   private tick = () => {
     if (this.disposed) return
-    const t = this.clock.getElapsedTime()
+    const dt = Math.min(this.clock.getDelta(), 0.05)
+    this.elapsed += dt
+    const t = this.elapsed
+
     for (const p of this.pointClouds) (p.material as THREE.ShaderMaterial).uniforms.uTime.value = t
     for (const m of this.bgMaterials) m.uniforms.uTime.value = t
-    // lente respiration des cerveaux
-    if (!this.reducedMotion) {
-      let i = 0
-      for (const g of this.brainGroups.values()) {
-        g.rotation.y = Math.sin(t * 0.05 + i * 1.7) * 0.12 + t * 0.048 * this.rotationSpeed
-        i++
-      }
+
+    // pas de simulation orbitale & gravité
+    this.stepPhysicsAndOrbits(dt)
+
+    // animation cinématique de caméra indépendante du framerate
+    if (this.camAnim) {
+      this.camAnim.elapsed += dt
+      const u = Math.min(1, this.camAnim.elapsed / this.camAnim.duration)
+      const e = easeInOutCubic(u)
+      this.controls.target.lerpVectors(this.camAnim.fromTarget, this.camAnim.toTarget, e)
+      this.camera.position.lerpVectors(this.camAnim.fromPos, this.camAnim.toPos, e)
+      if (u >= 1) this.camAnim = null
     }
-    if (this.focusTarget && this.focusCam) {
-      this.controls.target.lerp(this.focusTarget, 0.06)
-      this.camera.position.lerp(this.focusCam, 0.06)
-      if (this.camera.position.distanceTo(this.focusCam) < 0.4) { this.focusTarget = null; this.focusCam = null }
-    }
+
     // dolly lissé vers la distance demandée par la molette
     if (this.zoomGoal !== null) {
       const offset = this.camera.position.clone().sub(this.controls.target)
       const cur = offset.length()
-      const next = cur + (this.zoomGoal - cur) * 0.12
+      const factor = 1 - Math.exp(-9 * dt)
+      const next = cur + (this.zoomGoal - cur) * factor
       if (Math.abs(next - this.zoomGoal) < 0.05) this.zoomGoal = null
       offset.setLength(next)
       this.camera.position.copy(this.controls.target).add(offset)
     }
+
     this.controls.update()
     this.updateLabels()
     this.composer.render()
   }
 
-  /* ── réglages de rendu (panneau ⚙) ── */
+  /* ── réglages de rendu & mécanique céleste ── */
   setBloom(v: number) { this.bloomPass.strength = v }
   setPointScale(v: number) {
     this.pointScale = v
@@ -547,7 +1000,20 @@ export class Nebula {
   }
   setRotation(v: number) {
     this.rotationSpeed = v
+    this.controls.autoRotate = v > 0
     this.controls.autoRotateSpeed = v
+  }
+  setGravity(v: number) { this.gravityTarget = THREE.MathUtils.clamp(v, 0, 2) }
+  setStarOrbit(v: number) { this.starOrbit = THREE.MathUtils.clamp(v, 0, 2) }
+  setClusterOrbit(v: number) { this.clusterOrbit = THREE.MathUtils.clamp(v, 0, 2) }
+  setGalaxyOrbit(v: number) { this.galaxyOrbit = THREE.MathUtils.clamp(v, 0, 2) }
+  setShowOrbits(show: boolean) {
+    this.showOrbits = show
+    for (const sim of this.brainSims.values()) {
+      if (sim.galaxyOrbitRing) sim.galaxyOrbitRing.visible = show && !this.focusedAgent
+      const showCl = show && this.focusedAgent === sim.agent
+      for (const cl of sim.clusters) cl.ring.visible = showCl
+    }
   }
 
   /* ── pincement tactile : zoom à deux doigts ── */
@@ -562,7 +1028,7 @@ export class Nebula {
     if (d > 0) {
       const cur = this.zoomGoal ?? this.camera.position.distanceTo(this.controls.target)
       this.zoomGoal = THREE.MathUtils.clamp(cur * (this.pinchDist / d), this.controls.minDistance, this.controls.maxDistance)
-      this.focusCam = null
+      this.camAnim = null
       this.pinchDist = d
     }
   }
@@ -574,7 +1040,12 @@ export class Nebula {
     this.canvas.removeEventListener('wheel', this.onWheel)
     this.canvas.removeEventListener('touchstart', this.onTouchStart)
     this.canvas.removeEventListener('touchmove', this.onTouchMove)
+    this.canvas.removeEventListener('pointermove', this.onMove)
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown)
+    this.canvas.removeEventListener('pointerup', this.onPointerUp)
     this.labelLayer.remove()
+    this.unitCircleGeo.dispose()
+    this.coreRingsMesh.geometry.dispose()
     this.renderer.dispose()
   }
 }

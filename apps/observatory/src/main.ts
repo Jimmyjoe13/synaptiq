@@ -52,12 +52,36 @@ const emptyFilterBanner = $('#empty-filter-banner')
 const isMobile = () => matchMedia('(max-width: 900px)').matches
 
 /* ── réglages persistés ── */
-interface Settings { bloom: number; density: number; rotation: number }
-const DEFAULTS: Settings = { bloom: 0.42, density: 1, rotation: 0.25 }
+interface Settings {
+  bloom: number
+  density: number
+  rotation: number
+  gravity: number
+  starOrbit: number
+  clusterOrbit: number
+  galaxyOrbit: number
+  showOrbits: boolean
+}
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches
+const DEFAULTS: Settings = {
+  bloom: 0.42,
+  density: 1,
+  rotation: REDUCED_MOTION ? 0 : 0.25,
+  gravity: 1,
+  starOrbit: REDUCED_MOTION ? 0 : 0.35,
+  clusterOrbit: REDUCED_MOTION ? 0 : 0.30,
+  galaxyOrbit: REDUCED_MOTION ? 0 : 0.22,
+  showOrbits: true,
+}
 const SETTINGS_KEY = 'synaptiq-observatory:settings'
 function loadSettings(): Settings {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') } }
-  catch { return { ...DEFAULTS } }
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    if (!raw) return { ...DEFAULTS }
+    return { ...DEFAULTS, ...JSON.parse(raw) }
+  } catch {
+    return { ...DEFAULTS }
+  }
 }
 function saveSettings(s: Settings) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)) } catch { /* stockage indisponible */ }
@@ -199,6 +223,7 @@ function updateCrumb() {
       if (btn.dataset.nav === 'root') focusBrainUI(null)
       else if (btn.dataset.nav === 'brain' && focused) {
         detail.hidden = true
+        document.body.classList.remove('detail-open')
         currentMemory = null
         nebula?.selectNode(focused, null)
         nebula?.focusBrain(focused)
@@ -249,6 +274,7 @@ function focusBrainUI(agent: string | null) {
   focused = agent
   currentMemory = null
   detail.hidden = true
+  document.body.classList.remove('detail-open')
   nebula?.focusBrain(agent)
   document.querySelectorAll<HTMLButtonElement>('.brain-btn').forEach(el => {
     const isAct = el.dataset.agent === agent
@@ -335,8 +361,10 @@ function onHover(p: PickResult | null) {
   const r = REGIONS[p.node.c]
   tooltip.innerHTML = `<div class="tt-meta">${esc(p.agent)} · ${r?.title ?? p.node.c} · ${relTime(p.node.ts)}</div>
     <div>${esc(p.node.x || p.node.content.slice(0, 140))}</div>`
-  tooltip.style.left = `${Math.max(12, Math.min(p.screen.x, innerWidth - 340))}px`
-  tooltip.style.top = `${Math.max(68, Math.min(p.screen.y, innerHeight - 130))}px`
+  const tw = tooltip.offsetWidth || 320
+  const th = tooltip.offsetHeight || 110
+  tooltip.style.left = `${Math.max(12, Math.min(p.screen.x, innerWidth - tw - 24))}px`
+  tooltip.style.top = `${Math.max(68, Math.min(p.screen.y, innerHeight - th - 24))}px`
   tooltip.classList.add('show')
   tooltip.setAttribute('aria-hidden', 'false')
 }
@@ -357,6 +385,7 @@ function renderDetailSkeleton() {
 async function openMemory(agent: string, id: string) {
   currentMemory = { agent, id }
   detail.hidden = false
+  document.body.classList.add('detail-open')
   detailBody.innerHTML = renderDetailSkeleton()
   nebula?.selectNode(agent, id)
   updateCrumb()
@@ -436,6 +465,7 @@ detail.addEventListener('keydown', e => {
 
 function closeDetail() {
   detail.hidden = true
+  document.body.classList.remove('detail-open')
   currentMemory = null
   if (focused) nebula?.selectNode(focused, null)
   updateCrumb()
@@ -576,11 +606,18 @@ function wireSettings() {
   settingsToggle.addEventListener('click', () => setSettingsOpen(settingsPanel.hidden))
   $('#settings-close').addEventListener('click', () => setSettingsOpen(false))
 
-  const rows: { id: string; key: keyof Settings; apply: (v: number) => void }[] = [
+  type NumSettingKey = 'bloom' | 'density' | 'rotation' | 'gravity' | 'starOrbit' | 'clusterOrbit' | 'galaxyOrbit'
+  const rows: { id: string; key: NumSettingKey; apply: (v: number) => void }[] = [
     { id: 'set-bloom', key: 'bloom', apply: v => nebula?.setBloom(v) },
     { id: 'set-density', key: 'density', apply: v => nebula?.setPointScale(v) },
     { id: 'set-rotation', key: 'rotation', apply: v => nebula?.setRotation(v) },
+    { id: 'set-gravity', key: 'gravity', apply: v => nebula?.setGravity(v) },
+    { id: 'set-star-orbit', key: 'starOrbit', apply: v => nebula?.setStarOrbit(v) },
+    { id: 'set-cluster-orbit', key: 'clusterOrbit', apply: v => nebula?.setClusterOrbit(v) },
+    { id: 'set-galaxy-orbit', key: 'galaxyOrbit', apply: v => nebula?.setGalaxyOrbit(v) },
   ]
+  const showOrbitsInput = $<HTMLInputElement>('#set-show-orbits')
+
   const sync = () => {
     for (const row of rows) {
       const input = $<HTMLInputElement>('#' + row.id)
@@ -589,6 +626,8 @@ function wireSettings() {
       if (out) out.textContent = s[row.key].toFixed(2)
       row.apply(s[row.key])
     }
+    showOrbitsInput.checked = s.showOrbits
+    nebula?.setShowOrbits(s.showOrbits)
   }
   for (const row of rows) {
     const input = $<HTMLInputElement>('#' + row.id)
@@ -600,6 +639,11 @@ function wireSettings() {
       saveSettings(s)
     })
   }
+  showOrbitsInput.addEventListener('change', () => {
+    s.showOrbits = showOrbitsInput.checked
+    nebula?.setShowOrbits(s.showOrbits)
+    saveSettings(s)
+  })
   $('#set-reset').addEventListener('click', () => {
     Object.assign(s, DEFAULTS)
     saveSettings(s)
