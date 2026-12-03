@@ -18,12 +18,17 @@ import {
   iconFilter,
   iconHelp,
   iconLink,
+  iconMaximize,
   iconMenu,
+  iconPause,
+  iconPlay,
   iconPulse,
   iconRadar,
   iconRefresh,
   iconSearch,
+  iconShare,
   iconSliders,
+  iconTimeline,
 } from './icons'
 
 /* ── état global ── */
@@ -39,6 +44,7 @@ let booting = false
 let recentMode = false
 let timeWindow: TimeWindow = 'all'
 let minImportance = 0
+let tlCutoffMs: number | null = null
 let navigatingHistory = false
 const navStack: NavEntry[] = [{ brain: null, memoryId: null }]
 let navIdx = 0
@@ -154,10 +160,16 @@ function initIcons() {
   $('.brand-mark').innerHTML = iconBrandMark(22)
   brainsToggle.innerHTML = iconMenu(18)
   settingsToggle.innerHTML = iconSliders(18)
+  $('#timeline-toggle').innerHTML = iconTimeline(17)
+  $('#cinema-btn').innerHTML = iconMaximize(17)
   $('#export-btn').innerHTML = iconCamera(17)
   $('#help-toggle').innerHTML = iconHelp(17)
+  $('#set-open-timeline').innerHTML = `${iconTimeline(15)}<span>Frise chronologique</span>`
+  $('#set-open-cinema').innerHTML = `${iconMaximize(15)}<span>Mode cinéma</span>`
   $('#set-export-png').innerHTML = `${iconCamera(15)}<span>Exporter la vue PNG</span>`
   $('#set-open-guide').innerHTML = `${iconHelp(15)}<span>Guide rapide</span>`
+  $('#tl-play').innerHTML = iconPlay(16)
+  $('#tl-close').innerHTML = iconClose(15)
   $('#ob-close').innerHTML = iconClose(15)
   $('.search-icon').innerHTML = iconSearch(16)
   searchClear.innerHTML = iconClose(15)
@@ -170,6 +182,23 @@ function initIcons() {
   navBackBtn.innerHTML = iconArrowLeft(15)
   navForwardBtn.innerHTML = iconArrowRight(15)
   minimapToggle.innerHTML = iconClose(14)
+}
+
+/* ── liens profonds URL (#brain=...&mem=...) ── */
+function parseUrlHash(): { brain: string | null; mem: string | null } {
+  const raw = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash
+  if (!raw) return { brain: null, mem: null }
+  const params = new URLSearchParams(raw)
+  return { brain: params.get('brain'), mem: params.get('mem') }
+}
+
+function syncUrlHash() {
+  const params = new URLSearchParams()
+  if (focused) params.set('brain', focused)
+  if (currentMemory?.id) params.set('mem', currentMemory.id)
+  const q = params.toString()
+  const target = q ? `#${q}` : `${location.pathname}${location.search}`
+  history.replaceState(null, '', target)
 }
 
 /* ── historique de navigation ── */
@@ -312,6 +341,7 @@ function updateCrumb() {
         nebula?.selectNode(focused, null)
         nebula?.focusBrain(focused)
         updateCrumb()
+        syncUrlHash()
         pushHistory(focused, null)
       }
     })
@@ -368,6 +398,7 @@ function focusBrainUI(agent: string | null) {
   })
   if (isMobile()) setDrawerOpen(false)
   updateCrumb()
+  syncUrlHash()
   renderLegend()
   applyFilters()
   pushHistory(agent, null)
@@ -392,7 +423,7 @@ function countRegionFallback(comp: string): number {
 
 function applyFilters() {
   const maxAgeHours = windowToHours(timeWindow)
-  nebula?.setFilters({ hiddenRegions, maxAgeHours, minImportance })
+  nebula?.setFilters({ hiddenRegions, maxAgeHours, minImportance, cutoffMs: tlCutoffMs })
 
   const activeFilterCount = hiddenRegions.size + (timeWindow !== 'all' ? 1 : 0) + (minImportance > 0 ? 1 : 0)
   filtersBadge.textContent = activeFilterCount ? String(activeFilterCount) : ''
@@ -540,6 +571,7 @@ async function openMemory(agent: string, id: string) {
   detailBody.innerHTML = renderDetailSkeleton()
   nebula?.selectNode(agent, id)
   updateCrumb()
+  syncUrlHash()
   pushHistory(agent, id)
   try {
     const m = await api.memory(id)
@@ -569,7 +601,10 @@ async function openMemory(agent: string, id: string) {
         <div class="d-fact"><span class="d-fact-ic">${iconLink(13)}</span><span>${m.links.length} lien${m.links.length > 1 ? 's' : ''} d’intrication${m.source ? ' · source ' + esc(m.source) : ''}</span></div>
         <div class="d-id-row">
           <span class="d-id-val" title="${esc(m.id)}">${esc(m.id)}</span>
-          <button type="button" class="d-copy-btn" id="d-copy-id">${iconCopy(13)}<span>Copier l’ID</span></button>
+          <div class="d-id-actions">
+            <button type="button" class="d-copy-btn" id="d-copy-id">${iconCopy(13)}<span>Copier l’ID</span></button>
+            <button type="button" class="d-copy-btn" id="d-copy-link">${iconShare(13)}<span>Lien</span></button>
+          </div>
         </div>
       </div>
       ${m.links.length ? `<div class="d-links"><h3>Souvenirs liés · ${m.links.length}</h3>
@@ -588,6 +623,18 @@ async function openMemory(agent: string, id: string) {
         setTimeout(() => { copyBtn.innerHTML = `${iconCopy(13)}<span>Copier l’ID</span>` }, 2000)
       } catch {
         toast('Impossible de copier l’identifiant', true)
+      }
+    })
+
+    const linkBtn = detailBody.querySelector<HTMLButtonElement>('#d-copy-link')
+    linkBtn?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href)
+        linkBtn.innerHTML = `${iconCheck(13)}<span>Copié</span>`
+        toast('Lien direct copié dans le presse-papiers')
+        setTimeout(() => { linkBtn.innerHTML = `${iconShare(13)}<span>Lien</span>` }, 2000)
+      } catch {
+        toast('Impossible de copier le lien direct', true)
       }
     })
 
@@ -620,6 +667,7 @@ function closeDetail() {
   currentMemory = null
   if (focused) nebula?.selectNode(focused, null)
   updateCrumb()
+  syncUrlHash()
   pushHistory(focused, null)
 }
 $('#detail-close').addEventListener('click', closeDetail)
@@ -823,6 +871,7 @@ function renderOnboardingStep() {
 }
 
 function openOnboarding(startAt = 0) {
+  if (!tlEl.hidden) closeTimeline()
   obStep = startAt
   renderOnboardingStep()
   obEl.hidden = false
@@ -846,7 +895,114 @@ function wireOnboarding() {
   $('#set-export-png').addEventListener('click', exportViewPNG)
 }
 
-/* ── panneau de réglages ── */
+/* ── frise chronologique (rejeu temporel) ── */
+const tlEl = $('#timeline')
+const tlToggle = $<HTMLButtonElement>('#timeline-toggle')
+const tlPlayBtn = $<HTMLButtonElement>('#tl-play')
+const tlSlider = $<HTMLInputElement>('#tl-slider')
+const tlDateEl = $('#tl-date')
+const tlCountEl = $('#tl-count')
+const tlSpeedBtn = $<HTMLButtonElement>('#tl-speed')
+const TL_SPEEDS = [1, 2, 5]
+let tlSpeedIdx = 0
+let tlPlaying = false
+let tlRaf = 0
+let tlLastTs = 0
+let tlProgress = 1000
+
+function setTlPlaying(play: boolean) {
+  tlPlaying = play
+  tlPlayBtn.innerHTML = play ? iconPause(16) : iconPlay(16)
+  if (!play) {
+    if (tlRaf) cancelAnimationFrame(tlRaf)
+    tlRaf = 0
+    return
+  }
+  if (tlProgress >= 1000) {
+    tlProgress = 0
+    tlSlider.value = '0'
+  }
+  tlLastTs = performance.now()
+  const step = (now: number) => {
+    if (!tlPlaying) return
+    const dt = Math.min(0.1, (now - tlLastTs) / 1000)
+    tlLastTs = now
+    tlProgress = Math.min(1000, tlProgress + (1000 / 18) * TL_SPEEDS[tlSpeedIdx] * dt)
+    tlSlider.value = String(Math.round(tlProgress))
+    applyTimelineProgress(tlProgress)
+    if (tlProgress >= 1000) setTlPlaying(false)
+    else tlRaf = requestAnimationFrame(step)
+  }
+  tlRaf = requestAnimationFrame(step)
+}
+
+function applyTimelineProgress(prog: number) {
+  if (!nebula) return
+  const { minMs, maxMs } = nebula.getTimeRange()
+  const cutoff = minMs + (maxMs - minMs) * (prog / 1000)
+  tlCutoffMs = prog >= 999 ? null : cutoff
+  const res = nebula.setTimeCutoff(tlCutoffMs, focused)
+  const d = new Date(cutoff)
+  tlDateEl.textContent = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+  tlCountEl.textContent = `${fmt(res.visible)} / ${fmt(res.total)}`
+}
+
+function openTimeline() {
+  if (!obEl.hidden) closeOnboarding()
+  tlEl.hidden = false
+  document.body.classList.add('timeline-open')
+  tlToggle.setAttribute('aria-pressed', 'true')
+  tlProgress = Number(tlSlider.value)
+  applyTimelineProgress(tlProgress)
+}
+
+function closeTimeline() {
+  setTlPlaying(false)
+  tlEl.hidden = true
+  document.body.classList.remove('timeline-open')
+  tlToggle.setAttribute('aria-pressed', 'false')
+  tlCutoffMs = null
+  applyFilters()
+}
+
+function wireTimeline() {
+  tlToggle.addEventListener('click', () => (tlEl.hidden ? openTimeline() : closeTimeline()))
+  $('#set-open-timeline').addEventListener('click', () => { setSettingsOpen(false); openTimeline() })
+  $('#tl-close').addEventListener('click', closeTimeline)
+  tlPlayBtn.addEventListener('click', () => setTlPlaying(!tlPlaying))
+  tlSpeedBtn.addEventListener('click', () => {
+    tlSpeedIdx = (tlSpeedIdx + 1) % TL_SPEEDS.length
+    tlSpeedBtn.textContent = `${TL_SPEEDS[tlSpeedIdx]}×`
+  })
+  tlSlider.addEventListener('input', () => {
+    setTlPlaying(false)
+    tlProgress = Number(tlSlider.value)
+    applyTimelineProgress(tlProgress)
+  })
+}
+
+/* ── mode cinéma ── */
+function setCinemaMode(active: boolean) {
+  document.body.classList.toggle('cinema-mode', active)
+  $('#cinema-exit').hidden = !active
+  if (active) setSettingsOpen(false)
+}
+
+function wireCinema() {
+  $('#cinema-btn').addEventListener('click', () => setCinemaMode(true))
+  $('#set-open-cinema').addEventListener('click', () => setCinemaMode(true))
+  $('#cinema-exit').addEventListener('click', () => setCinemaMode(false))
+}
+
+/* ── presets de mécanique céleste & panneau de réglages ── */
+type PresetValues = Pick<Settings, 'rotation' | 'gravity' | 'starOrbit' | 'clusterOrbit' | 'galaxyOrbit' | 'showOrbits'>
+const CELESTIAL_PRESETS: Record<string, PresetValues> = {
+  calm:     { rotation: 0.12, gravity: 1.00, starOrbit: 0.12, clusterOrbit: 0.10, galaxyOrbit: 0.08, showOrbits: true },
+  living:   { rotation: 0.25, gravity: 1.00, starOrbit: 0.35, clusterOrbit: 0.30, galaxyOrbit: 0.22, showOrbits: true },
+  vortex:   { rotation: 0.55, gravity: 1.75, starOrbit: 1.45, clusterOrbit: 1.15, galaxyOrbit: 0.85, showOrbits: true },
+  'zero-g': { rotation: 0.08, gravity: 0.10, starOrbit: 0.05, clusterOrbit: 0.04, galaxyOrbit: 0.02, showOrbits: false },
+}
+
 function setSettingsOpen(open: boolean) {
   settingsPanel.hidden = !open
   settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
@@ -869,6 +1025,21 @@ function wireSettings() {
   ]
   const showOrbitsInput = $<HTMLInputElement>('#set-show-orbits')
   const lightThemeInput = $<HTMLInputElement>('#set-light-theme')
+  const presetBtns = [...document.querySelectorAll<HTMLButtonElement>('.preset-btn[data-preset]')]
+
+  const syncPresetHighlight = () => {
+    for (const btn of presetBtns) {
+      const p = CELESTIAL_PRESETS[btn.dataset.preset!]
+      const match = p
+        && Math.abs(s.rotation - p.rotation) < 0.01
+        && Math.abs(s.gravity - p.gravity) < 0.01
+        && Math.abs(s.starOrbit - p.starOrbit) < 0.01
+        && Math.abs(s.clusterOrbit - p.clusterOrbit) < 0.01
+        && Math.abs(s.galaxyOrbit - p.galaxyOrbit) < 0.01
+        && s.showOrbits === p.showOrbits
+      btn.classList.toggle('active', !!match)
+    }
+  }
 
   const sync = () => {
     for (const row of rows) {
@@ -882,7 +1053,19 @@ function wireSettings() {
     nebula?.setShowOrbits(s.showOrbits)
     lightThemeInput.checked = s.theme === 'light'
     applyTheme(s.theme)
+    syncPresetHighlight()
   }
+
+  presetBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = CELESTIAL_PRESETS[btn.dataset.preset!]
+      if (!p) return
+      Object.assign(s, p)
+      saveSettings(s)
+      sync()
+    })
+  })
+
   for (const row of rows) {
     const input = $<HTMLInputElement>('#' + row.id)
     input.addEventListener('input', () => {
@@ -891,12 +1074,14 @@ function wireSettings() {
       if (out) out.textContent = s[row.key].toFixed(2)
       row.apply(s[row.key])
       saveSettings(s)
+      syncPresetHighlight()
     })
   }
   showOrbitsInput.addEventListener('change', () => {
     s.showOrbits = showOrbitsInput.checked
     nebula?.setShowOrbits(s.showOrbits)
     saveSettings(s)
+    syncPresetHighlight()
   })
   lightThemeInput.addEventListener('change', () => {
     s.theme = lightThemeInput.checked ? 'light' : 'dark'
@@ -916,12 +1101,17 @@ addEventListener('keydown', e => {
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return }
   if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return }
   if (e.key === 'Escape') {
+    if (document.body.classList.contains('cinema-mode')) { setCinemaMode(false); return }
     if (!obEl.hidden) { closeOnboarding(); return }
     if (!searchResults.hidden) { hideResults(); return }
     if (!settingsPanel.hidden) { setSettingsOpen(false); return }
     if (isMobile() && brainsPanel.classList.contains('open')) { setDrawerOpen(false); return }
     if (!detail.hidden) closeDetail()
     else if (focused) focusBrainUI(null)
+    return
+  }
+  if ((e.key === 'c' || e.key === 'C') && !(e.target as HTMLElement).closest('input, textarea')) {
+    setCinemaMode(!document.body.classList.contains('cinema-mode'))
     return
   }
   if (e.key === '/' && !(e.target as HTMLElement).closest('input, textarea')) {
@@ -936,6 +1126,7 @@ async function boot() {
   booting = true
   veilRetry.hidden = true
   veil.classList.remove('gone')
+  const initialHash = parseUrlHash()
 
   try {
     veilStatus.textContent = 'cartographie de la constellation…'
@@ -956,6 +1147,7 @@ async function boot() {
         onHover,
         p => { if (p) void openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
         agent => focusBrainUI(agent),
+        (_agent, comp) => toast(`Amas · ${REGIONS[comp]?.title ?? comp}`),
       )
       minimap = new Minimap(
         $<HTMLCanvasElement>('#minimap-canvas'),
@@ -996,7 +1188,17 @@ async function boot() {
     await Promise.all([worker(), worker()])
     veil.classList.add('gone')
     minimap?.render()
-    if (done > 0 && localStorage.getItem(ONBOARDING_KEY) !== '1') {
+
+    // appliquer éventuel lien profond (#brain=...&mem=...)
+    let openedDeepLink = false
+    if (initialHash.brain && overview.brains.some(b => b.agent_id === initialHash.brain)) {
+      focusBrainUI(initialHash.brain)
+      if (initialHash.mem) {
+        openedDeepLink = true
+        void openMemory(initialHash.brain, initialHash.mem)
+      }
+    }
+    if (done > 0 && !openedDeepLink && localStorage.getItem(ONBOARDING_KEY) !== '1') {
       openOnboarding(0)
     }
     if (!done) {
@@ -1016,6 +1218,8 @@ async function boot() {
 initIcons()
 wireDock()
 wireFilters()
+wireTimeline()
+wireCinema()
 wireOnboarding()
 veilRetryBtn.addEventListener('click', () => { void boot() })
 void boot()

@@ -52,6 +52,8 @@
       <span class="pill-label">24 h</span>
       <span id="recent-count" class="tab-badge accent" hidden></span>
     </button>
+    <button id="timeline-toggle" type="button" class="icon-btn desktop-only" aria-pressed="false" aria-label="Frise chronologique (rejeu temporel)" title="Frise chronologique"></button>
+    <button id="cinema-btn" type="button" class="icon-btn desktop-only" aria-label="Mode cinéma (touche C)" title="Mode cinéma (C)"></button>
     <button id="export-btn" type="button" class="icon-btn desktop-only" aria-label="Exporter la vue en PNG" title="Exporter la vue en PNG"></button>
     <button id="help-toggle" type="button" class="icon-btn desktop-only" aria-label="Guide rapide de l'Observatoire" title="Guide rapide"></button>
     <button id="settings-toggle" type="button" class="icon-btn" aria-label="Réglages du rendu" aria-expanded="false" aria-controls="settings" title="Réglages du rendu"></button>
@@ -92,6 +94,12 @@
       </label>
 
       <h3 class="set-group-title">Mécanique céleste</h3>
+      <div class="preset-grid" role="group" aria-label="Préréglages de mécanique céleste">
+        <button type="button" class="preset-btn" data-preset="calm">Calme</button>
+        <button type="button" class="preset-btn" data-preset="living">Vivant</button>
+        <button type="button" class="preset-btn" data-preset="vortex">Vortex</button>
+        <button type="button" class="preset-btn" data-preset="zero-g">Apesanteur</button>
+      </div>
       <div class="set-row">
         <label for="set-gravity">Gravité</label>
         <div class="set-ctrl">
@@ -127,6 +135,8 @@
       </label>
 
       <h3 class="set-group-title">Outils</h3>
+      <button id="set-open-timeline" type="button" class="set-action-btn"></button>
+      <button id="set-open-cinema" type="button" class="set-action-btn"></button>
       <button id="set-export-png" type="button" class="set-action-btn"></button>
       <button id="set-open-guide" type="button" class="set-action-btn"></button>
     </div>
@@ -233,6 +243,21 @@
       </div>
     </div>
   </section>
+
+  <section id="timeline" hidden aria-label="Frise chronologique des souvenirs">
+    <button id="tl-play" type="button" class="icon-btn-sm" aria-label="Lire ou mettre en pause"></button>
+    <div class="tl-track-wrap">
+      <div class="tl-meta">
+        <span id="tl-date">—</span>
+        <span id="tl-count"></span>
+      </div>
+      <input id="tl-slider" type="range" min="0" max="1000" step="1" value="1000" aria-label="Position dans le temps" />
+    </div>
+    <button id="tl-speed" type="button" class="tl-speed-btn" aria-label="Vitesse de lecture">1×</button>
+    <button id="tl-close" type="button" class="icon-btn-sm" aria-label="Fermer la frise chronologique" title="Fermer"></button>
+  </section>
+
+  <button id="cinema-exit" type="button" hidden aria-label="Quitter le mode cinéma">Quitter le mode cinéma · Échap</button>
 
   <footer id="hint" aria-hidden="true">
     <span>Glisser · orbite</span><span>Molette · plongée</span><span>Clic · souvenir</span><span>Échap · retour</span><span>/ · recherche</span>

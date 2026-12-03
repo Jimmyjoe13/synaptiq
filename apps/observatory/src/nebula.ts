@@ -16,6 +16,7 @@ export interface NodeFilterState {
   hiddenRegions: Set<string>
   maxAgeHours: number | null
   minImportance: number
+  cutoffMs?: number | null
 }
 
 export interface RadarBrainPoint {
@@ -69,6 +70,7 @@ interface BrainSim {
   starLocalY: Float32Array
   starOmega: Float32Array
   ageHours: Float32Array
+  createdMs: Float64Array
   nodeVisible: Uint8Array
   recentCount24h: number
   positionsInitialized: boolean
@@ -133,16 +135,18 @@ export class Nebula {
   private dummyObj = new THREE.Object3D()
 
   private focusedAgent: string | null = null
+  private focusedCluster: string | null = null
   private selectedNodeIdx = -1
   private camAnim: CameraAnim | null = null
   private zoomGoal: number | null = null
   private hovered: PickResult | null = null
-  private filters: NodeFilterState = { hiddenRegions: new Set(), maxAgeHours: null, minImportance: 0 }
+  private filters: NodeFilterState = { hiddenRegions: new Set(), maxAgeHours: null, minImportance: 0, cutoffMs: null }
   private recentMode = false
   private theme: 'dark' | 'light' = 'dark'
   private onHover: (p: PickResult | null) => void
   private onPick: (p: PickResult | null) => void
   private onBrainClick: (agent: string) => void
+  private onClusterClick?: (agent: string, comp: string) => void
   private canvas: HTMLCanvasElement
   private downAt = { x: 0, y: 0 }
   private pointerDown = false
@@ -158,11 +162,13 @@ export class Nebula {
     onHover: (p: PickResult | null) => void,
     onPick: (p: PickResult | null) => void,
     onBrainClick: (agent: string) => void,
+    onClusterClick?: (agent: string, comp: string) => void,
   ) {
     this.canvas = canvas
     this.onHover = onHover
     this.onPick = onPick
     this.onBrainClick = onBrainClick
+    this.onClusterClick = onClusterClick
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
     this.renderer.setClearColor(0x03060d)
@@ -436,6 +442,11 @@ export class Nebula {
         <span class="cl-title">${r?.title ?? comp}</span>
         <span class="cl-region">${r?.region ?? ''}</span>
         <span class="cl-n">${list.length}</span>`
+      el.addEventListener('click', e => {
+        e.stopPropagation()
+        this.focusCluster(agent, comp)
+        this.onClusterClick?.(agent, comp)
+      })
       this.labelLayer.appendChild(el)
 
       const ring = new THREE.LineLoop(this.unitCircleGeo, clusterOrbitMat)
@@ -464,6 +475,7 @@ export class Nebula {
     const size = new Float32Array(nodes.length)
     const phase = new Float32Array(nodes.length)
     const ageHours = new Float32Array(nodes.length)
+    const createdMs = new Float64Array(nodes.length)
     const nodeVisible = new Uint8Array(nodes.length)
     const nowMs = Date.now()
     let recentCount24h = 0
@@ -475,6 +487,7 @@ export class Nebula {
       size[i] = 1.0 + n.i * 2.6 + Math.min(n.a, 40) * 0.04
       phase[i] = Math.random() * Math.PI * 2
       const parsed = Date.parse(n.ts)
+      createdMs[i] = Number.isFinite(parsed) ? parsed : 0
       const hrs = Number.isFinite(parsed) ? Math.max(0, (nowMs - parsed) / 3600000) : 99999
       ageHours[i] = hrs
       if (hrs <= 24) recentCount24h++
@@ -641,6 +654,7 @@ export class Nebula {
       starLocalY,
       starOmega,
       ageHours,
+      createdMs,
       nodeVisible,
       recentCount24h,
       positionsInitialized: false,
@@ -767,6 +781,7 @@ export class Nebula {
 
   focusBrain(agent: string | null) {
     this.focusedAgent = agent
+    this.focusedCluster = null
     this.selectedNodeIdx = -1
     this.zoomGoal = null
     for (const sim of this.brainSims.values()) {
@@ -790,11 +805,39 @@ export class Nebula {
     this.startCameraAnim(target, toPos, 0.85)
   }
 
+  focusCluster(agent: string, comp: string) {
+    const sim = this.brainSims.get(agent)
+    if (!sim) return
+    if (this.focusedAgent !== agent) {
+      this.focusedAgent = agent
+      for (const s of this.brainSims.values()) {
+        s.pointMat.uniforms.uSelected.value = -1
+        s.pointMat.uniforms.uDim.value = s.agent === agent ? 1 : 0.12
+        if (s.galaxyOrbitRing) s.galaxyOrbitRing.visible = false
+        const showCl = this.showOrbits && s.agent === agent
+        for (const cl of s.clusters) cl.ring.visible = showCl
+      }
+    }
+    const cl = sim.clusters.find(c => c.comp === comp)
+    if (!cl) return
+    this.focusedCluster = comp
+    this.selectedNodeIdx = -1
+    sim.pointMat.uniforms.uSelected.value = -1
+    this.zoomGoal = null
+    const worldTarget = sim.group.localToWorld(cl.currentCentroid.clone())
+    const dir = this.camera.position.clone().sub(worldTarget)
+    if (dir.lengthSq() < 0.01) dir.set(0, 0.25, 1)
+    dir.normalize()
+    const dist = Math.max(sim.radius * 0.92, 16)
+    this.startCameraAnim(worldTarget, worldTarget.clone().add(dir.multiplyScalar(dist)), 0.72)
+  }
+
   selectNode(agent: string, id: string | null) {
     const sim = this.brainSims.get(agent)
     if (!sim) return
     const idx = id ? (sim.nodeByIdIdx.get(id) ?? -1) : -1
     this.selectedNodeIdx = idx
+    if (idx >= 0) this.focusedCluster = null
     sim.pointMat.uniforms.uSelected.value = idx
     if (idx >= 0) {
       const world = this.getNodeWorldPos(sim, idx, new THREE.Vector3())
@@ -815,6 +858,7 @@ export class Nebula {
       const ok = !f.hiddenRegions.has(n.c)
         && (f.maxAgeHours === null || sim.ageHours[i] <= f.maxAgeHours)
         && n.i >= f.minImportance
+        && (f.cutoffMs == null || (sim.createdMs[i] > 0 && sim.createdMs[i] <= f.cutoffMs))
       sim.nodeVisible[i] = ok ? 1 : 0
       if (ok) compVisible.set(n.c, (compVisible.get(n.c) ?? 0) + 1)
       const c = new THREE.Color(regionColor(n.c))
@@ -833,10 +877,38 @@ export class Nebula {
       hiddenRegions: new Set(f.hiddenRegions),
       maxAgeHours: f.maxAgeHours,
       minImportance: f.minImportance,
+      cutoffMs: f.cutoffMs ?? this.filters.cutoffMs ?? null,
     }
     for (const sim of this.brainSims.values()) {
       this.applyFiltersToSim(sim)
     }
+  }
+
+  getTimeRange(): { minMs: number; maxMs: number } {
+    let minMs = Infinity
+    let maxMs = -Infinity
+    for (const sim of this.brainSims.values()) {
+      for (let i = 0; i < sim.createdMs.length; i++) {
+        const ms = sim.createdMs[i]
+        if (ms <= 0) continue
+        if (ms < minMs) minMs = ms
+        if (ms > maxMs) maxMs = ms
+      }
+    }
+    if (!Number.isFinite(minMs)) {
+      const now = Date.now()
+      return { minMs: now - 86400000 * 30, maxMs: now }
+    }
+    return { minMs, maxMs }
+  }
+
+  setTimeCutoff(cutoffMs: number | null, scopeAgent: string | null = null): { visible: number; total: number } {
+    this.filters.cutoffMs = cutoffMs
+    for (const sim of this.brainSims.values()) {
+      this.applyFiltersToSim(sim)
+    }
+    const c = this.getFilterCounts(scopeAgent)
+    return { visible: c.visible, total: c.total }
   }
 
   setRegionFilter(hidden: Set<string>) {
@@ -996,6 +1068,7 @@ export class Nebula {
         const show = !ci.el.dataset.off && (isFocus || ci.comp === hoverComp)
         if (!show) {
           ci.el.style.opacity = '0'
+          ci.el.classList.remove('clickable')
           continue
         }
         this.tmpV.copy(ci.currentCentroid)
@@ -1003,12 +1076,14 @@ export class Nebula {
         this.tmpV.project(this.camera)
         if (this.tmpV.z > 1) {
           ci.el.style.opacity = '0'
+          ci.el.classList.remove('clickable')
           continue
         }
         const x = (this.tmpV.x * 0.5 + 0.5) * w
         const y = (-this.tmpV.y * 0.5 + 0.5) * h
         if (x < 40 || x > w - 40 || y < 74 || y > h - 28) {
           ci.el.style.opacity = '0'
+          ci.el.classList.remove('clickable')
           continue
         }
         candidates.push({
@@ -1049,10 +1124,12 @@ export class Nebula {
 
       if (placedY === null) {
         el.style.opacity = '0'
+        el.classList.remove('clickable')
       } else {
         el.style.left = `${item.x}px`
         el.style.top = `${placedY}px`
         el.style.opacity = this.focusedAgent ? '1' : '0.95'
+        el.classList.toggle('clickable', !!this.focusedAgent)
       }
     }
   }
@@ -1065,10 +1142,16 @@ export class Nebula {
 
     // mémoriser le point d'ancrage caméra avant de déplacer les corps célestes
     const focusedSim = this.focusedAgent ? this.brainSims.get(this.focusedAgent) : undefined
+    const focusedCl = focusedSim && this.selectedNodeIdx < 0 && this.focusedCluster
+      ? focusedSim.clusters.find(c => c.comp === this.focusedCluster)
+      : undefined
     let hasAnchor = false
     if (focusedSim) {
       if (this.selectedNodeIdx >= 0) this.getNodeWorldPos(focusedSim, this.selectedNodeIdx, this.anchorBefore)
-      else this.anchorBefore.copy(focusedSim.group.position)
+      else if (focusedCl) {
+        this.anchorBefore.copy(focusedCl.currentCentroid)
+        focusedSim.group.localToWorld(this.anchorBefore)
+      } else this.anchorBefore.copy(focusedSim.group.position)
       hasAnchor = true
     }
 
@@ -1099,7 +1182,10 @@ export class Nebula {
     // accompagner la cible focalisée sans mal de mer
     if (hasAnchor && focusedSim) {
       if (this.selectedNodeIdx >= 0) this.getNodeWorldPos(focusedSim, this.selectedNodeIdx, this.anchorAfter)
-      else this.anchorAfter.copy(focusedSim.group.position)
+      else if (focusedCl) {
+        this.anchorAfter.copy(focusedCl.currentCentroid)
+        focusedSim.group.localToWorld(this.anchorAfter)
+      } else this.anchorAfter.copy(focusedSim.group.position)
       this.deltaVec.subVectors(this.anchorAfter, this.anchorBefore)
       if (this.deltaVec.lengthSq() > 1e-10) {
         this.controls.target.add(this.deltaVec)

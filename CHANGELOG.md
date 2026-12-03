@@ -13,6 +13,15 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
+## Observatoire des Cerveaux — Chantier E (03/12/2026)
+
+- **Presets de mécanique céleste** (*Calme*, *Vivant*, *Vortex*, *Apesanteur*) en 1 clic dans Réglages.
+- **Zoom par région 3D** : clic direct sur les étiquettes d'amas (`.comp-label.clickable`) avec suivi orbital.
+- **Liens profonds URL** (`#brain=...&mem=...`) + bouton « Lien » dans le panneau détail et ouverture directe au chargement.
+- **Frise chronologique** (`#timeline`) : rejeu temporel de la constellation (curseur + lecture 1× / 2× / 5×).
+- **Mode Cinéma** (`C` ou Réglages) : pleine immersion sans HUD, sortie par `Échap`.
+- Validé Playwright desktop + mobile `390×844` sur la prod déployée : 0 erreur console, saturés mode cinéma `0,0015 %` (`< 0,1 %`).
+
 ## Observatoire des Cerveaux — refonte UI/UX ambitieuse (02/12/2026)
 
 Hors versionnement moteur : refonte complète du frontend `apps/observatory` en 4 chantiers

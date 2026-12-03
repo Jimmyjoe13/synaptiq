@@ -75,4 +75,20 @@ export const iconHelp = (size = 17) =>
 export const iconSun = (size = 16) =>
   svg(`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`, size)
 
+export const iconPlay = (size = 16) =>
+  svg(`<polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none"/>`, size)
+
+export const iconPause = (size = 16) =>
+  svg(`<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>`, size)
+
+export const iconTimeline = (size = 17) =>
+  svg(`<circle cx="5" cy="12" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="19" cy="15" r="2"/><path d="m6.7 10.8 3.6-2.6M13.6 8.3l3.9 5.3"/>`, size)
+
+export const iconMaximize = (size = 17) =>
+  svg(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`, size)
+
+export const iconShare = (size = 13) =>
+  svg(`<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 13.3 7.6 4.4M15.8 6.3l-7.6 4.4"/>`, size)
+
+
 

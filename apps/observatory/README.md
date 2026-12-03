@@ -77,11 +77,19 @@ Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, z
      + seuil d'importance minimale (`0 %` – `100 %`) avec résumé temps réel.
    - **Minimap / Radar tactique 2D** (`minimap.ts`) avec cône caméra et vol au clic.
    - **Historique de navigation** Précédent / Suivant (`Alt+←` / `Alt+→`).
-4. **Chantier D — Finitions produit** :
+4. **Chantier D — Finitions produit** (`48b2967`) :
    - **Onboarding discret** en 3 étapes au premier lancement (réouvrable via `?`).
    - **Export PNG** synchrone de la vue 3D avec cartouche daté.
    - **Thème clair optionnel (*Albâtre Minéral*)** basculable dans Réglages (`NormalBlending`,
      bloom désactivé et sprites adaptés pour un contraste élevé sur fond clair).
+5. **Chantier E — Exploration temporelle, partage & immersion** (03/12/2026) :
+   - **Presets de mécanique céleste** (*Calme*, *Vivant*, *Vortex*, *Apesanteur*) dans Réglages.
+   - **Zoom par région 3D** : clic direct sur n'importe quelle étiquette d'amas `.comp-label`
+     pour voler vers son centroïde et suivre son orbite.
+   - **Liens profonds URL** (`#brain=...&mem=...`) synchronisés + bouton « Lien » dans le détail.
+   - **Frise chronologique** (`#timeline`) pour rejouer la naissance des souvenirs dans le temps
+     (lecture 1× / 2× / 5× + curseur).
+   - **Mode Cinéma** (touche `C` ou outil dédié) masquant tout le HUD pour l'immersion pure.
 
 ## Développement
 
