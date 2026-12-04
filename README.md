@@ -30,6 +30,8 @@
   <a href="#sdks">SDKs</a> ·
   <a href="#mcp-server">MCP</a> ·
   <a href="docs/agent-integration.md">Agent integration</a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="JOURNAL.md">Journal</a> ·
   <a href="#security">Security</a> ·
   <a href="#benchmarks">Benchmarks</a>
 </p>
@@ -522,9 +524,11 @@ pytest tests/unit --cov=synaptiq_core --cov-fail-under=90
 `make <target>` or `.\scripts\dev.ps1 <target>` (same names): `lint`, `types`, `test`,
 `coverage`, `bench`, `bench-explain`.
 
-**377 tests** (307 unit, 70 integration), core coverage **96 %**, mypy clean, ruff with
+**589 tests** (508 unit, 81 integration), core coverage **95 %**, mypy clean, ruff with
 `E,W,F,I,B,UP,S,C4,RUF`. Anything outside `tests/unit/` is auto-marked `integration` and
 requires Postgres + Redis.
+
+See [`docs/README.md`](docs/README.md) for the full documentation map (status, roadmap, ADRs, runbook, and [`JOURNAL.md`](JOURNAL.md)).
 
 The schema is owned **solely** by Alembic (`migrations/`). `infra/postgres/init.sql` only
 creates the pgvector extension — never add DDL there.

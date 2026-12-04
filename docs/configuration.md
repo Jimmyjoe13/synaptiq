@@ -46,30 +46,39 @@ one phase without a redeploy.
 > `EMBEDDING_COHERENCE_CHECK` exists for: at startup the worker re-embeds a stored memory and
 > compares. Disable it only for a deliberate model migration, with a full re-embed.
 
-## LLM extraction (worker)
+## LLM extraction & rotation (worker, API, sleep)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `LLM_PROVIDER` | `mock` | `mock` = regex heuristics. See the warning below. |
+| `LLM_PROVIDER` | `mock` | `lmstudio` · `opencode-go` · `openrouter` · `openai` · `nvidia` · `mock` (regex heuristics). |
 | `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | As seen **from the host**. A local endpoint needs no API key. |
-| `LLM_BASE_URL_DOCKER` | `http://host.docker.internal:1234/v1` | Same endpoint **as seen from a container** (worker *and* API — the contradiction judge runs API-side). |
-| `LLM_MODEL` | `meta-llama/llama-3-8b-instruct:free` | |
+| `LLM_BASE_URL_DOCKER` | `http://host.docker.internal:1234/v1` | Same endpoint **as seen from a container** (worker *and* API — contradiction judge runs API-side). With `opencode-go`, set `https://opencode.ai/zen/go/v1`. |
+| `LLM_MODEL` | `meta-llama/llama-3-8b-instruct:free` | Use `auto` with `opencode-go` to enable automatic free-model rotation. |
 | `LLM_API_KEY` | — | |
 | `LLM_MAX_RETRIES` / `LLM_RETRY_BACKOFF_S` | `3` / `2.0` | Honours `Retry-After`; `429` is frequent on free tiers. |
+| `LLM_MODEL_PREFERENCE` | `beam-free` | Preferred free model prefix/id tried first when rotating. |
+| `LLM_FREE_MODEL_PATTERN` | `-free$` | Regex filtering free models from OpenCode Go catalog. |
+| `LLM_ROTATION_REFRESH_S` | `3600` | Catalog refresh cadence (seconds). |
+| `LLM_ROTATION_COOLDOWN_S` | `600` | Cooldown after a model failure (`Retry-After` takes precedence). |
+| `LLM_MIN_TOKENS` / `LLM_MAX_TOKENS` | `512` / `8000` | Reasoning models think before answering: minimum budget `512`, doubled retry up to `8000` on `finish_reason: length`. |
 | `MAX_FACTS_PER_EVENT` | `5` | A dialogue turn rarely states more. |
 
 > [!WARNING]
 > **`LLM_PROVIDER=mock` caps what Q-EM can demonstrate.** Regex heuristics mostly produce
-> `episodic/interaction`, and episodes are excluded from entanglement by default — so the
-> graph stays empty and Q-EM degenerates into plain top-k. This only affects the `/events`
-> path; `POST /v1/memories` (and the MCP `store_memory`) are already structured by the caller.
+> `episodes` (excluded from entanglement), so the graph stays empty and Q-EM degenerates
+> into plain top-k. `POST /v1/memories` and MCP `store_memory` are unaffected because the
+> caller provides the compartment directly.
 
-## Retrieval
+## Retrieval, HNSW & context cache
 
 | Variable | Default | Notes |
 |---|---|---|
 | `RETRIEVAL_HYBRID` | `true` | `false` = pure vector ranking. Useful to measure the hybrid's contribution. |
 | `RETRIEVAL_CANDIDATES` | `50` | Candidates **per path** before fusion. |
+| `RETRIEVAL_HNSW_ITERATIVE` | `strict_order` | Iterative HNSW scan when filtering (`strict_order` · `relaxed_order` · `off`). |
+| `HNSW_EF_SEARCH` | `150` | Candidate list size per PostgreSQL session (`SET hnsw.ef_search`). |
+| `HNSW_ITERATIVE_SCAN` | `relaxed_order` | Iterative scan mode for filtered vector queries (`relaxed_order` · `strict_order` · `off`). |
+| `CONTEXT_CACHE_ENABLED` / `CONTEXT_CACHE_TTL` | `true` / `60` | Redis cache for repeated `/v1/context/build` calls (seconds). |
 | `RRF_K` | `60` | Reciprocal-rank-fusion damping; 60 is the reference value. |
 | `RRF_WEIGHT_VECTOR` / `RRF_WEIGHT_FTS` | `1.0` / `1.0` | Relative weight of each path. |
 
@@ -83,9 +92,10 @@ scale, so combining their raw values would be meaningless.
 | `QEM_ENTANGLE_THRESHOLD` | `0.7` | Cosine above which two memories are linked, on **both** write paths. Read at call time. ⚠️ Calibrated on English — see below. |
 | `QEM_ENTANGLE_DAMPING` | `0.5` | Activation attenuation per hop. |
 | `QEM_ENTANGLE_MAX_HOPS` | `2` | `1` = historical single-hop behaviour; `0` disables spreading. |
-| `QEM_ENTANGLE_TYPES` | `procedural,semantic` | Legacy instance-wide fallback — superseded by each collection's `entangle` flag. |
-| `QEM_REDUNDANCY_THRESHOLD` | `0.75` | Above this cosine, only the higher-priority candidate survives. |
-| `QEM_RECENCY_HALFLIFE_DAYS` | `90` | Decay half-life since last access. `0` disables decay. |
+| `QEM_REDUNDANCY_THRESHOLD` | `0.90` | Above this cosine, only the highest-ranked candidate survives (below `0.90`, multilingual MiniLM merges distinct French memories). |
+| `QEM_COLLAPSE_TOP_K` | `3` | Top-k candidates admitted before utility-density ranking (`score / tokens**β`). |
+| `QEM_DENSITY_EXPONENT` | `0.5` | Density exponent `β` (`1.0` favours short fragments). |
+| `QEM_RECENCY_HALFLIFE_DAYS` | `14` | Decay half-life since last access (`0` disables decay). Recalibrated from `90` → `14` on 11/08/2026. |
 
 > [!WARNING]
 > **`QEM_ENTANGLE_THRESHOLD=0.7` does not transfer to every language or embedding model.**
@@ -109,17 +119,33 @@ scale, so combining their raw values would be meaningless.
 > aiming for roughly 1 edge per memory is a reasonable target, while too low a threshold
 > spreads activation into unrelated memories and fills the packet with plausible noise.
 
-## Collections
+## Compartments (v0.4)
+
+Since `v0.4.0`, SynaptiQ uses **9 fixed brain-inspired compartments** (`synaptiq_core.compartments`)
+plus `archives` (dormant, introduced in `v0.5.0`). Legacy `v0.3` agent-created collections were removed.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `MAX_COLLECTIONS_PER_AGENT` | `50` | A readability guardrail, not a technical limit. |
-| `COLLECTION_DUP_THRESHOLD` | `0.85` | Cosine between *descriptions* above which creation is refused. |
-| `COLLECTION_STALE_DAYS` | `14` | Declared but still empty after this → flagged `stale`. |
+| `QEM_REFLEXES_MAX_SHARE` | `0.20` | Max token budget share reserved for `reflexes` (brainstem, injected on every context). |
+| `QEM_REFLEXES_INJECTES` | `8` | Max `reflexes` injected per context (`0` disables unconditional injection). |
+| `QEM_CROYANCES_MAX_SHARE` | `0.15` | Max token budget share for `croyances` (legacy fallback `QEM_REFLECTIVE_MAX_SHARE`). |
 
-Deliberately higher than the memory redundancy threshold: wrongly refusing a legitimate
-collection leaves the agent with nowhere to file, whereas a near-duplicate that slips through
-can still be merged afterwards.
+## Sleep, reward & plasticity (v0.5)
+
+Nothing is ever physically deleted: duplicates, stale unread memories, and consolidated episodes
+move to the dormant `archives` compartment (restorable via `POST /v1/memories/{id}/restore`).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `SOMMEIL_DOUBLON_SEUIL` | `0.95` | Cosine threshold above which sleep archives duplicates (highest-ranked survives). |
+| `SOMMEIL_OUBLI_SEUIL` | `0.05` | Recency floor under which never-read memories move to `archives` (never `reflexes`/`croyances`). |
+| `SOMMEIL_OUBLI_AGE_MIN_JOURS` | `30` | Minimum age (days) before forgetting applies. |
+| `SOMMEIL_CONSOLIDATION_AGE_MIN_JOURS` / `SOMMEIL_CONSOLIDATION_SEUIL` | `3` / `0.75` | Age and similarity threshold for clustering episodes into durable memories. |
+| `SOMMEIL_CONSOLIDATION_GROUPES_MAX` | `20` | Max episode clusters consolidated per agent per sleep run. |
+| `SOMMEIL_GRAPHE_MAX` | `500` | Max isolated nodes repaired per sleep run. |
+| `SOMMEIL_PLASTICITE_FACTEUR` / `SOMMEIL_PLASTICITE_REPOS_JOURS` | `0.05` / `7` | Decay rate and idle threshold for reinforced edges only (floor `0.5`). |
+| `RECOMPENSE_GAIN` | `0.1` | Recall multiplier `× (1 + gain × reward)`, `reward` clamped to `[-5, +5]`. |
+| `PLASTICITE_PAS` | `0.1` | Edge weight increment when memories prove useful together (`reinforce`). |
 
 ## Ingestion pipeline
 

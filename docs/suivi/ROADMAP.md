@@ -1,0 +1,50 @@
+# Feuille de route (Roadmap) — SynaptiQ
+
+> **Mise à jour** : 04/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
+
+---
+
+## P0 — Actions immédiates (stabilisation & hygiène dépôt)
+
+- [ ] **Valider et committer le garde-fou HTTP MCP (`DELETE /mcp/`)** : vérifier `apps/mcp/server.py` + `tests/unit/test_mcp_server.py` (`proteger_transport_http_mcp`, incident `TaskGroup` sous `fastmcp`) puis livrer en prod.
+- [ ] **Pousser les commits locaux validés sur `origin/main`** : après feu vert explicite (Observatoire Chantiers A–E + refonte documentaire).
+- [ ] **Trier les scripts non suivis** : nettoyer les scripts de diagnostic temporaires à la racine et décider du suivi de `scripts/deploy_observatory.sh` / `scripts/start_oracle_tunnel.ps1`.
+
+---
+
+## P1 — Prochain lot prioritaire
+
+- [ ] **Run LOCOMO complet (10 conversations, ~1 990 questions)** : obtenir la puissance statistique nécessaire (±2 pts) pour trancher l'apport mesuré de Q-EM vs baseline vectorielle (`make bench`).
+- [ ] **Déploiement « stack ports internes »** : durcir l'exposition réseau des conteneurs prod après feu vert d'infrastructure.
+- [ ] **Arbitrage récence sur `last_accessed_at`** : résoudre la boucle de rétroaction entre rappel et score de récence (`QEM_RECENCY_HALFLIFE_DAYS`).
+- [ ] **Nettoyage compatibilité v0.4** : retirer les champs dépréciés `type` / `subtype` sur `POST /v1/memories` lorsque tous les clients sont sur `compartment`.
+
+---
+
+## P2 — Évolutions moyen terme
+
+### Moteur, SDKs & Ops
+- [ ] Profils Docker Compose `minimal` et `local-ai` (Ollama).
+- [ ] Erreurs typées et pagination dans les SDKs Python et TypeScript.
+- [ ] Traces OpenTelemetry et politiques automatisées de rétention/export.
+- [ ] Exemples d'intégration prêts à l'emploi (LangGraph, MCP `stdio`).
+
+### Observatoire des Cerveaux (`apps/observatory`)
+- [ ] Mesure FPS temps réel sur matériel GPU desktop et mobile (complément au test headless logiciel).
+- [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
+- [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).
+
+---
+
+## Jalons livrés (historique)
+
+| Jalon | Date | Résumé | Détails |
+| :--- | :--- | :--- | :--- |
+| **Observatoire · Chantier E** | 03/12/2026 | Presets célestes, zoom amas 3D, liens profonds, frise chronologique, mode cinéma | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **Observatoire · Chantiers A–D** | 02/12/2026 | Refonte abyssale WCAG AA, gravité/orbites, mode 24 h, filtres, radar 2D, export PNG, thème Albâtre | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **Observatoire · UX 1–6** | 02/12/2026 | Lancement initial Three.js + BFF lecture seule, recherche clavier, tactile mobile | [`apps/observatory/README.md`](../../apps/observatory/README.md) |
+| **v0.5.0** | 23/11/2026 | Sommeil nocturne (`archives`), `reinforce`, plasticité, rotation LLM OpenCode Go | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **v0.4.0** | 22/11/2026 | 9 compartiments cérébraux fixes remplaçant les collections libres | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **v0.3.0** | 01/08/2026 | Collections auto-organisées, benchmarks LOCOMO et comparatifs | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **v0.2.1 / v0.2.2** | 28/07/2026 | Audits P0/P1 (isolation F1, scopes MCP, juge contradiction, HNSW hors CTE) | [`CHANGELOG.md`](../../CHANGELOG.md) |
+| **v0.2.0** | 24/07/2026 | Outbox transactionnel + relay Redis Streams, Alembic, auth, SDK TS | [`CHANGELOG.md`](../../CHANGELOG.md) |
