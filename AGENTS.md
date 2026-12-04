@@ -8,8 +8,8 @@ Ce document répertorie l'ensemble des agents virtuels créés et mobilisés pou
 | **Agent_Analyste_Fonctionnel** | Analyse métier, clarification des besoins et spécification fonctionnelle. | Analyse de documents, modélisation de cas d'usage, conception de flux fonctionnels. | Actif (Créé le 08/07/2026) |
 | **Agent_Architecte** | Conception technique globale, choix technologiques et planification. | Architecture système, modélisation de base de données, infrastructure Docker/K8s. | Actif (Créé le 08/07/2026) |
 | **Agent_QA** | Assurance qualité, tests unitaires, d'intégration et de non-régression. | Pytest, mock, tests de charge, validation de flux fonctionnels. | Actif (Créé le 08/07/2026) |
-| **Agent_Frontend_Designer** | Conception et développement de l'Observatoire des Cerveaux (frontend 3D). | Three.js, Vite/TypeScript, design UI/UX, tests Playwright, déploiement Caddy/Tailscale. | Actif (Créé le 02/12/2026 — session Observatoire, chantiers UX 1-6 livrés) |
+| **Agent_Frontend_Designer** | Conception et développement de l'Observatoire des Cerveaux (frontend 3D). | Three.js, Vite/TypeScript, design UI/UX, tests Playwright, déploiement Caddy/Tailscale. | Actif (Créé le 02/12/2026 — chantiers UX 1-6 + A-E livrés) |
 | **Agent_Developpeur_Backend** | Développement backend Python, gestion des dépendances et résolution d'imports. | Programmation Python, FastAPI, gestion des environnements et modularité. | Actif (Créé le 08/07/2026) |
 
 ---
-*Note : Mis à jour le 02/12/2026 (ajout Agent_Frontend_Designer, livraison de l'Observatoire des Cerveaux — apps/observatory, commits a9ab7ef et d808197). Précédente mise à jour le 26/07/2026 suite à la reprise du projet (Audit complet, validation environnement, suppression QEM_MIN_SCORE_RATIO, métrique Prometheus, hardening sécurité SYNAPTIQ_AUTH_REQUIRED=true, versioning routes /v1 et révision README/MCP).*
+*Note : Mis à jour le 04/12/2026 (Observatoire chantiers A–E livrés `ec346e6`–`39f2275`, et refonte architecture documentaire : `docs/README.md`, `JOURNAL.md`, `docs/suivi/*`). Précédente mise à jour le 02/12/2026 (création Agent_Frontend_Designer, chantiers UX 1-6).*
