@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager
+from threading import BoundedSemaphore
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query
 from psycopg2 import pool as pg_pool
@@ -19,25 +21,32 @@ app = FastAPI(title="SynaptiQ Observatory", docs_url=None, redoc_url=None)
 # Volontairement AUCUN CORS : le front est servi par la même origine (Caddy). L'ouvrir
 # laisserait n'importe quel site visité depuis un appareil du tailnet lire la mémoire.
 
+CONNEXIONS = 4
+# Postgres refuse lui-même toute écriture venant d'ici, et coupe une requête qui s'éternise.
+OPTIONS_PG = "-c default_transaction_read_only=on -c statement_timeout=15000"
+
 _pool: pg_pool.ThreadedConnectionPool | None = None
+# Le pool lève une erreur quand il est vide : au-delà de quatre demandes à la fois, on attend son tour.
+_places = BoundedSemaphore(CONNEXIONS)
 
 
 @app.on_event("startup")
 def _startup() -> None:
     global _pool
-    _pool = pg_pool.ThreadedConnectionPool(1, 4, DATABASE_URL)
+    _pool = pg_pool.ThreadedConnectionPool(1, CONNEXIONS, DATABASE_URL, options=OPTIONS_PG)
 
 
 @contextmanager
 def _conn():
     if _pool is None:
         raise HTTPException(503, "base indisponible")
-    c = _pool.getconn()
-    try:
-        yield c
-        c.commit()
-    finally:
-        _pool.putconn(c)
+    with _places:
+        c = _pool.getconn()
+        try:
+            yield c
+            c.commit()
+        finally:
+            _pool.putconn(c)
 
 
 @app.get("/health")
@@ -81,14 +90,15 @@ def overview():
         totals = cur.fetchone()
     brains: dict = {}
     for r in rows:
-        b = brains.setdefault(r["agent_id"], {"agent_id": r["agent_id"], "total": 0, "compartments": {}, "last_write": None})
+        b = brains.setdefault(r["agent_id"], {"agent_id": r["agent_id"], "total": 0, "compartments": {}, "importance": 0.0, "last_write": None})
         b["compartments"][r["compartment"]] = r["n"]
         b["total"] += r["n"]
-        b["importance"] = round(float(r["importance"] or 0.5), 3)
+        b["importance"] += float(r["importance"] or 0.5) * r["n"]  # moyenne pondérée, divisée plus bas
         # Comparer des datetime entre eux ; convertir en ISO seulement à la fin.
         if r["last_write"] and (b["last_write"] is None or r["last_write"] > b["last_write"]):
             b["last_write"] = r["last_write"]
     for b in brains.values():
+        b["importance"] = round(b["importance"] / b["total"], 3)
         if b["last_write"] is not None:
             b["last_write"] = b["last_write"].isoformat()
     return {
@@ -99,7 +109,7 @@ def overview():
 
 
 @app.get("/v1/graph/brain/{agent_id}")
-def brain(agent_id: str, limit: int = Query(4000, ge=1, le=20000)):
+def brain(agent_id: str, limit: int = Query(4000, ge=1, le=10000)):
     """Nœuds (souvenirs résumés) + arêtes d'intrication pour un cerveau."""
     with _conn() as c, c.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
@@ -151,7 +161,7 @@ def brain(agent_id: str, limit: int = Query(4000, ge=1, le=20000)):
 
 
 @app.get("/v1/graph/search")
-def search(q: str = Query(..., min_length=2), agent_id: str | None = None, limit: int = Query(25, le=100)):
+def search(q: str = Query(..., min_length=2), agent_id: str | None = None, limit: int = Query(25, ge=1, le=100)):
     with _conn() as c, c.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """
@@ -178,26 +188,28 @@ def search(q: str = Query(..., min_length=2), agent_id: str | None = None, limit
 
 
 @app.get("/v1/graph/memory/{memory_id}")
-def memory(memory_id: str):
+def memory(memory_id: UUID):
     with _conn() as c, c.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
-            "SELECT * FROM memories WHERE id = %s::uuid AND tenant_id = %s",
-            (memory_id, TENANT),
+            """
+            SELECT id, agent_id, compartment, type, status, content, importance, confidence, reward,
+                   access_count, created_at, last_accessed_at, project, provenance->>'source' AS provenance
+            FROM memories WHERE id = %s::uuid AND tenant_id = %s
+            """,
+            (str(memory_id), TENANT),
         )
         m = cur.fetchone()
         if not m:
             raise HTTPException(404, "souvenir introuvable")
-        m.pop("embedding", None)
-        m.pop("content_tsv", None)
         cur.execute(
             """
             SELECT r.target_memory_id AS id, r.relation_type, r.weight,
                    m.agent_id, m.compartment, left(coalesce(m.summary, m.content), 160) AS excerpt
             FROM relationships r JOIN memories m ON m.id = r.target_memory_id
-            WHERE r.source_memory_id = %s::uuid
+            WHERE r.source_memory_id = %s::uuid AND m.tenant_id = %s AND m.status = 'active'
             ORDER BY r.weight DESC LIMIT 20
             """,
-            (memory_id,),
+            (str(memory_id), TENANT),
         )
         links = cur.fetchall()
     for k, v in list(m.items()):
