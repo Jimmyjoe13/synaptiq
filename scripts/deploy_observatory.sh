@@ -23,7 +23,7 @@ echo '=== HEALTH ==='
 curl -s http://127.0.0.1:8081/health
 echo
 echo '=== OVERVIEW (extrait) ==='
-curl -s http://127.0.0.1:8081/v1/overview | head -c 600
+curl -s http://127.0.0.1:8081/v1/graph/overview | head -c 600
 echo
 echo '=== INDEX ==='
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/

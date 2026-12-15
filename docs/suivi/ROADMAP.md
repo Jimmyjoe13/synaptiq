@@ -1,13 +1,13 @@
 # Feuille de route (Roadmap) — SynaptiQ
 
-> **Mise à jour** : 04/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
+> **Mise à jour** : 15/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
 
 ---
 
 ## P0 — Actions immédiates (stabilisation & hygiène dépôt)
 
 - [ ] **Valider et committer le garde-fou HTTP MCP (`DELETE /mcp/`)** : vérifier `apps/mcp/server.py` + `tests/unit/test_mcp_server.py` (`proteger_transport_http_mcp`, incident `TaskGroup` sous `fastmcp`) puis livrer en prod.
-- [ ] **Pousser les commits locaux validés sur `origin/main`** : après feu vert explicite (Observatoire Chantiers A–E + refonte documentaire).
+- [ ] **Déployer l'Observatoire `feat/sylve`** : front et `observatory-api` (ferme le CORS en production).
 - [ ] **Trier les scripts non suivis** : nettoyer les scripts de diagnostic temporaires à la racine et décider du suivi de `scripts/deploy_observatory.sh` / `scripts/start_oracle_tunnel.ps1`.
 
 ---
@@ -30,7 +30,7 @@
 - [ ] Exemples d'intégration prêts à l'emploi (LangGraph, MCP `stdio`).
 
 ### Observatoire des Cerveaux (`apps/observatory`)
-- [ ] Mesure FPS temps réel sur matériel GPU desktop et mobile (complément au test headless logiciel).
+- [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés), et mesure de vitesse PC branché.
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
 - [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).
 
@@ -40,6 +40,7 @@
 
 | Jalon | Date | Résumé | Détails |
 | :--- | :--- | :--- | :--- |
+| **Observatoire · Graphismes et Sylve** | 15/12/2026 | Cerveaux anatomiques, synapses courbes, mode exploration à pied, BFF durci, mesures sur GPU réel (à déployer) | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · Chantier E** | 03/12/2026 | Presets célestes, zoom amas 3D, liens profonds, frise chronologique, mode cinéma | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · Chantiers A–D** | 02/12/2026 | Refonte abyssale WCAG AA, gravité/orbites, mode 24 h, filtres, radar 2D, export PNG, thème Albâtre | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · UX 1–6** | 02/12/2026 | Lancement initial Three.js + BFF lecture seule, recherche clavier, tactile mobile | [`apps/observatory/README.md`](../../apps/observatory/README.md) |

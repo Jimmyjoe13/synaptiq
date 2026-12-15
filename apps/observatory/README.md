@@ -1,9 +1,13 @@
 # SynaptiQ · Observatoire des Cerveaux
 
-Frontend de visualisation **lecture seule** des cerveaux SynaptiQ : une nébuleuse 3D
-(Three.js + Vite + TypeScript) où chaque agent est une galaxie, chaque compartiment un
-amas coloré par région cérébrale, chaque souvenir un point et chaque intrication une
-synapse. Livré et déployé le **02/12/2026**.
+Frontend **lecture seule** des cerveaux SynaptiQ (Three.js + Vite + TypeScript), en deux modes :
+
+- **la constellation** : chaque agent est un cerveau anatomique, chaque compartiment une région
+  du cortex, chaque souvenir un neurone et chaque intrication une synapse courbe parcourue d'influx ;
+- **la Sylve Synaptique** : on entre à pied dans un cerveau, devenu une forêt bioluminescente de
+  nuit. Chaque plante est un souvenir, chaque filament une intrication, chaque portail un autre agent.
+
+Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**.
 
 ## Accès
 
@@ -19,9 +23,14 @@ Le FQDN est obligatoire (certificat Tailscale) ; l'IP `<IP_TAILNET>` ne suffit p
 ```
 apps/observatory/
 ├── src/            main.ts (UI + historique + onboarding + export)
-│                   nebula.ts (moteur 3D, mécanique céleste, LOD, shaders)
-│                   minimap.ts (radar tactique 2D) · icons.ts (SVG inline)
-│                   style.css (thèmes Abyssal & Albâtre) · api.ts
+│   │               nebula.ts (constellation : cerveaux, orbites, caméra, sélection)
+│   │               minimap.ts (radar tactique 2D) · icons.ts (SVG inline)
+│   │               style.css (thèmes Abyssal & Albâtre) · api.ts
+│   ├── rendu/      briques communes : qualite (résolution adaptative), ciel (cubemap cuite),
+│   │               cortex, neurones, synapses (rubans courbes instanciés)
+│   └── sylve/      mode exploration, chargé à la demande (voir plus bas)
+├── public/         cerveau.bin (anatomie cuite) · sylve/ (personnages et animations CC0)
+├── scripts/        bake-cerveau.mjs (fabrique cerveau.bin, à relancer si l'anatomie change)
 ├── index.html      coquille : dock unifié, barre historique, radar, réglages, onboarding
 ├── server/
 │   ├── graph_api.py   BFF FastAPI lecture seule, accès Postgres direct (pool 1-4), aucune écriture
@@ -31,12 +40,48 @@ apps/observatory/
 ```
 
 - **`synaptiq-observatory-api`** : BFF graphe, aucun port publié, atteint seulement par le web.
-  Endpoints : `/v1/overview`, `/v1/brains/{agent}`, `/v1/memories/{id}`, `/v1/search`, `/health`.
+  Endpoints : `/v1/graph/overview`, `/v1/graph/brain/{agent}`, `/v1/graph/memory/{id}`, `/v1/graph/search`, `/health`.
+  Aucun CORS : la page et l'API partagent la même origine. Le graphe ne contient que des extraits, le texte
+  complet d'un souvenir n'est lu qu'à son ouverture.
 - **`synaptiq-observatory-web`** : Caddy, `127.0.0.1:8081→80`, exposé au tailnet par
   `tailscale serve --https=8443` (n'a pas touché au serve 443 existant).
 - Réseau Docker externe `synaptiq_synaptiq-network` ; `.env` serveur dérivé du conteneur
   `synaptiq-api` existant (jamais de secret en clair dans le dépôt).
 - Déploiement sur l'instance OCI : `/opt/synaptiq-observatory` (voir `scripts/deploy_observatory.sh`).
+
+## La Sylve Synaptique (bouton « Explorer », ou `#sylve=<agent>`)
+
+Dix zones par cerveau, une par compartiment, dont la surface suit le nombre de souvenirs : Réflexes au
+centre (le tronc cérébral et les portails), puis en couronne Décisions, Alertes (caldeira), Savoirs,
+Épisodes (rivière chronologique), Savoir-faire, Observations, Archives, Environnement et Croyances.
+
+| Action | Clavier et souris | Manette | Tactile |
+| :--- | :--- | :--- | :--- |
+| Se déplacer / courir | ZQSD ou flèches / Maj | stick gauche / gâchette droite | pouce gauche, plus loin pour courir |
+| Regarder / distance | souris / molette | stick droit | pouce droit |
+| Sauter, planer (maintenir) | Espace | A | bouton |
+| Lire, réveiller une graine (maintenir) | E | X | bouton |
+| Glisser le long d'une intrication | F | B | bouton |
+| Demander une graine au compagnon | C | Y | bouton |
+| Carte / atelier / pause | M / P / Échap | Select / croix haut / Start | icônes en haut |
+
+- **Graine** = souvenir isolé, sans intrication. La réveiller fait pousser sa plante.
+- **Atelier** : silhouette, étoffe, éclat, masque, motif de cape, traînée et compagnon. Une partie se débloque
+  en jouant.
+- **La progression reste dans le navigateur** (`localStorage`, clé `synaptiq-sylve:v1`). Le jeu n'écrit jamais
+  dans SynaptiQ (ADR-010 et ADR-011).
+- Un même agent donne toujours le même monde : tout le hasard part de son nom.
+
+| Fichier de `src/sylve/` | Rôle |
+| :--- | :--- |
+| `jeu.ts` | boucle, déplacement, caméra, interactions, portails |
+| `monde.ts` · `terrain.ts` · `formes.ts` | plantation des souvenirs, relief et textures de sol cuites, géométries générées |
+| `commun.ts` · `matieres.ts` · `bruit.ts` | lumière et brume partagées, texture de replis, hasard reproductible |
+| `explorateur.ts` · `cape.ts` · `compagnon.ts` | personnage, masques, tissu simulé, créature guide |
+| `commandes.ts` · `hud.ts` · `progression.ts` | clavier, souris, manette, tactile ; interface ; déblocages |
+
+**Crédits** : personnages et animations *KayKit Adventurers* de Kay Lousberg, domaine public (CC0), voir
+`public/sylve/LICENCE-personnages-KayKit.txt`. Tout le reste du décor est généré par code.
 
 ## Fonctionnalités (chantiers UX 1-6, commits `a9ab7ef` + `d808197`)
 
@@ -91,14 +136,24 @@ Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, z
      (lecture 1× / 2× / 5× + curseur).
    - **Mode Cinéma** (touche `C` ou outil dédié) masquant tout le HUD pour l'immersion pure.
 
+6. **Refonte graphique et Sylve** (15/12/2026) :
+   - Cerveaux anatomiques (cortex plissé par région), synapses en rubans courbes, influx animés, ciel cuit.
+   - Résolution adaptative : elle baisse si l'image passe sous 51 images/s, remonte après un creux passager, et ne
+     bouge pas quand c'est le navigateur qui se limite (économie d'énergie à 30 images/s).
+   - Mode exploration à pied, voir la section dédiée.
+
 ## Développement
 
 ```bash
 cd apps/observatory
 npm install
-npm run dev      # dev local (proxy /v1 → API)
+npm run dev      # dev local (proxy /v1 → http://127.0.0.1:8010)
+OBS_API=https://<FQDN_TAILNET>:8443 npm run dev   # dev contre une instance distante, en lecture
 npm run build    # → dist/ (ignoré par git, artefact de build)
+node scripts/bake-cerveau.mjs                     # refabrique public/cerveau.bin
 ```
+
+En développement seulement, `window.sylve` expose de quoi piloter le jeu dans les essais automatisés.
 
 Livraison sur l'instance :
 
@@ -106,6 +161,8 @@ Livraison sur l'instance :
 scp -r dist <USER>@<HOST_OCI>:/opt/synaptiq-observatory/dist-new
 # puis sur le serveur :
 sudo rm -rf dist && mv dist-new dist && docker restart synaptiq-observatory-web
+# si server/graph_api.py a changé, reconstruire aussi l'API de l'Observatoire (image légère) :
+docker compose up -d --build observatory-api
 ```
 
 ## Pièges connus (leçons de la session)
@@ -116,10 +173,30 @@ sudo rm -rf dist && mv dist-new dist && docker restart synaptiq-observatory-web
 - Éditions de fichiers côté Windows : `[IO.File]::ReadAllText/WriteAllText` UTF8 **sans BOM** ;
   ne jamais réparer un mojibake par boucle de réencodage — réécrire le fichier proprement.
 - `dist/` et `node_modules/` sont ignorés (`d808197`) : ne pas les remettre sous suivi.
+- **Un seul pixel NaN noircit l'écran** : le bloom l'étale en grand rectangle. Borner la base des `pow` et la
+  sortie des shaders (`clamp(…, 0.0, 40.0)`).
+- **Bruit dans un shader** : lire `uReplis` (`bruitSol`, `repli`) plutôt que le calculer, c'est plus rapide et
+  sans scintillement au loin. `repli` projette sur trois axes : rien ne s'étire sur une pente.
+- **Mesurer la vitesse PC branché.** Sur batterie, le portable de développement tombe par moments à 20 % de sa
+  fréquence pendant 5 s (compteur Windows `PercentProcessorPerformance`), et sous 20 % de charge Chrome limite
+  toute page à 30 images/s, même vide.
+- **Qualité automatique** : avant de baisser la résolution, `Qualite` saute 8 images et relève la cadence propre du
+  navigateur. Sans cette sonde, une limite à 30 images/s rendait l'image floue pour rien.
 
 ## Tests
 
-Validé en conditions réelles via Playwright sur la prod déployée (`https://<FQDN_TAILNET>:8443/`),
+**Refonte graphique et Sylve (15/12/2026)**, Chrome avec GPU intégré Radeon, sur batterie, données réelles
+(4 387 souvenirs, 10 cerveaux, 5 249 synapses) :
+- constellation : 59 à 60 images/s en 1920×1080 ; mobile émulé 390×844 : 59 à 60 images/s ;
+- Sylve, hors creux de la machine : 56 à 60 images/s dans neuf zones de `claude_code_orchestrator`, 59 à 60 dans
+  sept zones de `master` (2 302 souvenirs). **À remesurer PC branché** : Décisions, Alertes et Observations de
+  `master`, Savoir-faire de `claude_code_orchestrator`, tombées pendant un creux ;
+- parcours automatisés : graine, lecture, 28 glissades sur 28, carte, portails, souris capturée, manette et tactile
+  simulés, API coupée pendant un passage, ressources absentes, 8 passages de portail sans fuite mémoire ;
+- version construite (`dist`) testée par l'interface seule : zéro erreur console, zéro réponse en erreur.
+- **Reste à essayer sur du vrai matériel** : une manette et un téléphone.
+
+**Version précédente** : validé en conditions réelles via Playwright sur la prod déployée (`https://<FQDN_TAILNET>:8443/`),
 zéro erreur console ni pageerror sur tout le parcours :
 - **Desktop 1440×900** : 3 924 souvenirs / 8 cerveaux / 4 879 synapses, onboarding 3 étapes,
   mode 24 h (0,0025 % saturés), constellation sombre (0,0092 % saturés), zoom `master`

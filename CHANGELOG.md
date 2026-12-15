@@ -13,6 +13,23 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
+## Observatoire des Cerveaux — refonte graphique et Sylve Synaptique (15/12/2026)
+
+Hors versionnement moteur. Branche `feat/sylve`.
+
+- **Cerveaux anatomiques** : cortex plissé et coloré par région, souvenirs en neurones, synapses en rubans
+  courbes parcourues d'influx, ciel cuit une fois, résolution adaptative. Les dix cerveaux tiennent dans la
+  vue d'ensemble.
+- **La Sylve Synaptique**, mode exploration à pied (bouton « Explorer ») : un monde par cerveau, dix zones, les
+  souvenirs en plantes, les intrications en filaments sur lesquels on glisse, les autres agents en portails.
+  Explorateur masqué personnalisable, cape simulée, compagnon, carte. Clavier et souris, manette, tactile.
+- **Aucune écriture** : la progression reste dans le navigateur.
+- **BFF** : CORS supprimé (n'importe quel site ouvert sur un appareil du tailnet pouvait lire les souvenirs),
+  texte complet retiré du graphe, limite relevée à 4 000 souvenirs par cerveau (`master` était tronqué).
+- **Qualité automatique** : distingue une carte graphique surchargée d'un navigateur qui se limite lui-même.
+- Tests : 593 verts, dont 3 nouveaux sur le BFF (et 1 du garde-fou MCP, pas encore commité). Essais navigateur détaillés dans
+  [`apps/observatory/README.md`](apps/observatory/README.md#tests).
+
 ## Observatoire des Cerveaux — Chantier E (03/12/2026)
 
 - **Presets de mécanique céleste** (*Calme*, *Vivant*, *Vortex*, *Apesanteur*) en 1 clic dans Réglages.

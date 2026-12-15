@@ -56,3 +56,12 @@ Ce document fige les choix structurants et invariants à ne pas casser lors des 
 - **Date** : 02–03/12/2026
 - **Décision** : `apps/observatory/` s'appuie sur un BFF FastAPI dédié (`server/graph_api.py`, pool Postgres lecture seule, aucune écriture) et un edge Caddy exposé uniquement sur le tailnet. Côté rendu 3D (`nebula.ts`), les étoiles (`THREE.Points`) et synapses (`THREE.LineSegments`) partagent la même géométrie indexée `BufferAttribute` pour suivre gravité et orbites sans dérive ; les zones saturées restent calibrées `< 0,1 %`.
 - **Raison** : Offrir une exploration interactive quotidienne sans jamais coupler ni exposer le moteur de production.
+
+## ADR-011 — La Sylve Synaptique : un jeu d'exploration sans écriture
+- **Date** : 15/12/2026
+- **Décision** :
+  1. Le mode exploration est un paquet séparé (`src/sylve/`), chargé seulement quand on l'ouvre. Il réutilise les routes du BFF existantes et n'en ajoute aucune.
+  2. Réveiller une graine, lire ou glisser n'envoie rien à SynaptiQ : ni accès, ni récompense, ni intrication. La progression vit dans `localStorage`.
+  3. Le décor est généré par code à partir du nom de l'agent ; seuls le personnage et ses animations viennent d'un paquet extérieur, en domaine public (KayKit, CC0).
+  4. Relief, ombres, ciel et matières sont cuits au chargement, et la résolution s'adapte à la machine.
+- **Raison** : Une partie ne doit jamais modifier ce que les agents se rappellent (une lecture qui renforcerait un souvenir fausserait le classement). Le rendu doit tenir 60 images/s sur un GPU intégré.

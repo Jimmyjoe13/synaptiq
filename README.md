@@ -164,7 +164,7 @@ graph LR
 | **Worker** | `apps/worker` | Consumes the stream: extract → embed → entangle. Consumer group, ACK, bounded retries, DLQ. |
 | **Core** | `packages/core` | Pure Q-EM engine, pluggable `Embedder`, governance, the 9 compartments. Zero I/O, 96% covered. |
 | **MCP** | `apps/mcp` | Seven tools over MCP (`stdio` / `http`). |
-| **Observatory** | `apps/observatory` | Read-only 3D brain visualization (Three.js) + graph BFF, tailnet-only. See its README. |
+| **Observatory** | `apps/observatory` | Read-only 3D brain visualization (Three.js), with a walkable exploration mode, + graph BFF, tailnet-only. See its README. |
 | **SDKs** | `packages/sdk-python`, `packages/sdk-typescript` | Native clients. |
 
 **Write reliability.** `/events` writes the event *and* its outbox row in a single
