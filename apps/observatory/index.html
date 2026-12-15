@@ -25,7 +25,7 @@
     </div>
   </div>
 
-  <canvas id="scene" aria-label="Nébuleuse 3D des cerveaux SynaptiQ"></canvas>
+  <canvas id="scene" aria-label="Constellation 3D des cerveaux SynaptiQ"></canvas>
   <div id="vignette" aria-hidden="true"></div>
   <div id="grain" aria-hidden="true"></div>
 
@@ -74,7 +74,7 @@
         </div>
       </div>
       <div class="set-row">
-        <label for="set-density">Taille des étoiles</label>
+        <label for="set-density">Taille des neurones</label>
         <div class="set-ctrl">
           <input id="set-density" type="range" min="0.4" max="2" step="0.05" />
           <output>1.00</output>
@@ -87,44 +87,46 @@
           <output>0.25</output>
         </div>
       </div>
+      <div class="set-row">
+        <label for="set-qualite">Qualité</label>
+        <select id="set-qualite" class="set-select">
+          <option value="auto">Automatique</option>
+          <option value="basse">Économe</option>
+          <option value="moyenne">Équilibrée</option>
+          <option value="haute">Maximale</option>
+        </select>
+      </div>
       <label class="set-toggle" for="set-light-theme">
         <span>Thème clair (Albâtre)</span>
         <input id="set-light-theme" type="checkbox" role="switch" />
         <span class="toggle-track" aria-hidden="true"></span>
       </label>
 
-      <h3 class="set-group-title">Mécanique céleste</h3>
-      <div class="preset-grid" role="group" aria-label="Préréglages de mécanique céleste">
+      <h3 class="set-group-title">Ambiance</h3>
+      <div class="preset-grid" role="group" aria-label="Préréglages d'ambiance">
         <button type="button" class="preset-btn" data-preset="calm">Calme</button>
         <button type="button" class="preset-btn" data-preset="living">Vivant</button>
-        <button type="button" class="preset-btn" data-preset="vortex">Vortex</button>
-        <button type="button" class="preset-btn" data-preset="zero-g">Apesanteur</button>
+        <button type="button" class="preset-btn" data-preset="intense">Intense</button>
+        <button type="button" class="preset-btn" data-preset="contemplative">Contemplatif</button>
       </div>
       <div class="set-row">
-        <label for="set-gravity">Gravité</label>
+        <label for="set-cortex">Présence du cortex</label>
         <div class="set-ctrl">
-          <input id="set-gravity" type="range" min="0" max="2" step="0.05" />
+          <input id="set-cortex" type="range" min="0" max="1.4" step="0.05" />
           <output>1.00</output>
         </div>
       </div>
       <div class="set-row">
-        <label for="set-star-orbit">Orbite des étoiles</label>
+        <label for="set-flux">Rythme des influx</label>
         <div class="set-ctrl">
-          <input id="set-star-orbit" type="range" min="0" max="2" step="0.05" />
-          <output>0.35</output>
+          <input id="set-flux" type="range" min="0" max="2" step="0.05" />
+          <output>1.00</output>
         </div>
       </div>
       <div class="set-row">
-        <label for="set-cluster-orbit">Orbite des amas</label>
+        <label for="set-galaxy-orbit">Ballet des cerveaux</label>
         <div class="set-ctrl">
-          <input id="set-cluster-orbit" type="range" min="0" max="2" step="0.05" />
-          <output>0.30</output>
-        </div>
-      </div>
-      <div class="set-row">
-        <label for="set-galaxy-orbit">Orbite des galaxies</label>
-        <div class="set-ctrl">
-          <input id="set-galaxy-orbit" type="range" min="0" max="2" step="0.05" />
+          <input id="set-galaxy-orbit" type="range" min="0" max="2" step="0.02" />
           <output>0.22</output>
         </div>
       </div>

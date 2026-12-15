@@ -3,6 +3,8 @@ import * as THREE from 'three'
 import { api, REGIONS, regionColor, type Brain, type Overview } from './api'
 import { Nebula, type PickResult } from './nebula'
 import { Minimap } from './minimap'
+import { chargerAnatomie } from './rendu/cortex'
+import type { ModeQualite } from './rendu/qualite'
 import {
   iconArrowLeft,
   iconArrowRight,
@@ -89,11 +91,11 @@ interface Settings {
   bloom: number
   density: number
   rotation: number
-  gravity: number
-  starOrbit: number
-  clusterOrbit: number
+  cortex: number
+  flux: number
   galaxyOrbit: number
   showOrbits: boolean
+  qualite: ModeQualite
   theme: 'dark' | 'light'
 }
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -101,11 +103,11 @@ const DEFAULTS: Settings = {
   bloom: 0.42,
   density: 1,
   rotation: REDUCED_MOTION ? 0 : 0.25,
-  gravity: 1,
-  starOrbit: REDUCED_MOTION ? 0 : 0.35,
-  clusterOrbit: REDUCED_MOTION ? 0 : 0.30,
+  cortex: 1,
+  flux: REDUCED_MOTION ? 0 : 1,
   galaxyOrbit: REDUCED_MOTION ? 0 : 0.22,
   showOrbits: true,
+  qualite: 'auto',
   theme: 'dark',
 }
 const SETTINGS_KEY = 'synaptiq-observatory:settings'
@@ -247,6 +249,23 @@ function goForward() {
 
 navBackBtn.addEventListener('click', goBack)
 navForwardBtn.addEventListener('click', goForward)
+
+/* ── recentrage de la 3D dans l'espace libre ── */
+function majMarges() {
+  if (!nebula) return
+  const large = !isMobile() && !document.body.classList.contains('cinema-mode')
+  const gauche = large && !brainsPanel.classList.contains('collapsed') ? brainsPanel.offsetLeft + brainsPanel.offsetWidth : 0
+  const droite = large && !detail.hidden ? detail.offsetWidth + 20 : 0
+  const radar = large && detail.hidden && !minimapEl.classList.contains('collapsed') ? minimapEl.offsetHeight : 0
+  nebula.setMarges(gauche, droite, radar)
+}
+// les panneaux s'ouvrent par classe ou par attribut : un seul observateur suffit
+const guetteur = new MutationObserver(majMarges)
+guetteur.observe(brainsPanel, { attributes: true, attributeFilter: ['class'] })
+guetteur.observe(minimapEl, { attributes: true, attributeFilter: ['class'] })
+guetteur.observe(detail, { attributes: true, attributeFilter: ['hidden'] })
+guetteur.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+addEventListener('resize', majMarges)
 
 /* ── dock latéral & tiroir mobile ── */
 function syncDockAria() {
@@ -566,6 +585,7 @@ function renderDetailSkeleton() {
 
 async function openMemory(agent: string, id: string) {
   currentMemory = { agent, id }
+  onHover(null)
   detail.hidden = false
   document.body.classList.add('detail-open')
   detailBody.innerHTML = renderDetailSkeleton()
@@ -853,8 +873,8 @@ const ONBOARDING_STEPS = [
     text: 'Appuyez sur / pour interroger tous les souvenirs, filtrez par date, importance ou région, ou activez le mode 24 h.',
   },
   {
-    title: 'Mécanique céleste & outils',
-    text: 'Ouvrez Réglages pour piloter la gravité et les orbites (étoiles, amas, galaxies), basculer le thème clair ou exporter en PNG.',
+    title: 'Ambiance & outils',
+    text: 'Ouvrez Réglages pour doser le cortex et le rythme des influx, basculer le thème clair ou exporter en PNG.',
   },
 ]
 
@@ -994,13 +1014,14 @@ function wireCinema() {
   $('#cinema-exit').addEventListener('click', () => setCinemaMode(false))
 }
 
-/* ── presets de mécanique céleste & panneau de réglages ── */
-type PresetValues = Pick<Settings, 'rotation' | 'gravity' | 'starOrbit' | 'clusterOrbit' | 'galaxyOrbit' | 'showOrbits'>
-const CELESTIAL_PRESETS: Record<string, PresetValues> = {
-  calm:     { rotation: 0.12, gravity: 1.00, starOrbit: 0.12, clusterOrbit: 0.10, galaxyOrbit: 0.08, showOrbits: true },
-  living:   { rotation: 0.25, gravity: 1.00, starOrbit: 0.35, clusterOrbit: 0.30, galaxyOrbit: 0.22, showOrbits: true },
-  vortex:   { rotation: 0.55, gravity: 1.75, starOrbit: 1.45, clusterOrbit: 1.15, galaxyOrbit: 0.85, showOrbits: true },
-  'zero-g': { rotation: 0.08, gravity: 0.10, starOrbit: 0.05, clusterOrbit: 0.04, galaxyOrbit: 0.02, showOrbits: false },
+/* ── préréglages d'ambiance & panneau de réglages ── */
+const CLES_AMBIANCE = ['rotation', 'cortex', 'flux', 'galaxyOrbit'] as const
+type PresetValues = Pick<Settings, (typeof CLES_AMBIANCE)[number] | 'showOrbits'>
+const AMBIANCES: Record<string, PresetValues> = {
+  calm:          { rotation: 0.12, cortex: 1.00, flux: 0.50, galaxyOrbit: 0.08, showOrbits: true },
+  living:        { rotation: 0.25, cortex: 1.00, flux: 1.00, galaxyOrbit: 0.22, showOrbits: true },
+  intense:       { rotation: 0.50, cortex: 0.70, flux: 1.90, galaxyOrbit: 0.70, showOrbits: true },
+  contemplative: { rotation: 0.06, cortex: 1.25, flux: 0.20, galaxyOrbit: 0.02, showOrbits: false },
 }
 
 function setSettingsOpen(open: boolean) {
@@ -1013,30 +1034,24 @@ function wireSettings() {
   settingsToggle.addEventListener('click', () => setSettingsOpen(settingsPanel.hidden))
   $('#settings-close').addEventListener('click', () => setSettingsOpen(false))
 
-  type NumSettingKey = 'bloom' | 'density' | 'rotation' | 'gravity' | 'starOrbit' | 'clusterOrbit' | 'galaxyOrbit'
+  type NumSettingKey = 'bloom' | 'density' | (typeof CLES_AMBIANCE)[number]
   const rows: { id: string; key: NumSettingKey; apply: (v: number) => void }[] = [
     { id: 'set-bloom', key: 'bloom', apply: v => nebula?.setBloom(v) },
     { id: 'set-density', key: 'density', apply: v => nebula?.setPointScale(v) },
     { id: 'set-rotation', key: 'rotation', apply: v => nebula?.setRotation(v) },
-    { id: 'set-gravity', key: 'gravity', apply: v => nebula?.setGravity(v) },
-    { id: 'set-star-orbit', key: 'starOrbit', apply: v => nebula?.setStarOrbit(v) },
-    { id: 'set-cluster-orbit', key: 'clusterOrbit', apply: v => nebula?.setClusterOrbit(v) },
+    { id: 'set-cortex', key: 'cortex', apply: v => nebula?.setCortex(v) },
+    { id: 'set-flux', key: 'flux', apply: v => nebula?.setFlux(v) },
     { id: 'set-galaxy-orbit', key: 'galaxyOrbit', apply: v => nebula?.setGalaxyOrbit(v) },
   ]
   const showOrbitsInput = $<HTMLInputElement>('#set-show-orbits')
   const lightThemeInput = $<HTMLInputElement>('#set-light-theme')
+  const qualiteSelect = $<HTMLSelectElement>('#set-qualite')
   const presetBtns = [...document.querySelectorAll<HTMLButtonElement>('.preset-btn[data-preset]')]
 
   const syncPresetHighlight = () => {
     for (const btn of presetBtns) {
-      const p = CELESTIAL_PRESETS[btn.dataset.preset!]
-      const match = p
-        && Math.abs(s.rotation - p.rotation) < 0.01
-        && Math.abs(s.gravity - p.gravity) < 0.01
-        && Math.abs(s.starOrbit - p.starOrbit) < 0.01
-        && Math.abs(s.clusterOrbit - p.clusterOrbit) < 0.01
-        && Math.abs(s.galaxyOrbit - p.galaxyOrbit) < 0.01
-        && s.showOrbits === p.showOrbits
+      const p = AMBIANCES[btn.dataset.preset!]
+      const match = p && s.showOrbits === p.showOrbits && CLES_AMBIANCE.every(k => Math.abs(s[k] - p[k]) < 0.01)
       btn.classList.toggle('active', !!match)
     }
   }
@@ -1053,12 +1068,14 @@ function wireSettings() {
     nebula?.setShowOrbits(s.showOrbits)
     lightThemeInput.checked = s.theme === 'light'
     applyTheme(s.theme)
+    qualiteSelect.value = s.qualite
+    nebula?.setQualite(s.qualite)
     syncPresetHighlight()
   }
 
   presetBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-      const p = CELESTIAL_PRESETS[btn.dataset.preset!]
+      const p = AMBIANCES[btn.dataset.preset!]
       if (!p) return
       Object.assign(s, p)
       saveSettings(s)
@@ -1086,6 +1103,11 @@ function wireSettings() {
   lightThemeInput.addEventListener('change', () => {
     s.theme = lightThemeInput.checked ? 'light' : 'dark'
     applyTheme(s.theme)
+    saveSettings(s)
+  })
+  qualiteSelect.addEventListener('change', () => {
+    s.qualite = qualiteSelect.value as ModeQualite
+    nebula?.setQualite(s.qualite)
     saveSettings(s)
   })
   $('#set-reset').addEventListener('click', () => {
@@ -1130,7 +1152,8 @@ async function boot() {
 
   try {
     veilStatus.textContent = 'cartographie de la constellation…'
-    overview = await api.overview()
+    const [vue, anatomie] = await Promise.all([api.overview(), chargerAnatomie()])
+    overview = vue
     layoutBrains(overview.brains)
     renderBrainList()
     renderLegend()
@@ -1144,10 +1167,11 @@ async function boot() {
     if (!nebula) {
       nebula = new Nebula(
         document.getElementById('scene') as HTMLCanvasElement,
+        anatomie,
         onHover,
         p => { if (p) void openMemory(p.agent, p.node.id); else if (!detail.hidden) closeDetail() },
         agent => focusBrainUI(agent),
-        (_agent, comp) => toast(`Amas · ${REGIONS[comp]?.title ?? comp}`),
+        (_agent, comp) => toast(`${REGIONS[comp]?.title ?? comp} · ${REGIONS[comp]?.region ?? 'région inconnue'}`),
       )
       minimap = new Minimap(
         $<HTMLCanvasElement>('#minimap-canvas'),
@@ -1156,6 +1180,7 @@ async function boot() {
         agent => focusBrainUI(agent),
       )
       wireSettings()
+      majMarges()
       window.setInterval(() => {
         if (!minimap || isMobile() || minimapEl.classList.contains('collapsed') || !detail.hidden) return
         minimap.render()
