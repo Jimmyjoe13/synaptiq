@@ -92,3 +92,6 @@ export const iconShare = (size = 13) =>
 
 
 
+
+export const iconSylve = (size = 16) =>
+  svg(`<path d="M12 21v-8M12 13c-4 0-6.5-2-6.5-5.2C5.500 5 8 3 12 3s6.500 2 6.500 4.800C18.500 11 16 13 12 13Z M12 17l4-2.500M12 18.500 8.500 16.500"/>`, size)

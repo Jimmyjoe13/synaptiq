@@ -30,6 +30,7 @@ import {
   iconSearch,
   iconShare,
   iconSliders,
+  iconSylve,
   iconTimeline,
 } from './icons'
 
@@ -180,6 +181,7 @@ function initIcons() {
   $('[data-ic="brain"]').innerHTML = iconBrain(15)
   $('[data-ic="filter"]').innerHTML = iconFilter(15)
   $('[data-ic="pulse"]').innerHTML = iconPulse(15)
+  $('[data-ic="sylve"]').innerHTML = iconSylve(16)
   $('[data-ic="radar"]').innerHTML = iconRadar(14)
   navBackBtn.innerHTML = iconArrowLeft(15)
   navForwardBtn.innerHTML = iconArrowRight(15)
@@ -191,10 +193,11 @@ function parseUrlHash(): { brain: string | null; mem: string | null } {
   const raw = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash
   if (!raw) return { brain: null, mem: null }
   const params = new URLSearchParams(raw)
-  return { brain: params.get('brain'), mem: params.get('mem') }
+  return { brain: params.get('brain') ?? params.get('sylve'), mem: params.get('mem') }
 }
 
 function syncUrlHash() {
+  if (document.body.classList.contains('en-sylve')) return // la Sylve tient sa propre adresse
   const params = new URLSearchParams()
   if (focused) params.set('brain', focused)
   if (currentMemory?.id) params.set('mem', currentMemory.id)
@@ -322,11 +325,14 @@ function layoutBrains(brains: Brain[]) {
   sorted.forEach((b, i) => {
     const r = 13 + 21 * Math.sqrt(b.total / max)
     if (i === 0) { centers.set(b.agent_id, { pos: new THREE.Vector3(0, 0, 0), r }); return }
-    const ring = Math.ceil((Math.sqrt(i + 1) - 0.5))
-    const perRing = ring * 6
-    const idxInRing = i - (ring - 1) * ring * 3 - 1
-    const ang = (idxInRing / perRing) * Math.PI * 2 + ring * 0.9
-    const dist = 52 + ring * 46
+    const ring = Math.ceil((Math.sqrt(1 + (4 * i) / 3) - 1) / 2) // anneaux de 6, 12, 18…
+    const debut = (ring - 1) * ring * 3 + 1
+    // répartis sur tout l'anneau même s'il n'est pas plein, les gros se faisant face
+    const perRing = Math.min(ring * 6, sorted.length - debut)
+    const rang = i - debut
+    const place = rang % 2 ? Math.ceil(perRing / 2) + (rang >> 1) : rang >> 1
+    const ang = (place / perRing) * Math.PI * 2 + (ring === 1 ? Math.PI : 0.5)
+    const dist = 42 + ring * 36
     const y = Math.sin(i * 2.4) * 14
     centers.set(b.agent_id, { pos: new THREE.Vector3(Math.cos(ang) * dist, y, Math.sin(ang) * dist), r })
   })
@@ -1118,8 +1124,55 @@ function wireSettings() {
   sync()
 }
 
+/* ── mode exploration : la Sylve ── */
+let fermerSylve: (() => void) | null = null
+async function entrerSylve(agent: string, souvenir: string | null = null) {
+  if (!overview || !nebula || document.body.classList.contains('en-sylve')) return
+  document.body.classList.add('en-sylve')
+  nebula.pause()
+  history.replaceState(null, '', `#sylve=${encodeURIComponent(agent)}`) // un rechargement ramène ici
+  const revenir = () => {
+    fermerSylve?.()
+    fermerSylve = null
+    document.body.classList.remove('en-sylve')
+    nebula?.reprendre()
+    $('#sylve-btn').blur()
+  }
+  try {
+    const { ouvrirSylve } = await import('./sylve')
+    fermerSylve = await ouvrirSylve({
+      agent,
+      souvenir,
+      cerveaux: overview.brains.map(b => ({ agent: b.agent_id, total: b.total })),
+      couleur: a => {
+        // teinte de la région la plus fournie, comme dans la constellation
+        const c = Object.entries(overview!.brains.find(b => b.agent_id === a)?.compartments ?? {}).sort((x, y) => y[1] - x[1])[0]
+        return regionColor(c?.[0] ?? '')
+      },
+      charger: a => {
+        const p = graphCache.get(a) ?? api.brain(a)
+        graphCache.set(a, p)
+        p.catch(() => graphCache.delete(a)) // un échec ne doit pas rester en cache
+        return p
+      },
+      quitter: (a, id) => { revenir(); focusBrainUI(a); if (id) void openMemory(a, id) },
+    })
+  } catch (e) {
+    console.error('Sylve', e)
+    revenir()
+    syncUrlHash()
+    toast(`La Sylve n’a pas pu s’ouvrir : ${(e as Error).message}`, true)
+  }
+}
+$('#sylve-btn').addEventListener('click', () => {
+  const plusGros = overview?.brains.reduce((a, b) => (b.total > a.total ? b : a)).agent_id
+  const agent = focused ?? plusGros
+  if (agent) void entrerSylve(agent, currentMemory?.id ?? null)
+})
+
 /* ── raccourcis clavier globaux ── */
 addEventListener('keydown', e => {
+  if (document.body.classList.contains('en-sylve')) return
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return }
   if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return }
   if (e.key === 'Escape') {
@@ -1148,6 +1201,7 @@ async function boot() {
   booting = true
   veilRetry.hidden = true
   veil.classList.remove('gone')
+  const hashInitial = location.hash.slice(1)
   const initialHash = parseUrlHash()
 
   try {
@@ -1214,7 +1268,8 @@ async function boot() {
     veil.classList.add('gone')
     minimap?.render()
 
-    // appliquer éventuel lien profond (#brain=...&mem=...)
+    // appliquer éventuel lien profond (#brain=...&mem=... ou #sylve=...)
+    const versSylve = new URLSearchParams(hashInitial).get('sylve')
     let openedDeepLink = false
     if (initialHash.brain && overview.brains.some(b => b.agent_id === initialHash.brain)) {
       focusBrainUI(initialHash.brain)
@@ -1223,7 +1278,8 @@ async function boot() {
         void openMemory(initialHash.brain, initialHash.mem)
       }
     }
-    if (done > 0 && !openedDeepLink && localStorage.getItem(ONBOARDING_KEY) !== '1') {
+    if (versSylve && done > 0 && versSylve === initialHash.brain && focused) void entrerSylve(versSylve)
+    else if (done > 0 && !openedDeepLink && localStorage.getItem(ONBOARDING_KEY) !== '1') {
       openOnboarding(0)
     }
     if (!done) {

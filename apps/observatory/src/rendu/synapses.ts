@@ -38,7 +38,7 @@ const VERT = /* glsl */`
   }`
 
 const FRAG = /* glsl */`
-  uniform float uTemps, uOpacite, uFlux, uClair, uVitesse, uTrait, uBrume;
+  uniform float uActif, uTemps, uOpacite, uFlux, uClair, uVitesse, uTrait, uBrume;
   varying vec3 vCoul; varying float vT, vCote, vPhase, vLong, vActif, vPoids; varying float vLoin;
   void main() {
     float bord = 1.0 - smoothstep(0.0, 1.0, abs(vCote));
@@ -48,8 +48,8 @@ const FRAG = /* glsl */`
     float x = vT * vLong - mod(uTemps * uVitesse + vPhase * cycle * 7.0, cycle);
     float r = x / uTrait; // pas de pow() : sa base serait négative derrière la tête
     float tete = exp(-r * r * (x > 0.0 ? 9.0 : 1.0)) * min(uFlux, 1.6);
-    float a = uOpacite * (0.35 + 0.45 * vPoids) * (1.0 + vActif * 3.0);
-    vec3 c = vCoul * a + (vCoul * 1.1 + 0.45) * tete * (0.55 + vActif) * min(1.0, uOpacite * 5.0);
+    float a = uOpacite * (0.35 + 0.45 * vPoids) * (1.0 + vActif * uActif);
+    vec3 c = vCoul * a + (vCoul * 1.1 + 0.45) * tete * (0.55 + vActif) * min(1.0, uOpacite * 5.0 * (1.0 + vActif * uActif * 0.3));
     float f = bord * bouts * exp(-vLoin * uBrume);
     float alpha = clamp(a * 1.6 + tete * 0.7, 0.0, 1.0);
     gl_FragColor = uClair > 0.5 ? vec4(vCoul * 0.45 * alpha * f, alpha * f) : vec4(c * f, 0.0);
@@ -96,7 +96,7 @@ export class Rubans {
       uniforms: {
         uEcran: { value: new THREE.Vector2(innerWidth, innerHeight) }, uLargeur: { value: o.largeur ?? 1.1 }, uLargeurMonde: { value: o.largeurMonde ?? 0 },
         uTemps: { value: 0 }, uOpacite: { value: 0.2 }, uFlux: { value: 1 }, uVitesse: { value: o.vitesse ?? 0.35 }, uTrait: { value: o.trait ?? 0.05 },
-        uSel: { value: -1 }, uClair: { value: 0 }, uBrume: { value: o.brume ?? 0 },
+        uSel: { value: -1 }, uActif: { value: 3 }, uClair: { value: 0 }, uBrume: { value: o.brume ?? 0 },
       },
     })
     this.u = mat.uniforms

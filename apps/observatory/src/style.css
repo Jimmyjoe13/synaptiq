@@ -256,6 +256,8 @@ button, input { font: inherit; color: inherit; }
 }
 .pill-toggle:hover { color: var(--text); border-color: var(--line-hot); background: var(--surface-strong); }
 .pill-toggle:active { transform: scale(0.96); }
+.sylve-btn { color: var(--text); border-color: var(--accent-line); background: var(--accent-soft); }
+.sylve-btn:hover { border-color: var(--accent); }
 .pill-toggle[aria-pressed="true"] {
   background: rgba(245, 185, 99, 0.16);
   border-color: rgba(245, 185, 99, 0.52);
@@ -917,6 +919,12 @@ body.detail-open #minimap {
   #stats { display: none; }
   #recent-toggle { padding: 0 0.55rem; }
   #recent-toggle .pill-label { display: none; }
+  /* sur téléphone, l'entrée de la Sylve descend à portée de pouce */
+  .sylve-btn {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); translate: -50% 0;
+    min-height: 48px; padding: 0 1.3rem; font-size: 0.86rem; background: var(--surface-strong);
+  }
+  body.detail-open .sylve-btn, body:has(#timeline:not([hidden])) .sylve-btn, body:has(#onboarding:not([hidden])) .sylve-btn { display: none; }
   #searchwrap { margin-left: 0; flex: 1; min-width: 0; }
   #search { font-size: 16px; /* empêche le zoom auto iOS */ padding-right: 2.5rem; }
   .search-kbd { display: none; }

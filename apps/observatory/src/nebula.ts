@@ -98,7 +98,7 @@ const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2
 const SVG = 'http://www.w3.org/2000/svg'
 // trois quarts profil : l'angle sous lequel on reconnaît le mieux un cerveau
 const VUE_PROFIL = new THREE.Vector3(0.86, 0.26, 0.52).normalize()
-const VUE_ENSEMBLE = new THREE.Vector3(0, 70, 205)
+const VUE_ENSEMBLE = new THREE.Vector3(0, 92, 226)
 
 export class Nebula {
   private renderer: THREE.WebGLRenderer
