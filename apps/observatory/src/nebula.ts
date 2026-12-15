@@ -81,6 +81,7 @@ interface BrainSim {
   nom: HTMLButtonElement
   densite: number // atténue les synapses des cerveaux très connectés
   voile: number // présence courante du cerveau (1 = plein, bas = en retrait)
+  nomPlace: { choix: number; dx: number; dy: number } // emplacement du nom autour de son ancre
 }
 
 interface CameraAnim {
@@ -99,6 +100,9 @@ const SVG = 'http://www.w3.org/2000/svg'
 // trois quarts profil : l'angle sous lequel on reconnaît le mieux un cerveau
 const VUE_PROFIL = new THREE.Vector3(0.86, 0.26, 0.52).normalize()
 const VUE_ENSEMBLE = new THREE.Vector3(0, 92, 226)
+
+/** Emplacements essayés pour le nom d'un cerveau : décalages relatifs à sa largeur et à sa hauteur. */
+const PLACES_NOM = [[0, 0], [0.3, 0], [-0.3, 0], [0.55, 0], [-0.55, 0], [0, -0.6], [0.35, -0.6], [-0.35, -0.6], [0, -1.1], [0.35, 0.9], [-0.35, 0.9]] as const
 
 export class Nebula {
   private renderer: THREE.WebGLRenderer
@@ -352,7 +356,7 @@ export class Nebula {
       ageHours, createdMs, nodeVisible: new Uint8Array(n).fill(1), recentCount24h,
       orbitRadius, orbitAngle: Math.atan2(center.z, center.x), orbitBaseY: center.y,
       orbitAngularSpeed: orbitRadius > 1 ? 0.12 / Math.pow(orbitRadius / 70, 1.35) : 0,
-      galaxyOrbitRing, topColorCss, nom: this.creerNom(agent, n, topColorCss), voile: 0,
+      galaxyOrbitRing, topColorCss, nom: this.creerNom(agent, n, topColorCss), voile: 0, nomPlace: { choix: -1, dx: 0, dy: 0 },
       densite: THREE.MathUtils.clamp(Math.sqrt(700 / Math.max(1, graph.edges.length)), 0.4, 1),
     }
     this.brainSims.set(agent, sim)
@@ -707,29 +711,49 @@ export class Nebula {
   }
 
   private updateLabels() {
-    // noms des cerveaux (vue d'ensemble) : priorité aux plus gros, aucun chevauchement
+    // noms des cerveaux (vue d'ensemble) : priorité aux plus gros, aucun chevauchement entre noms,
+    // et de préférence jamais sur un autre cerveau que le sien
     const places: PlacedBox[] = []
     const sims = [...this.brainSims.values()].sort((a, b) => b.nodes.length - a.nodes.length)
+    const focale = innerHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360))
+    const disques = this.focusedAgent ? [] : sims.map(sim => {
+      const d = this.camera.position.distanceTo(sim.group.position), c = this.projeter(this.tmpV.copy(sim.group.position))
+      return { sim, d, x: c.x, y: c.y, r: c.devant ? (sim.echelle * 0.62 * focale) / d : 0 }
+    })
     for (const sim of sims) {
-      const el = sim.nom
-      let montre = false
+      const el = sim.nom, np = sim.nomPlace
+      let mieux = -1, cout = 2.4, mx = 0, my = 0, boite: PlacedBox | null = null
       if (!this.focusedAgent) {
         this.tmpV.copy(sim.group.position)
         this.tmpV.y += sim.echelle * 0.86
-        const p = this.projeter(this.tmpV)
-        const w = el.offsetWidth || 160
-        const ht = el.offsetHeight || 40
-        for (const dy of p.devant ? [0, -ht - 4, ht + 4, -2 * ht - 8] : []) {
-          const b = { l: p.x - w / 2 - 4, r: p.x + w / 2 + 4, t: p.y + dy - ht - 2, b: p.y + dy + 2 }
-          if (b.l < this.marges.g + 6 || b.r > innerWidth - 8 || b.t < 70 || b.b > innerHeight - 30) continue
-          if (places.some(q => b.l < q.r && b.r > q.l && b.t < q.b && b.b > q.t)) continue
-          places.push(b)
-          el.style.transform = `translate(${(p.x - w / 2).toFixed(1)}px, ${(p.y + dy - ht).toFixed(1)}px)`
-          montre = true
-          break
+        const p = this.projeter(this.tmpV), w = el.offsetWidth || 160, ht = el.offsetHeight || 40
+        const moi = disques.find(q => q.sim === sim)!, large = w + moi.r * 1.2
+        // un cerveau caché derrière un autre perd son nom : il se lirait comme celui du cerveau de devant
+        const cache = disques.some(q => q.d < moi.d && Math.hypot(q.x - moi.x, q.y - moi.y) < q.r * (np.choix < 0 ? 0.95 : 0.8))
+        if (p.devant && !cache) PLACES_NOM.forEach(([fx, fy], i) => {
+          const dx = fx * large, dy = fy * (ht + 4), x = p.x + dx, y = p.y + dy
+          const b = { l: x - w / 2 - 4, r: x + w / 2 + 4, t: y - ht - 2, b: y + 2 }
+          if (b.l < this.marges.g + 6 || b.r > innerWidth - 8 || b.t < 70 || b.b > innerHeight - 30) return
+          if (places.some(q => b.l < q.r && b.r > q.l && b.t < q.b && b.b > q.t)) return
+          let c = Math.abs(fx) * 0.8 + Math.abs(fy) - (i === np.choix ? 0.35 : 0) // préfère ne pas bouger
+          for (const q of disques) {
+            if (q.sim === sim) continue
+            const k = q.r * 0.8, lx = Math.min(b.r, q.x + k) - Math.max(b.l, q.x - k), ly = Math.min(b.b, q.y + k) - Math.max(b.t, q.y - k)
+            if (lx > 0 && ly > 0) c += (3 * lx * ly) / ((b.r - b.l) * (b.b - b.t))
+          }
+          if (c < cout) { cout = c; mieux = i; mx = dx; my = dy; boite = b }
+        })
+        if (boite) {
+          places.push(boite)
+          // premier affichage : en place tout de suite ; ensuite le nom glisse vers sa nouvelle place
+          const k = np.choix < 0 || this.reducedMotion ? 1 : 0.12
+          np.dx += (mx - np.dx) * k
+          np.dy += (my - np.dy) * k
+          el.style.transform = `translate(${(p.x + np.dx - w / 2).toFixed(1)}px, ${(p.y + np.dy - ht).toFixed(1)}px)`
         }
       }
-      el.classList.toggle('vu', montre)
+      np.choix = mieux
+      el.classList.toggle('vu', mieux >= 0)
     }
     // planche anatomique du cerveau étudié
     for (const sim of sims) {
@@ -826,12 +850,14 @@ export class Nebula {
 
       // mise en retrait progressive des cerveaux non étudiés
       const vue = foc === sim
-      sim.voile += ((!foc || vue ? 1 : 0.1) - sim.voile) * Math.min(1, dt * 3.5)
+      sim.voile += ((!foc || vue ? 1 : 0.055) - sim.voile) * Math.min(1, dt * 3.5)
       sim.points.material.uniforms.uVoile.value = sim.voile
       const cu = sim.cortex.material.uniforms
       cu.uVoile.value = sim.voile * (vue && (this.focusedCluster || this.selectedNodeIdx >= 0) ? 0.62 : 1)
       cu.uOpacite.value = this.opaciteCortex * (vue ? 0.72 : 1)
-      sim.cortex.visible = sim.profondeur.visible = this.opaciteCortex > 0.02
+      sim.cortex.visible = this.opaciteCortex > 0.02
+      // un voisin en retrait n'écrit plus sa profondeur : sinon il découpe un trou dans le cerveau étudié
+      sim.profondeur.visible = sim.cortex.visible && (!foc || vue)
       if (sim.rubans) {
         const proche = THREE.MathUtils.clamp(1.25 - d / (sim.echelle * 11), 0.35, 1)
         sim.rubans.u.uOpacite.value = (vue ? 0.17 : 0.11) * proche * sim.voile * sim.densite

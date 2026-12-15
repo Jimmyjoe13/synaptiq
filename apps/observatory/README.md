@@ -138,8 +138,9 @@ Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, z
 
 6. **Refonte graphique et Sylve** (15/12/2026) :
    - Cerveaux anatomiques (cortex plissé par région), synapses en rubans courbes, influx animés, ciel cuit.
-   - Résolution adaptative : elle baisse si l'image passe sous 51 images/s, remonte après un creux passager, et ne
-     bouge pas quand c'est le navigateur qui se limite (économie d'énergie à 30 images/s).
+   - Résolution adaptative (`src/rendu/qualite.ts`) : en une seconde elle vise directement la résolution qui redevient
+     fluide, puis remonte une fois le creux passé. Un palier qui a fait décrocher la machine n'est retenté que bien
+     plus tard. Elle ne bouge pas quand c'est le navigateur qui se limite (économie d'énergie à 30 images/s).
    - Mode exploration à pied, voir la section dédiée.
 
 ## Développement
@@ -173,13 +174,16 @@ docker compose up -d --build observatory-api
 - Éditions de fichiers côté Windows : `[IO.File]::ReadAllText/WriteAllText` UTF8 **sans BOM** ;
   ne jamais réparer un mojibake par boucle de réencodage — réécrire le fichier proprement.
 - `dist/` et `node_modules/` sont ignorés (`d808197`) : ne pas les remettre sous suivi.
+- **Passe de profondeur d'un cortex** : elle est opaque, donc dessinée avant tous les cortex. Un cerveau estompé doit
+  la couper, sinon il découpe un trou dans le cerveau étudié derrière lui.
 - **Un seul pixel NaN noircit l'écran** : le bloom l'étale en grand rectangle. Borner la base des `pow` et la
   sortie des shaders (`clamp(…, 0.0, 40.0)`).
 - **Bruit dans un shader** : lire `uReplis` (`bruitSol`, `repli`) plutôt que le calculer, c'est plus rapide et
   sans scintillement au loin. `repli` projette sur trois axes : rien ne s'étire sur une pente.
-- **Mesurer la vitesse PC branché.** Sur batterie, le portable de développement tombe par moments à 20 % de sa
-  fréquence pendant 5 s (compteur Windows `PercentProcessorPerformance`), et sous 20 % de charge Chrome limite
-  toute page à 30 images/s, même vide.
+- **Le portable de développement se bride tout seul** quand sa batterie est faible (relevé entre 8 et 35 %, branché ou
+  non) : son processeur tombe à 20 % de sa fréquence pendant 5 s, d'autant plus souvent que la carte graphique
+  travaille (compteur Windows `PercentProcessorPerformance`). Comparer avec une page vide avant d'accuser le code.
+- **Chrome limite toute page à 30 images/s**, même vide, sous 20 % de batterie non branchée.
 - **Qualité automatique** : avant de baisser la résolution, `Qualite` saute 8 images et relève la cadence propre du
   navigateur. Sans cette sonde, une limite à 30 images/s rendait l'image floue pour rien.
 
@@ -188,9 +192,8 @@ docker compose up -d --build observatory-api
 **Refonte graphique et Sylve (15/12/2026)**, Chrome avec GPU intégré Radeon, sur batterie, données réelles
 (4 387 souvenirs, 10 cerveaux, 5 249 synapses) :
 - constellation : 59 à 60 images/s en 1920×1080 ; mobile émulé 390×844 : 59 à 60 images/s ;
-- Sylve, hors creux de la machine : 56 à 60 images/s dans neuf zones de `claude_code_orchestrator`, 59 à 60 dans
-  sept zones de `master` (2 302 souvenirs). **À remesurer PC branché** : Décisions, Alertes et Observations de
-  `master`, Savoir-faire de `claude_code_orchestrator`, tombées pendant un creux ;
+- Sylve : 58 à 60 images/s dans les dix zones, sur `claude_code_orchestrator` comme sur `master` (2 302 souvenirs),
+  en 1766×993 agrandi à l'écran ;
 - parcours automatisés : graine, lecture, 28 glissades sur 28, carte, portails, souris capturée, manette et tactile
   simulés, API coupée pendant un passage, ressources absentes, 8 passages de portail sans fuite mémoire ;
 - version construite (`dist`) testée par l'interface seule : zéro erreur console, zéro réponse en erreur.

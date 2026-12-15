@@ -17,7 +17,7 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 ## 15/12/2026 — Observatoire · refonte graphique et Sylve Synaptique
 - **Objectif** : améliorer nettement le rendu 3D et ajouter un mode exploration libre avec un personnage personnalisable.
 - **Livré** (branche `feat/sylve`, `2c55616`..`7212c4d`) : BFF durci (CORS fermé, graphe sans texte complet, plus de troncature de `master`) ; cerveaux anatomiques, synapses courbes et influx ; la Sylve Synaptique, forêt bioluminescente jouable au clavier, à la manette et au doigt ; résolution adaptative. CI réparée (5 remarques ruff dans `graph_api.py`, rouge sur `main` depuis le push du jour). Historique de `main` nettoyé de ses informations privées, puis poussé.
-- **Validation** : 593 tests verts (512 unitaires, 81 d'intégration sur une base jetable), `tsc` et build propres, parcours navigateur complets, environ 60 images/s sur GPU intégré, version construite testée. Les creux de 5 s relevés viennent du portable, qui se bride sur batterie.
+- **Validation** : 593 tests verts (512 unitaires, 81 d'intégration sur une base jetable), `tsc` et build propres, parcours navigateur complets, 58 à 60 images/s dans les dix zones sur GPU intégré, version construite testée. Les creux de 5 s relevés viennent du portable, qui se bride quand sa batterie est faible ; la qualité automatique les absorbe.
 - **Suite** : déploiement (front, puis reconstruction de `observatory-api` pour le correctif CORS), essai sur un vrai téléphone et une vraie manette.
 
 ## 04/12/2026 — Refonte de l'architecture documentaire du workspace

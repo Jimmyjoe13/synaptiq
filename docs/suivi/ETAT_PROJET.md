@@ -22,7 +22,7 @@
 
 - **Tests automatisés (v0.5.0, au 23/11/2026)** : 589 tests verts (508 unitaires + 81 intégration), couverture `packages/core` 95 % (seuil CI 90 %), `mypy` et `ruff` propres.
 - **Suite complète (branche `feat/sylve`, au 15/12/2026)** : 593 tests verts (512 unitaires + 81 intégration), dont 1 du garde-fou MCP pas encore commité.
-- **Observatoire, nouvelle version (au 15/12/2026, non déployée)** : environ 60 images/s en 1920×1080 sur GPU intégré, hors bridage du portable sur batterie ; 0 erreur console. Volumétrie : **4 387 souvenirs · 10 cerveaux · 5 249 synapses**.
+- **Observatoire, nouvelle version (au 15/12/2026, non déployée)** : 58 à 60 images/s en plein écran 1080p sur GPU intégré, constellation et dix zones de la Sylve ; 0 erreur console. Volumétrie : **4 387 souvenirs · 10 cerveaux · 5 249 synapses**.
 - **Observatoire des Cerveaux (prod, au 03/12/2026)** :
   - Validé Playwright desktop `1440×900` + mobile `390×844`, **0 erreur console**, zones saturées mesurées entre `0,0015 %` et `0,0164 %` (`< 0,1 %`), `0` chevauchement d'étiquettes 3D.
   - Volumétrie observée sur la prod : **~3 971 souvenirs · 8 cerveaux · ~4 934 synapses**.

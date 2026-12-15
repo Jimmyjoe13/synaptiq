@@ -26,7 +26,9 @@ Hors versionnement moteur. Branche `feat/sylve`.
 - **Aucune écriture** : la progression reste dans le navigateur.
 - **BFF** : CORS supprimé (n'importe quel site ouvert sur un appareil du tailnet pouvait lire les souvenirs),
   texte complet retiré du graphe, limite relevée à 4 000 souvenirs par cerveau (`master` était tronqué).
-- **Qualité automatique** : distingue une carte graphique surchargée d'un navigateur qui se limite lui-même.
+- **Qualité automatique** : réagit en une seconde, absorbe les bridages passagers de la machine, et distingue une carte
+  graphique surchargée d'un navigateur qui se limite lui-même.
+- **Lisibilité** : le cerveau étudié n'est plus masqué par un voisin, et le nom d'un cerveau évite de se poser sur un autre.
 - Tests : 593 verts, dont 3 nouveaux sur le BFF (et 1 du garde-fou MCP, pas encore commité). Essais navigateur détaillés dans
   [`apps/observatory/README.md`](apps/observatory/README.md#tests).
 

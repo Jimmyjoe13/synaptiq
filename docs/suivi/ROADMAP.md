@@ -30,7 +30,7 @@
 - [ ] Exemples d'intégration prêts à l'emploi (LangGraph, MCP `stdio`).
 
 ### Observatoire des Cerveaux (`apps/observatory`)
-- [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés), et mesure de vitesse PC branché.
+- [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés).
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
 - [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).
 
