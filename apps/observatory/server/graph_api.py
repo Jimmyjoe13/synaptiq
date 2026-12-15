@@ -12,15 +12,13 @@ import psycopg2
 from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 TENANT = os.environ.get("SYNAPTIQ_TENANT", os.environ.get("SYNAPTIQ_TENANT_ID", "default"))
 
 app = FastAPI(title="SynaptiQ Observatory", docs_url=None, redoc_url=None)
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"]
-)
+# Volontairement AUCUN CORS : le front est servi par la même origine (Caddy). L'ouvrir
+# laisserait n'importe quel site visité depuis un appareil du tailnet lire la mémoire.
 
 _pool: pg_pool.ThreadedConnectionPool | None = None
 
@@ -101,15 +99,14 @@ def overview():
 
 
 @app.get("/v1/graph/brain/{agent_id}")
-def brain(agent_id: str, limit: int = Query(1200, le=4000)):
+def brain(agent_id: str, limit: int = Query(4000, ge=1, le=20000)):
     """Nœuds (souvenirs résumés) + arêtes d'intrication pour un cerveau."""
     with _conn() as c, c.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """
             SELECT id, compartment, type, importance, confidence, reward,
                    access_count, created_at, project,
-                   left(coalesce(summary, content), 240) AS excerpt,
-                   left(content, 2000) AS content
+                   left(coalesce(summary, content), 240) AS excerpt
             FROM memories
             WHERE tenant_id = %s AND agent_id = %s AND status = 'active'
             ORDER BY importance DESC, created_at DESC
@@ -142,8 +139,8 @@ def brain(agent_id: str, limit: int = Query(1200, le=4000)):
                 "a": n["access_count"],
                 "ts": n["created_at"].isoformat(),
                 "p": n["project"],
+                # le texte complet se lit à la demande via /v1/graph/memory/{id}
                 "x": n["excerpt"],
-                "content": n["content"],
             }
         )
     out_edges = [

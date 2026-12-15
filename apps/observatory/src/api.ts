@@ -12,7 +12,7 @@ export interface Overview {
 }
 export interface GNode {
   id: string; c: string; t: string; i: number; f: number; r: number
-  a: number; ts: string; p: string | null; x: string; content: string
+  a: number; ts: string; p: string | null; x: string
 }
 export interface GEdge { s: string; t: string; k: string; w: number }
 export interface BrainGraph { agent_id: string; nodes: GNode[]; edges: GEdge[] }
@@ -49,7 +49,7 @@ interface RawMemory {
 
 export const api = {
   overview: () => get<Overview>('/v1/graph/overview'),
-  brain: (agent: string, limit = 1200) => get<BrainGraph>(`/v1/graph/brain/${encodeURIComponent(agent)}?limit=${limit}`),
+  brain: (agent: string, limit = 4000) => get<BrainGraph>(`/v1/graph/brain/${encodeURIComponent(agent)}?limit=${limit}`),
   search: async (q: string, agent?: string): Promise<SearchResult[]> => {
     const r = await get<RawSearch>(`/v1/graph/search?q=${encodeURIComponent(q)}${agent ? `&agent_id=${encodeURIComponent(agent)}` : ''}`)
     return r.results.map(h => ({ id: h.id, agent_id: h.agent_id, compartment: h.c, score: h.i, excerpt: h.x }))
@@ -57,8 +57,12 @@ export const api = {
   memory: async (id: string): Promise<MemoryDetail> => {
     const r = await get<RawMemory>(`/v1/graph/memory/${id}`)
     const m = r.memory as unknown as MemoryDetail
+    const prov = r.memory.provenance as string | Record<string, unknown> | null
     return {
       ...m,
+      // noms réels des colonnes côté base
+      last_accessed: (r.memory.last_accessed_at as string | null) ?? null,
+      source: typeof prov === 'string' ? prov : (prov?.source as string | undefined) ?? null,
       entanglement_count: r.links.length,
       links: r.links.map(l => ({ other_id: l.id, kind: l.k, excerpt: l.x, agent_id: l.agent_id, c: l.c })),
     }
@@ -75,7 +79,7 @@ export const REGIONS: Record<string, { title: string; region: string; color: str
   episodes:      { title: 'Épisodes',      region: 'Hippocampe',      color: '#63c5fa' },
   observations:  { title: 'Observations',  region: 'Cortex visuel',   color: '#8ea8ff' },
   croyances:     { title: 'Croyances',     region: 'Lobe limbique',   color: '#c39cf8' },
-  archives:      { title: 'Archives',      region: 'Sédiments',       color: '#7d8ea6' },
+  archives:      { title: 'Archives',      region: 'Substance blanche', color: '#7d8ea6' },
 }
 
 export function regionColor(c: string): string {

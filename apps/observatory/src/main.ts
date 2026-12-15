@@ -542,7 +542,7 @@ function onHover(p: PickResult | null) {
   if (!p) { tooltip.classList.remove('show'); tooltip.setAttribute('aria-hidden', 'true'); return }
   const r = REGIONS[p.node.c]
   tooltip.innerHTML = `<div class="tt-meta">${esc(p.agent)} · ${r?.title ?? p.node.c} · ${relTime(p.node.ts)}</div>
-    <div>${esc(p.node.x || p.node.content.slice(0, 140))}</div>`
+    <div>${esc(p.node.x || '…')}</div>`
   const tw = tooltip.offsetWidth || 320
   const th = tooltip.offsetHeight || 110
   tooltip.style.left = `${Math.max(12, Math.min(p.screen.x, innerWidth - tw - 24))}px`
@@ -1170,7 +1170,7 @@ async function boot() {
       while (queue.length) {
         const b = queue.shift()!
         try {
-          const p = graphCache.get(b.agent_id) ?? api.brain(b.agent_id, 1600)
+          const p = graphCache.get(b.agent_id) ?? api.brain(b.agent_id)
           graphCache.set(b.agent_id, p)
           const graph = await p
           const c = centers.get(b.agent_id)!
