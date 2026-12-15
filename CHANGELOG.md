@@ -15,7 +15,7 @@
 
 ## Observatoire des Cerveaux — refonte graphique et Sylve Synaptique (15/12/2026)
 
-Hors versionnement moteur. Branche `feat/sylve`.
+Hors versionnement moteur. En production depuis le 15/12/2026 (`2c55616` à `9018059`).
 
 - **Cerveaux anatomiques** : cortex plissé et coloré par région, souvenirs en neurones, synapses en rubans
   courbes parcourues d'influx, ciel cuit une fois, résolution adaptative. Les dix cerveaux tiennent dans la
@@ -40,7 +40,7 @@ Hors versionnement moteur. Branche `feat/sylve`.
   de jeu derrière un panneau, sauvegarde abîmée réparée champ par champ, manette débranchée, lecture au clavier.
 - **Livraison** : la page d'accueil est revalidée à chaque visite, donc plus de page blanche après une mise à jour ; un
   fichier absent répond 404 ; la version précédente reste sur le serveur pour un retour en arrière.
-- Tests : 603 verts, dont 13 sur le BFF (et 1 du garde-fou MCP, pas encore commité). Essais navigateur détaillés dans
+- Tests : 602 verts en CI (521 unitaires, 81 d'intégration), dont 13 sur le BFF. Essais navigateur détaillés dans
   [`apps/observatory/README.md`](apps/observatory/README.md#tests).
 
 ## Observatoire des Cerveaux — Chantier E (03/12/2026)
