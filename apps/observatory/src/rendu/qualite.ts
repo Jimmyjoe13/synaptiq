@@ -21,9 +21,12 @@ export class Qualite {
   private sonde: number[] | null = null // horodatages relevés sans rien dessiner
   private sondeLe = -1e9
   private lenteur = 0 // moyenne trop lente, en attente du verdict de la sonde
+  private plancher: number // palier le plus bas accepté ; il cède si la lenteur dure
+  private subies = 0 // fenêtres lentes d'affilée au plancher
 
-  constructor(private appliquer: (ratio: number) => void, private max = Math.min(devicePixelRatio, 1.5)) {
+  constructor(private appliquer: (ratio: number) => void, private max = Math.min(devicePixelRatio, 1.5), private min = 0.5) {
     this.plafond = this.palierPour(this.max)
+    this.plancher = this.palierPour(this.min)
     this.palier = this.palierPour(Math.min(this.max, 1.15))
     this.appliquer(this.ratio)
   }
@@ -37,8 +40,12 @@ export class Qualite {
   }
 
   setMode(m: ModeQualite) {
+    if (m === this.mode) return // garde ce que le mode automatique a appris de la machine
     this.mode = m
+    this.sonde = null
+    this.subies = 0
     this.plafond = this.palierPour(this.max)
+    this.plancher = this.palierPour(this.min)
     this.attente = 6
     const cible = { auto: Math.min(this.max, 1.15), basse: 0.65, moyenne: 0.9, haute: Math.max(this.max, 1) }[m]
     this.aller(this.palierPour(cible))
@@ -72,8 +79,8 @@ export class Qualite {
       this.vider(3)
       if (this.lenteur > this.cadence * 1.17) this.baisser(this.lenteur)
     }
-    // 9,5 ms : un écran 90 Hz (11,1 ms) garde toutes ses images
-    return this.mode === 'auto' && maintenant - this.dernier < 9.5 && maintenant > this.dernier
+    // 9,5 ms : un écran 90 Hz (11,1 ms) garde toutes ses images ; la qualité maximale ne saute rien
+    return this.mode !== 'haute' && maintenant - this.dernier < 9.5 && maintenant > this.dernier
   }
 
   private baisser(moy: number) {
@@ -90,7 +97,7 @@ export class Qualite {
     // le coût suit le nombre de pixels : on vise directement la résolution qui redevient fluide
     const vise = this.ratio * Math.sqrt((this.cadence * 0.95) / moy)
     let p = this.palier - 1
-    while (p > 0 && PALIERS[p] > vise) p--
+    while (p > this.plancher && PALIERS[p] > vise) p--
     this.aller(p)
   }
 
@@ -116,7 +123,11 @@ export class Qualite {
       this.essai = false
       this.attente = Math.max(30, this.attente / 3)
     }
-    if (moy > this.cadence * 1.17 && this.palier > 0) {
+    const lent = moy > this.cadence * 1.17
+    // au plancher, un creux de quelques secondes se supporte ; une lenteur qui dure le fait céder
+    this.subies = lent && this.palier <= this.plancher ? this.subies + 1 : 0
+    if (this.subies > 10 && this.plancher > 0) { this.plancher--; this.subies = 0 }
+    if (lent && this.palier > this.plancher) {
       // trop lent : est-ce notre rendu ? La sonde tranche, son verdict vaut huit secondes.
       if (maintenant - this.sondeLe < 8000) this.baisser(moy)
       else { this.lenteur = moy; this.sonde = [maintenant] }

@@ -56,7 +56,7 @@ export const api = {
     return r.results.map(h => ({ id: h.id, agent_id: h.agent_id, compartment: h.c, score: h.i, excerpt: h.x }))
   },
   memory: async (id: string): Promise<MemoryDetail> => {
-    const r = await get<RawMemory>(`/v1/graph/memory/${id}`)
+    const r = await get<RawMemory>(`/v1/graph/memory/${encodeURIComponent(id)}`)
     const m = r.memory as unknown as MemoryDetail
     const prov = r.memory.provenance as string | Record<string, unknown> | null
     return {

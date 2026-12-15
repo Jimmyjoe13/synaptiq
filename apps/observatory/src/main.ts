@@ -55,6 +55,15 @@ let navIdx = 0
 const hiddenRegions = new Set<string>()
 const centers = new Map<string, { pos: THREE.Vector3; r: number }>()
 const graphCache = new Map<string, ReturnType<typeof api.brain>>()
+/** Graphe d'un cerveau, gardé en mémoire. Un échec n'y reste pas, sinon « Réessayer » rejouerait la même erreur. */
+function chargerGraphe(agent: string) {
+  const deja = graphCache.get(agent)
+  if (deja) return deja
+  const p = api.brain(agent)
+  graphCache.set(agent, p)
+  p.catch(() => graphCache.delete(agent))
+  return p
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T
 const veil = $('#veil')
@@ -227,7 +236,6 @@ function applyHistory(entry: NavEntry) {
   navigatingHistory = true
   try {
     if (entry.memoryId && entry.brain) {
-      if (focused !== entry.brain) focusBrainUI(entry.brain)
       void openMemory(entry.brain, entry.memoryId)
     } else {
       focusBrainUI(entry.brain)
@@ -410,7 +418,7 @@ function renderBrainList() {
   }
 }
 
-function focusBrainUI(agent: string | null) {
+function focusBrainUI(agent: string | null, noter = true) {
   focused = agent
   currentMemory = null
   detail.hidden = true
@@ -426,7 +434,7 @@ function focusBrainUI(agent: string | null) {
   syncUrlHash()
   renderLegend()
   applyFilters()
-  pushHistory(agent, null)
+  if (noter) pushHistory(agent, null)
 }
 
 /* ── filtres combinés (fenêtre temporelle + importance + régions) ── */
@@ -566,7 +574,7 @@ minimapToggle.addEventListener('click', () => {
 function onHover(p: PickResult | null) {
   if (!p) { tooltip.classList.remove('show'); tooltip.setAttribute('aria-hidden', 'true'); return }
   const r = REGIONS[p.node.c]
-  tooltip.innerHTML = `<div class="tt-meta">${esc(p.agent)} · ${r?.title ?? p.node.c} · ${relTime(p.node.ts)}</div>
+  tooltip.innerHTML = `<div class="tt-meta">${esc(p.agent)} · ${r?.title ?? esc(p.node.c)} · ${relTime(p.node.ts)}</div>
     <div>${esc(p.node.x || '…')}</div>`
   const tw = tooltip.offsetWidth || 320
   const th = tooltip.offsetHeight || 110
@@ -590,6 +598,8 @@ function renderDetailSkeleton() {
 }
 
 async function openMemory(agent: string, id: string) {
+  // un souvenir lié peut vivre dans un autre cerveau ; pas d'étape d'historique entre les deux
+  if (focused !== agent) focusBrainUI(agent, false)
   currentMemory = { agent, id }
   onHover(null)
   detail.hidden = false
@@ -635,7 +645,7 @@ async function openMemory(agent: string, id: string) {
       </div>
       ${m.links.length ? `<div class="d-links"><h3>Souvenirs liés · ${m.links.length}</h3>
         ${m.links.map(l => `<button type="button" class="d-link" data-id="${l.other_id}" data-agent="${esc(l.agent_id)}">
-          <em>${esc(l.agent_id)} · ${REGIONS[l.c]?.title ?? l.c} · ${esc(l.kind)}</em>
+          <em>${esc(l.agent_id)} · ${REGIONS[l.c]?.title ?? esc(l.c)} · ${esc(l.kind)}</em>
           <span class="d-link-x">${esc(l.excerpt || '…')}</span>
         </button>`).join('')}
       </div>` : `<div class="d-empty">Aucune intrication active sur ce souvenir.</div>`}`
@@ -794,7 +804,7 @@ function renderResults(hits: Awaited<ReturnType<typeof api.search>>, q: string) 
     const r = REGIONS[h.compartment]
     return `<button type="button" class="sr-item" data-id="${h.id}" data-agent="${esc(h.agent_id)}" role="option" aria-selected="false">
       <div class="sr-meta"><span class="sr-dot" style="background:${regionColor(h.compartment)}"></span>
-        ${esc(h.agent_id)} · ${r?.title ?? h.compartment} · importance ${pct(h.score)}</div>
+        ${esc(h.agent_id)} · ${r?.title ?? esc(h.compartment)} · importance ${pct(h.score)}</div>
       <div class="sr-x">${highlight(h.excerpt, q)}</div></button>`
   }).join('')
   searchResults.hidden = false
@@ -805,9 +815,7 @@ function renderResults(hits: Awaited<ReturnType<typeof api.search>>, q: string) 
       hideResults()
       search.value = ''
       syncSearchInputUI()
-      const agent = el.dataset.agent!
-      if (focused !== agent) focusBrainUI(agent)
-      void openMemory(agent, el.dataset.id)
+      void openMemory(el.dataset.agent!, el.dataset.id)
     })
     el.addEventListener('mouseenter', () => setSrActive(i))
   })
@@ -1139,7 +1147,8 @@ async function entrerSylve(agent: string, souvenir: string | null = null) {
     $('#sylve-btn').blur()
   }
   try {
-    const { ouvrirSylve } = await import('./sylve')
+    // après une livraison, une page restée ouverte réclame un fichier qui n'existe plus
+    const { ouvrirSylve } = await import('./sylve').catch(() => { throw new Error('rechargez la page, une nouvelle version est peut-être en ligne') })
     fermerSylve = await ouvrirSylve({
       agent,
       souvenir,
@@ -1149,12 +1158,7 @@ async function entrerSylve(agent: string, souvenir: string | null = null) {
         const c = Object.entries(overview!.brains.find(b => b.agent_id === a)?.compartments ?? {}).sort((x, y) => y[1] - x[1])[0]
         return regionColor(c?.[0] ?? '')
       },
-      charger: a => {
-        const p = graphCache.get(a) ?? api.brain(a)
-        graphCache.set(a, p)
-        p.catch(() => graphCache.delete(a)) // un échec ne doit pas rester en cache
-        return p
-      },
+      charger: chargerGraphe,
       quitter: (a, id) => { revenir(); focusBrainUI(a); if (id) void openMemory(a, id) },
     })
   } catch (e) {
@@ -1249,9 +1253,7 @@ async function boot() {
       while (queue.length) {
         const b = queue.shift()!
         try {
-          const p = graphCache.get(b.agent_id) ?? api.brain(b.agent_id)
-          graphCache.set(b.agent_id, p)
-          const graph = await p
+          const graph = await chargerGraphe(b.agent_id)
           const c = centers.get(b.agent_id)!
           nebula!.addBrain(b.agent_id, graph, c.pos, c.r)
           done++
@@ -1261,6 +1263,7 @@ async function boot() {
           if (done === 1) veil.classList.add('gone')
         } catch (e) {
           console.error(b.agent_id, e)
+          toast(`${b.agent_id} n’a pas pu être chargé`, true)
         }
       }
     }

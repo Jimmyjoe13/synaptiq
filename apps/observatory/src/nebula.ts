@@ -195,7 +195,7 @@ export class Nebula {
       this.renderer.setPixelRatio(r)
       this.chaine.taille()
       this.majEcran()
-    })
+    }, undefined, 0.7) // on contemple plus qu'on ne bouge : mieux vaut une image nette que 60 images/s pendant un creux
 
     this.unitCircleGeo = new THREE.BufferGeometry().setFromPoints(
       Array.from({ length: 128 }, (_, i) => new THREE.Vector3(Math.cos((i / 128) * Math.PI * 2), 0, Math.sin((i / 128) * Math.PI * 2))))
@@ -228,6 +228,7 @@ export class Nebula {
     const dx = e.clientX - this.downAt.x
     const dy = e.clientY - this.downAt.y
     if (dx * dx + dy * dy >= 25) return
+    if (e.pointerType === 'touch') this.onMove(e) // un doigt ne survole pas : on cherche le neurone à l'endroit touché
     // en vue d'ensemble un clic vise d'abord le cerveau ; une fois dedans, le souvenir
     const agent = this.brainUnderPointer(e)
     if (this.hovered && this.focusedAgent) this.onPick(this.hovered)
@@ -443,10 +444,14 @@ export class Nebula {
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     ), this.camera)
+    const touche = (sim: BrainSim) => this.raycaster.ray.distanceToPoint(sim.group.position) < sim.radius
+    // un voisin estompé, devant ou derrière, ne prend pas le clic destiné au cerveau étudié
+    const etudie = this.focusedAgent ? this.brainSims.get(this.focusedAgent) : undefined
+    if (etudie && touche(etudie)) return this.focusedAgent
     let best: string | null = null
     let bestDist = Infinity
     for (const [agent, sim] of this.brainSims) {
-      if (this.raycaster.ray.distanceToPoint(sim.group.position) >= sim.radius) continue
+      if (!touche(sim)) continue
       const d = this.camera.position.distanceTo(sim.group.position)
       if (d < bestDist) { bestDist = d; best = agent }
     }
@@ -520,6 +525,7 @@ export class Nebula {
   selectNode(agent: string, id: string | null) {
     const sim = this.brainSims.get(agent)
     if (!sim) return
+    if (id && this.focusedAgent !== agent) this.focusBrain(agent) // l'indice retenu n'a de sens que dans le cerveau étudié
     const idx = id ? (sim.nodeByIdIdx.get(id) ?? -1) : -1
     this.selectedNodeIdx = idx
     if (idx >= 0) this.focusedCluster = null
@@ -645,6 +651,7 @@ export class Nebula {
     const v = this.tmpV
     let mieux: { sim: BrainSim; i: number; x: number; y: number } | null = null
     let score = Infinity
+    const portee = e.pointerType === 'touch' ? 24 : 13 // un doigt vise moins juste qu'une souris
     for (const sim of this.brainSims.values()) {
       if (this.focusedAgent && sim.agent !== this.focusedAgent) continue
       // trop petit à l'écran pour viser un neurone
@@ -657,7 +664,7 @@ export class Nebula {
         const x = (v.x * 0.5 + 0.5) * innerWidth
         const y = (-v.y * 0.5 + 0.5) * innerHeight
         const d = Math.hypot(x - e.clientX, y - e.clientY)
-        if (d > 13) continue
+        if (d > portee) continue
         const s = d + v.z * 40 // à distance égale, le plus proche de la caméra gagne
         if (s < score) { score = s; mieux = { sim, i, x, y } }
       }
@@ -805,7 +812,9 @@ export class Nebula {
         cl.el.classList.add('clickable')
         const coude = cl.x + (k === 0 ? 16 : -16)
         cl.trait.setAttribute('points', `${cl.x.toFixed(1)},${cl.y.toFixed(1)} ${coude.toFixed(1)},${cl.y.toFixed(1)} ${ax.toFixed(1)},${ay.toFixed(1)}`)
-        cl.trait.style.opacity = actif ? '0.55' : '0.15'
+        // sur un petit écran l'étiquette peut recouvrir sa région : un trait qui reviendrait sur ses pas est masqué
+        const aRebours = k === 0 ? ax < coude : ax > coude
+        cl.trait.style.opacity = aRebours ? '0' : actif ? '0.55' : '0.15'
       })
     })
   }
