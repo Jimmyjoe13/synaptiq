@@ -8,10 +8,9 @@ from __future__ import annotations
 import os
 from contextlib import contextmanager
 
-import psycopg2
+from fastapi import FastAPI, HTTPException, Query
 from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
-from fastapi import FastAPI, HTTPException, Query
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 TENANT = os.environ.get("SYNAPTIQ_TENANT", os.environ.get("SYNAPTIQ_TENANT_ID", "default"))
@@ -31,7 +30,8 @@ def _startup() -> None:
 
 @contextmanager
 def _conn():
-    assert _pool is not None
+    if _pool is None:
+        raise HTTPException(503, "base indisponible")
     c = _pool.getconn()
     try:
         yield c
@@ -207,13 +207,14 @@ def memory(memory_id: str):
     return {
         "memory": m,
         "links": [
-            {"id": str(l["id"]), "k": l["relation_type"], "w": float(l["weight"] or 1.0),
-             "agent_id": l["agent_id"], "c": l["compartment"], "x": l["excerpt"]}
-            for l in links
+            {"id": str(lien["id"]), "k": lien["relation_type"], "w": float(lien["weight"] or 1.0),
+             "agent_id": lien["agent_id"], "c": lien["compartment"], "x": lien["excerpt"]}
+            for lien in links
         ],
     }
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8010, log_level="warning")
+    # toutes les interfaces DU CONTENEUR : sans cela, l'edge Caddy ne pourrait pas joindre l'API
+    uvicorn.run(app, host="0.0.0.0", port=8010, log_level="warning")  # noqa: S104

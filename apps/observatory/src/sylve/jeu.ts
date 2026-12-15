@@ -540,9 +540,10 @@ export class Jeu {
     const ct = Math.cos(this.tangage), dx = -Math.sin(this.lacet) * ct, dy = Math.sin(this.tangage), dz = -Math.cos(this.lacet) * ct
     // garde le personnage en vue par-dessus le relief : la caméra s'élève, et se rapproche si cela ne suffit pas
     const depasse = (q: number) => t.hauteur(this.regard.x + dx * q, this.regard.z + dz * q) + 0.35 - this.regard.y - dy * q
+    const hanches = atelier ? 0.5 : 1.1 // la ligne de vue part des hanches : en pente, on voit plus que la tête
     let libre = this.dist, monteRelief = 0
     for (let i = 1; i <= 12; i++) if (depasse((this.dist * i) / 12) / (i / 12) > 3.4) { libre = Math.max(Math.min(3, this.dist), (this.dist * (i - 1)) / 12); break }
-    for (let i = 1; i <= 8; i++) monteRelief = Math.max(monteRelief, Math.min(7, depasse((libre * i) / 8) / (i / 8)))
+    for (let i = 1; i <= 8; i++) monteRelief = Math.max(monteRelief, Math.min(7, (depasse((libre * i) / 8) + hanches * (1 - i / 8)) / (i / 8)))
     this.recul += (libre - this.recul) * (1 - Math.exp(-(libre < this.recul ? 14 : 3) * dt))
     const d = this.recul
     const cam = this.camera
