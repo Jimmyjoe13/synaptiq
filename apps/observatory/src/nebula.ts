@@ -2,11 +2,8 @@
    logé dans sa région, chaque intrication une synapse courbe parcourue d'influx. */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { REGIONS, regionColor, type BrainGraph, type GNode } from './api'
+import { Chaine } from './rendu/chaine'
 import { CIEL_CONSTELLATION, cuireCiel, semerEtoiles } from './rendu/ciel'
 import { matCortex, matProfondeur, type Anatomie } from './rendu/cortex'
 import { matNeurones } from './rendu/neurones'
@@ -62,7 +59,7 @@ interface BrainSim {
   points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
   rubans: Rubans | null
   cortex: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
-  profondeur: THREE.Mesh
+  profondeur: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   nodes: GNode[]
   nodeByIdIdx: Map<string, number>
   positions: Float32Array
@@ -109,8 +106,7 @@ export class Nebula {
   private scene = new THREE.Scene()
   private camera: THREE.PerspectiveCamera
   private controls: OrbitControls
-  private composer: EffectComposer
-  private bloomPass: UnrealBloomPass
+  private chaine: Chaine
   private qualite: Qualite
   private ciel: THREE.CubeTexture
   private etoiles = semerEtoiles()
@@ -194,15 +190,10 @@ export class Nebula {
     this.scene.add(this.etoiles)
 
     // anticrénelage matériel dans la cible HDR : les plis du cortex restent nets
-    const cible = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 })
-    this.composer = new EffectComposer(this.renderer, cible)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.6, 0.5)
-    this.composer.addPass(this.bloomPass)
-    this.composer.addPass(new OutputPass())
+    this.chaine = new Chaine(this.renderer, 4)
     this.qualite = new Qualite(r => {
       this.renderer.setPixelRatio(r)
-      this.composer.setPixelRatio(r)
+      this.chaine.taille()
       this.majEcran()
     })
 
@@ -680,7 +671,7 @@ export class Nebula {
   private onResize = () => {
     this.camera.aspect = innerWidth / innerHeight
     this.renderer.setSize(innerWidth, innerHeight)
-    this.composer.setSize(innerWidth, innerHeight)
+    this.chaine.taille()
     this.majEcran()
   }
 
@@ -832,7 +823,8 @@ export class Nebula {
       .map(sim => ({ sim, d: this.camera.position.distanceTo(sim.group.position) }))
       .sort((a, b) => b.d - a.d)
     ordre.forEach(({ sim, d }, rang) => {
-      sim.group.renderOrder = rang + 1
+      // le cerveau étudié passe en premier : un voisin devant lui se superpose sans le découper
+      sim.group.renderOrder = foc === sim ? 0 : rang + 1
       sim.orbitAngle += sim.orbitAngularSpeed * this.galaxyOrbit * dt
       sim.group.position.set(
         Math.cos(sim.orbitAngle) * sim.orbitRadius,
@@ -842,7 +834,7 @@ export class Nebula {
       sim.group.updateMatrixWorld()
 
       // niveau de détail selon la taille à l'écran
-      const geo = this.anatomie.geometries[d < sim.echelle * 5.5 ? 0 : 1]
+      const geo = this.anatomie.geometries[d < sim.echelle * 5.5 && (!foc || foc === sim) ? 0 : 1]
       if (sim.cortex.geometry !== geo) {
         sim.cortex.geometry = geo
         sim.profondeur.geometry = geo
@@ -850,14 +842,16 @@ export class Nebula {
 
       // mise en retrait progressive des cerveaux non étudiés
       const vue = foc === sim
-      sim.voile += ((!foc || vue ? 1 : 0.055) - sim.voile) * Math.min(1, dt * 3.5)
+      sim.voile += ((!foc || vue ? 1 : 0.075) - sim.voile) * Math.min(1, dt * 3.5)
       sim.points.material.uniforms.uVoile.value = sim.voile
       const cu = sim.cortex.material.uniforms
       cu.uVoile.value = sim.voile * (vue && (this.focusedCluster || this.selectedNodeIdx >= 0) ? 0.62 : 1)
       cu.uOpacite.value = this.opaciteCortex * (vue ? 0.72 : 1)
       sim.cortex.visible = this.opaciteCortex > 0.02
-      // un voisin en retrait n'écrit plus sa profondeur : sinon il découpe un trou dans le cerveau étudié
-      sim.profondeur.visible = sim.cortex.visible && (!foc || vue)
+      sim.profondeur.visible = sim.cortex.visible
+      // opaque, la profondeur de tous les cerveaux précède tous les cortex : parfait en vue d'ensemble, mais un
+      // voisin trouerait le cerveau étudié. Transparente, elle suit l'ordre des groupes, donc après lui.
+      sim.profondeur.material.transparent = !!foc
       if (sim.rubans) {
         const proche = THREE.MathUtils.clamp(1.25 - d / (sim.echelle * 11), 0.35, 1)
         sim.rubans.u.uOpacite.value = (vue ? 0.17 : 0.11) * proche * sim.voile * sim.densite
@@ -915,7 +909,7 @@ export class Nebula {
     this.controls.update()
     this.camera.updateMatrixWorld()
     this.updateLabels()
-    this.composer.render(dt)
+    this.chaine.rendre(this.scene, this.camera)
   }
 
   /** Suspend le rendu (la Sylve prend la main) ; la scène reste en mémoire. */
@@ -934,7 +928,7 @@ export class Nebula {
   }
 
   /* ── réglages de rendu ── */
-  setBloom(v: number) { this.bloomPass.strength = v }
+  setBloom(v: number) { this.chaine.halo.strength = v }
   setPointScale(v: number) {
     this.pointScale = v
     for (const s of this.brainSims.values()) s.points.material.uniforms.uTaille.value = v
@@ -966,7 +960,7 @@ export class Nebula {
     const clair = theme === 'light'
     this.scene.background = clair ? new THREE.Color(0xe9eef5) : this.ciel
     this.renderer.toneMapping = clair ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping
-    this.bloomPass.enabled = !clair
+    this.chaine.halo.enabled = !clair
     this.etoiles.visible = !clair
     this.orbitMat.color.setHex(clair ? 0x64748b : 0x5a84c2)
     this.orbitMat.opacity = clair ? 0.24 : 0.12
@@ -974,7 +968,7 @@ export class Nebula {
   }
 
   capturePNG(): string {
-    this.composer.render()
+    this.chaine.rendre(this.scene, this.camera)
     return this.canvas.toDataURL('image/png')
   }
 
@@ -1001,6 +995,7 @@ export class Nebula {
     removeEventListener('resize', this.onResize)
     this.labelLayer.remove()
     this.unitCircleGeo.dispose()
+    this.chaine.dispose()
     this.renderer.dispose()
   }
 }

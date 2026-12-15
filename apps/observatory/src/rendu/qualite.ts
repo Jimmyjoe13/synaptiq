@@ -14,6 +14,7 @@ export class Qualite {
   private stable = 0 // fenêtres fluides d'affilée
   private depuisMontee = 99
   private depuisBaisse = 99
+  private essai = false // dernière montée : une tentative au-dessus du plafond
   private dernier = 0
   private chauffe = 40 // premières images ignorées : compilation des shaders
   private cadence = SOIXANTE // intervalle propre au navigateur : 33 ms quand il économise la batterie
@@ -76,13 +77,15 @@ export class Qualite {
   }
 
   private baisser(moy: number) {
-    const tropLourd = this.depuisMontee < 8 // décroche juste après une montée : ce palier est trop lourd
+    // décroche juste après une montée : ce palier est trop lourd (seule la première baisse qui suit compte)
+    const tropLourd = this.depuisMontee < 8 && this.depuisMontee < this.depuisBaisse
     if (tropLourd || this.depuisBaisse >= 8) {
       // Sinon, décrochage après un long moment fluide : la machine s'essouffle et se bride quelques secondes.
       // Dans les deux cas on ne retentera ce palier que bien plus tard, de plus en plus tard.
       this.plafond = Math.max(tropLourd ? 0 : Math.min(this.plafond, this.palierPour(1)), this.palier - 1)
-      this.attente = Math.min(600, Math.max(30, this.attente * 3))
+      this.attente = Math.min(240, Math.max(30, this.attente * 3))
     }
+    this.essai = false
     this.depuisBaisse = this.stable = 0
     // le coût suit le nombre de pixels : on vise directement la résolution qui redevient fluide
     const vise = this.ratio * Math.sqrt((this.cadence * 0.95) / moy)
@@ -109,6 +112,10 @@ export class Qualite {
     this.vider(0)
     this.depuisMontee++
     this.depuisBaisse++
+    if (this.essai && this.depuisMontee > 20) { // tentative réussie : on redevient confiant
+      this.essai = false
+      this.attente = Math.max(30, this.attente / 3)
+    }
     if (moy > this.cadence * 1.17 && this.palier > 0) {
       // trop lent : est-ce notre rendu ? La sonde tranche, son verdict vaut huit secondes.
       if (maintenant - this.sondeLe < 8000) this.baisser(moy)
@@ -118,7 +125,7 @@ export class Qualite {
       const retour = this.palier < this.plafond
       if (++this.stable <= (retour ? 5 : this.attente)) return
       this.stable = this.depuisMontee = 0
-      if (!retour) this.plafond = this.palier + 1
+      if (!retour) { this.plafond = this.palier + 1; this.essai = true }
       this.aller(this.plafond)
     }
   }

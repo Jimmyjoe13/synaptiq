@@ -1,10 +1,7 @@
 /* Boucle de la Sylve : déplacement, caméra, interactions, portails et rendu. */
 import * as THREE from 'three'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { api, type BrainGraph } from '../api'
+import { Chaine } from '../rendu/chaine'
 import { cuireCiel, semerEtoiles } from '../rendu/ciel'
 import { Qualite } from '../rendu/qualite'
 import { borner, lisse } from './bruit'
@@ -57,9 +54,7 @@ interface Glissade { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; long:
 
 export class Jeu {
   private renderer: THREE.WebGLRenderer
-  private composer: EffectComposer
-  private passe: RenderPass
-  private bloom: UnrealBloomPass
+  private chaine: Chaine
   private camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.15, 900)
   private qualite: Qualite
   private px = 1
@@ -110,17 +105,11 @@ export class Jeu {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' })
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.25
-    const cible = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: tactile ? 0 : 2 })
-    this.composer = new EffectComposer(this.renderer, cible)
-    this.passe = new RenderPass(new THREE.Scene(), this.camera)
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.42, 0.6, 0.5)
-    this.composer.addPass(this.passe)
-    this.composer.addPass(this.bloom)
-    this.composer.addPass(new OutputPass())
+    this.chaine = new Chaine(this.renderer, tactile ? 0 : 2)
     this.qualite = new Qualite(r => {
       this.px = r
       this.renderer.setPixelRatio(r)
-      this.composer.setPixelRatio(r)
+      this.chaine.taille()
       this.etoiles.material.uniforms.uPx.value = Math.max(1, r)
       this.monde?.majEcran(innerWidth, innerHeight, r)
     }, Math.min(devicePixelRatio, tactile ? 1 : 1.25))
@@ -184,7 +173,6 @@ export class Jeu {
     this.o.agent = agent
     m.scene.background = this.ciel
     m.scene.add(...this.joueur.objets, this.compagnon.groupe, this.etoiles)
-    this.passe.scene = m.scene
     m.majEcran(innerWidth, innerHeight, this.px)
     this.pousses = []
     this.proche = this.visee = null
@@ -614,14 +602,14 @@ export class Jeu {
     m.maj(dt, this.camera)
     if (this.tour++ % 3 === 0) this.hud.majMini(this.joueur.position, this.joueur.cap, this.lacet, this.visee)
     this.cmd.finImage()
-    if (!this.fini) this.composer.render(dt)
+    if (!this.fini) this.chaine.rendre(m.scene, this.camera)
   }
 
   private redimensionner() {
     this.camera.aspect = innerWidth / innerHeight
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(innerWidth, innerHeight, false)
-    this.composer.setSize(innerWidth, innerHeight)
+    this.chaine.taille()
     this.monde?.majEcran(innerWidth, innerHeight, this.px)
   }
 
@@ -650,8 +638,7 @@ export class Jeu {
     this.etoiles.material.dispose()
     this.ciel.dispose()
     this.u.uReplis.value.dispose()
-    this.bloom.dispose()
-    this.composer.dispose()
+    this.chaine.dispose()
     this.renderer.dispose()
     this.canvas.remove()
   }
