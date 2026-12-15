@@ -1,10 +1,11 @@
 /* Clavier, souris, manette et tactile ramenés à un même état.
-   Les touches sont lues par position physique : ZQSD et WASD fonctionnent sans réglage. */
+   Le déplacement est lu par position physique (e.code) : ZQSD et WASD fonctionnent sans réglage.
+   La touche M est lue par la lettre affichée (e.key) : sur AZERTY, M n'est pas à la place du M QWERTY. */
 
 export type Action = 'saut' | 'agir' | 'glisser' | 'carte' | 'appel' | 'atelier' | 'retour'
 export type Source = 'clavier' | 'manette' | 'tactile'
 
-const TOUCHES: Record<string, Action> = { Space: 'saut', KeyE: 'agir', KeyF: 'glisser', KeyM: 'carte', KeyC: 'appel', KeyP: 'atelier', Escape: 'retour' }
+const TOUCHES: Record<string, Action> = { Space: 'saut', KeyE: 'agir', KeyF: 'glisser', KeyC: 'appel', KeyP: 'atelier', Escape: 'retour' }
 // manette standard : A saut, X agir, B glisser, Y appel, Select carte, Start retour, croix haut atelier
 const BOUTONS: Record<number, Action> = { 0: 'saut', 2: 'agir', 1: 'glisser', 3: 'appel', 8: 'carte', 9: 'retour', 12: 'atelier' }
 
@@ -20,6 +21,7 @@ export class Commandes {
   source: Source = 'clavier'
   bloque = false // un panneau est ouvert : on ne bouge plus
   private enfonce = new Set<string>()
+  private tenues = new Map<string, Action>() // action déclenchée par chaque touche : le relâchement reste apparié même si Maj change la lettre
   private maintenu = new Set<Action>()
   private presse = new Set<Action>()
   private boutons = new Map<number, boolean>()
@@ -37,16 +39,23 @@ export class Commandes {
     addEventListener('keydown', e => {
       if ((e.target as HTMLElement).closest?.('input, select, textarea') && e.code !== 'Escape') return
       if (e.ctrlKey || e.metaKey || e.altKey) return
-      const a = TOUCHES[e.code]
+      const a = this.action(e)
       // dans un panneau, Espace et Entrée restent aux boutons
       if (this.bloque && a === 'saut') return
-      if (a || /^(Arrow|Key[WASDQZ]$)/.test(e.code)) e.preventDefault()
+      // panneau ouvert : les flèches servent à faire défiler
+      if (a || (!this.bloque && /^(Arrow|Key[WASDQZ]$)/.test(e.code))) e.preventDefault()
       this.versSource('clavier')
-      if (e.repeat) return
+      // touche déjà connue et qui se répète : rien à faire ; sinon (touche tenue pendant que tout était vidé) on la reprend
+      if (e.repeat && this.enfonce.has(e.code)) return
       this.enfonce.add(e.code)
-      if (a) this.appuyer(a)
+      if (a) { this.tenues.set(e.code, a); this.appuyer(a, !e.repeat) } // une reprise sur répétition ne redéclenche pas l'action
     }, o)
-    addEventListener('keyup', e => { this.enfonce.delete(e.code); const a = TOUCHES[e.code]; if (a) this.relacher(a) }, o)
+    addEventListener('keyup', e => {
+      this.enfonce.delete(e.code)
+      const a = this.tenues.get(e.code)
+      this.tenues.delete(e.code)
+      if (a) { this.relacher(a); e.preventDefault() } // évite aussi qu'un bouton resté au focus se déclenche au relâchement d'Espace
+    }, o)
     addEventListener('blur', () => this.vider(), o)
 
     zone.addEventListener('pointerdown', e => {
@@ -73,13 +82,23 @@ export class Commandes {
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) this.glisse = false; this.onVerrou(document.pointerLockElement === zone) }, o)
   }
 
+  /** Action d'une touche : M par sa lettre, le reste par sa position. */
+  private action(e: KeyboardEvent): Action | undefined {
+    if ((e.key ?? '').toLowerCase() === 'm') return 'carte'
+    return TOUCHES[e.code]
+  }
   private versSource(s: Source) { if (s !== this.source) { this.source = s; this.onSource(s) } }
-  appuyer(a: Action) { this.presse.add(a); this.maintenu.add(a) }
+  appuyer(a: Action, ponctuel = true) {
+    // panneau ouvert : seuls les gestes de panneau passent, rien ne doit agir derrière
+    if (this.bloque && a !== 'retour' && a !== 'carte' && a !== 'atelier' && a !== 'agir') return
+    if (ponctuel) this.presse.add(a)
+    this.maintenu.add(a)
+  }
   relacher(a: Action) { this.maintenu.delete(a) }
   tient(a: Action) { return this.maintenu.has(a) }
   /** Vrai une seule fois par appui. */
   vient(a: Action) { return this.presse.delete(a) }
-  vider() { this.enfonce.clear(); this.maintenu.clear(); this.presse.clear(); this.doigts.clear(); this.stick.x = this.stick.y = 0; this.glisse = false; this.dessinerManche() }
+  vider() { this.enfonce.clear(); this.tenues.clear(); this.maintenu.clear(); this.presse.clear(); this.doigts.clear(); this.stick.x = this.stick.y = 0; this.glisse = false; this.dessinerManche() }
   finImage() { this.presse.clear(); this.regardX = this.regardY = this.zoom = 0 }
   /** Rend la souris le temps d'un panneau, puis la reprend à la fermeture. */
   liberer() { this.avaitSouris = document.pointerLockElement === this.zone; if (this.avaitSouris) document.exitPointerLock() }
@@ -132,8 +151,10 @@ export class Commandes {
     let x = t('KeyD', 'ArrowRight') - t('KeyA', 'ArrowLeft') + this.stick.x
     let y = t('KeyW', 'ArrowUp') - t('KeyS', 'ArrowDown') + this.stick.y
     this.course = !!t('ShiftLeft', 'ShiftRight') || this.stick.course
+    let trouvee = false
     for (const g of navigator.getGamepads?.() ?? []) {
       if (!g?.connected || g.mapping !== 'standard') continue
+      trouvee = true
       const zone = (v: number) => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84)
       const [a, b, c, d] = g.axes.map(zone)
       if (a || b || c || d || g.buttons.some(q => q.pressed)) this.versSource('manette')
@@ -150,6 +171,11 @@ export class Commandes {
         this.boutons.set(+i, p)
       }
       break
+    }
+    // manette débranchée : on relâche ce qu'elle tenait, sinon l'action resterait collée
+    if (!trouvee && this.boutons.size) {
+      for (const [i, p] of this.boutons) if (p) this.relacher(BOUTONS[i])
+      this.boutons.clear()
     }
     const n = Math.hypot(x, y)
     this.x = n > 1 ? x / n : x

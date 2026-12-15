@@ -63,15 +63,41 @@ const CONDITIONS: Record<keyof Totaux, (n: number) => string> = {
   cerveaux: n => `${n} cerveaux visités`, glisses: n => `${n} glissades`,
 }
 
+const QUALITES: Reglages['qualite'][] = ['auto', 'basse', 'moyenne', 'haute']
+const objet = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const nombre = (v: unknown, defaut: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : defaut)
+/** Table agent -> liste de textes ; sans prototype pour qu'un agent nommé « __proto__ » reste une simple clé. */
+function listes(v: unknown) {
+  const r: Record<string, string[]> = Object.create(null)
+  for (const [k, l] of Object.entries(objet(v))) if (Array.isArray(l)) r[k] = l.filter((x): x is string => typeof x === 'string')
+  return r
+}
+
 export class Progression {
   readonly d: Donnees
   private attente = 0
   constructor() {
-    let lu: Partial<Donnees> = {}
-    try { lu = JSON.parse(localStorage.getItem(CLE) ?? '{}') as Partial<Donnees> } catch { /* sauvegarde illisible : on repart de zéro */ }
-    this.d = { ...structuredClone(DEFAUT), ...lu, apparence: { ...DEFAUT.apparence, ...lu.apparence }, reglages: { ...DEFAUT.reglages, ...lu.reglages } }
-    // une option disparue du catalogue ne doit pas casser le personnage
-    for (const k of Object.keys(CATALOGUE) as (keyof Apparence)[]) if (!CATALOGUE[k].choix.some(c => c.id === this.d.apparence[k])) this.d.apparence[k] = DEFAUT.apparence[k]
+    let lu: Record<string, unknown> = {}
+    try { lu = objet(JSON.parse(localStorage.getItem(CLE) ?? '{}')) } catch { /* sauvegarde illisible : on repart de zéro */ }
+    // chaque champ est validé seul : une valeur abîmée revient à son défaut sans emporter les champs sains
+    const ap = objet(lu.apparence), rg = objet(lu.reglages), apparence = { ...DEFAUT.apparence }
+    for (const k of Object.keys(apparence) as (keyof Apparence)[]) {
+      const v = ap[k] // une option disparue du catalogue ne doit pas casser le personnage
+      if (typeof v === 'string' && CATALOGUE[k].choix.some(c => c.id === v)) apparence[k] = v
+    }
+    const D = DEFAUT.reglages
+    this.d = {
+      eveilles: listes(lu.eveilles), lus: listes(lu.lus), zones: listes(lu.zones),
+      glisses: Math.floor(nombre(lu.glisses, 0, 0, 1e9)),
+      dernier: typeof lu.dernier === 'string' ? lu.dernier : null,
+      guideVu: lu.guideVu === true,
+      apparence,
+      reglages: {
+        sensibilite: nombre(rg.sensibilite, D.sensibilite, 0.3, 2.2),
+        inverserY: rg.inverserY === true,
+        qualite: QUALITES.find(q => q === rg.qualite) ?? D.qualite,
+      },
+    }
   }
 
   sauver() {

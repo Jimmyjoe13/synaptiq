@@ -41,10 +41,12 @@
 .sy-invites > div::before { content: ""; position: absolute; inset: 0; width: var(--j, 0%); background: rgba(56, 232, 255, .28); }
 .sy-invites > div > * { position: relative; }
 .sy-invites kbd { min-width: 28px; padding: 2px 8px; text-align: center; border-radius: 6px; background: #eef4ff; color: #07101f; font: 500 13px var(--font-mono); }
-.sy-notes { position: absolute; right: 20px; top: 82px; display: grid; gap: 8px; justify-items: end; }
+.sy-notes { position: absolute; z-index: 1; right: 20px; top: 82px; display: grid; gap: 8px; justify-items: end; }
 .sy-notes div { padding: 9px 14px; border-radius: 10px; background: var(--sy-fond); box-shadow: 0 0 0 1px var(--sy-trait); animation: sy-note 5.2s both; }
 @keyframes sy-note { 0% { opacity: 0; transform: translateX(16px); } 6%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 #sylve-hud.occupe :is(.sy-invites, .sy-bulle, .sy-mini, .sy-tactile) { visibility: hidden; }
+/* les messages se rangent à gauche d'un panneau latéral au lieu de passer dessous */
+@media (min-width: 761px) { #sylve-hud.occupe:has(.sy-lecture, .sy-atelier) .sy-notes { right: 440px; } }
 
 /* panneaux */
 .sy-panneau { position: absolute; pointer-events: auto; display: flex; flex-direction: column; background: rgba(6, 11, 22, .93); box-shadow: 0 0 0 1px var(--sy-trait), 0 24px 80px rgba(0, 4, 12, .7); border-radius: 16px; overflow: hidden; animation: sy-entre .28s cubic-bezier(.2, .8, .2, 1); touch-action: pan-y; }
@@ -131,6 +133,8 @@
 .tactile .sy-invites > div { padding-left: 14px; }
 
 @media (max-width: 760px) {
+  /* fenêtre étroite : les invites passent au-dessus de la boussole au lieu d'être écrasées entre les marges */
+  .sy-invites { left: 12px; right: 12px; bottom: 184px; }
   .sy-haut { inset: 12px 12px auto; flex-wrap: wrap; gap: 4px 12px; }
   .sy-compteurs { order: 3; width: 100%; gap: 14px; font-size: 13px; }
   .tactile .sy-mini { top: 92px; }
@@ -146,6 +150,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sy-annonce.joue, .sy-notes div, .sy-panneau { animation-timing-function: step-start; }
+  .sy-voile { transition: none; }
+  .sy-voile i { animation: none; }
 }
 
 /* l'Observatoire s'efface pendant l'exploration */

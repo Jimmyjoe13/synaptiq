@@ -98,6 +98,7 @@ export class Jeu {
   private densite: number
   private anneaux = new AbortController()
   private tmp = new THREE.Vector3()
+  private calme = matchMedia('(prefers-reduced-motion: reduce)') // pas de secousse de caméra
 
   constructor(private canvas: HTMLCanvasElement, conteneur: HTMLElement, private o: OptionsSylve) {
     const tactile = matchMedia('(pointer: coarse)').matches
@@ -124,7 +125,7 @@ export class Jeu {
       ouvrirPause: () => this.basculer('pause'),
       voyager: c => void this.voyagerVers(c),
       glisser: (s, i) => { this.fermerPanneau(); this.glisser(s, i) },
-      apparence: a => { void this.habiller(a) },
+      apparence: a => { this.habiller(a).catch(() => this.hud.noter('Personnage indisponible : choisissez-le de nouveau pour réessayer')) },
       reglages: r => this.qualite.setMode(r.qualite),
       bouton: (a, e) => (e ? this.cmd.appuyer(a) : this.cmd.relacher(a)),
     })
@@ -133,8 +134,12 @@ export class Jeu {
     this.cmd.onSource = s => this.hud.setSource(s)
     this.hud.setSource(tactile ? 'tactile' : 'clavier')
     if (tactile) this.cmd.source = 'tactile'
-    // Échap rend d'abord la souris au navigateur : on en profite pour ouvrir la pause
-    this.cmd.onVerrou = actif => { if (!actif && !this.hud.panneau && !this.occupe && !this.fini) this.basculer('pause') }
+    // une capture qui arrive sous un panneau (reprise tardive) est rendue aussitôt, et reprise à la fermeture
+    this.cmd.onVerrou = actif => {
+      if (actif && this.hud.panneau) { this.cmd.liberer(); return }
+      // Échap rend d'abord la souris au navigateur : on en profite pour ouvrir la pause
+      if (!actif && !this.hud.panneau && !this.occupe && !this.fini) this.basculer('pause')
+    }
     addEventListener('resize', () => this.redimensionner(), { signal: this.anneaux.signal })
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.prog.ecrire() }, { signal: this.anneaux.signal })
     if (this.prog.d.reglages.qualite !== 'auto') this.qualite.setMode(this.prog.d.reglages.qualite)
@@ -352,6 +357,8 @@ export class Jeu {
     const s = vole ? null : m.proche(p.x, p.z, 3)
     if (s !== this.proche) { this.proche = s; this.reveil = 0; m.surligner(s ? s.i : -1) }
     this.cibleLien = -1
+    // panneau ouvert : rien n'agit derrière (le panneau de lecture se ferme par E ou X, géré dans image)
+    if (this.hud.panneau) { this.reveil = 0; this.hud.bulle(null); return }
     if (this.glissade) invites.push({ action: 'saut', texte: 'Lâcher le filament' })
     else if (s) {
       if (!s.eveille) {
@@ -541,7 +548,7 @@ export class Jeu {
     this.leve += (Math.max((monteRelief * d) / libre, plancher - cam.position.y) - this.leve) * (1 - Math.exp(-9 * dt))
     cam.position.y = Math.max(cam.position.y + this.leve, plancher - 0.3)
     this.secousse = Math.max(0, this.secousse - dt * 1.4)
-    if (this.secousse) cam.position.y += Math.sin(this.u.uTemps.value * 55) * this.secousse * 0.12
+    if (this.secousse && !this.calme.matches) cam.position.y += Math.sin(this.u.uTemps.value * 55) * this.secousse * 0.12
     cam.lookAt(this.regard)
     // le décalage laisse la place au panneau ouvert
     const decale = innerWidth > 760 && (atelier || this.hud.panneau === 'lecture') ? innerWidth * 0.14 : 0

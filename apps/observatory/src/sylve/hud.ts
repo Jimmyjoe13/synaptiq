@@ -46,6 +46,7 @@ export class Hud {
   private cleInvites = ''
   private minuteur = 0
   private dernierFocus: HTMLElement | null = null
+  private jetonLecture = 0 // identifie la lecture en cours : une réponse en retard ne doit pas toucher un autre panneau
 
   constructor(private prog: Progression, private g: Gestes) {
     const r = this.racine
@@ -76,8 +77,9 @@ export class Hud {
       <section class="sy-panneau" hidden role="dialog"></section>
       <div class="sy-voile"><div><i></i><p></p></div></div>`
     this.mini = r.querySelector<HTMLCanvasElement>('.sy-mini')!.getContext('2d')!
-    r.querySelectorAll<HTMLButtonElement>('[data-ouvre]').forEach(b => b.addEventListener('click', () => {
-      b.blur()
+    r.querySelectorAll<HTMLButtonElement>('[data-ouvre]').forEach(b => b.addEventListener('click', e => {
+      // à la souris ou au doigt on ôte le focus ; au clavier (detail 0) il reste, pour être rendu à la fermeture
+      if (e.detail) b.blur()
       ;({ carte: this.g.ouvrirCarte, atelier: this.g.ouvrirAtelier, pause: this.g.ouvrirPause })[b.dataset.ouvre as 'carte']()
     }))
     r.querySelectorAll<HTMLButtonElement>('[data-a]').forEach(b => {
@@ -188,10 +190,12 @@ export class Hud {
 
   lire(s: Souvenir, charge: Promise<MemoryDetail>) {
     const r = REGIONS[s.comp], m = this.monde!
-    const p = this.ouvrir('lecture', r.title, `<p class="sy-meta" data-meta>${r.region}</p><div class="sy-texte" aria-busy="true">${esc(s.node.x)}</div><div data-suite></div>`)
+    const jeton = ++this.jetonLecture
+    const actuelle = () => jeton === this.jetonLecture && this.panneau === 'lecture'
+    const p = this.ouvrir('lecture', r.title, `<p class="sy-meta" data-meta>${r.region}</p><div class="sy-texte" role="region" aria-label="Texte du souvenir" tabindex="0" aria-busy="true">${esc(s.node.x)}</div><div data-suite></div>`)
     p.style.setProperty('--c', regionColor(s.comp))
     charge.then(d => {
-      if (this.panneau !== 'lecture' || !p.isConnected) return
+      if (!actuelle()) return
       const t = p.querySelector<HTMLElement>('.sy-texte')!
       t.removeAttribute('aria-busy')
       t.textContent = d.content
@@ -204,6 +208,7 @@ export class Hud {
       p.querySelectorAll<HTMLButtonElement>('[data-vers]').forEach(b => b.addEventListener('click', () => this.g.glisser(s, +b.dataset.vers!)))
       p.querySelector('[data-obs]')!.addEventListener('click', () => this.g.quitter(s.node.id))
     }).catch((e: Error) => {
+      if (!actuelle()) return
       const t = p.querySelector('.sy-texte')
       if (t) { t.removeAttribute('aria-busy'); t.textContent = `Impossible de lire ce souvenir (${e.message}). Aperçu : ${s.node.x}` }
     })
@@ -287,7 +292,7 @@ export class Hud {
     const lieux = [{ comp: 'reflexes', x: 0, z: 0 }, ...m.terrain.secteurs.map(s => ({ comp: s.comp, x: s.ancre.x, z: s.ancre.z }))]
     z.innerHTML = lieux.map(l => {
       const ok = vues.has(l.comp), n = m.souvenirs.filter(s => s.comp === l.comp && !s.eveille).length
-      return `<button type="button" data-comp="${l.comp}" style="left:${50 + (l.x / R) * 50}%;top:${50 + (l.z / R) * 50}%;--c:${regionColor(l.comp)}"${ok ? '' : ' disabled'}>${ok ? `${REGIONS[l.comp].title}${n ? `<small>${n} graine${n > 1 ? 's' : ''}</small>` : ''}` : '?'}</button>`
+      return `<button type="button" data-comp="${l.comp}" style="left:${50 + (l.x / R) * 50}%;top:${50 + (l.z / R) * 50}%;--c:${regionColor(l.comp)}"${ok ? '' : ' disabled aria-label="Zone non découverte"'}>${ok ? `${REGIONS[l.comp].title}${n ? `<small>${n} graine${n > 1 ? 's' : ''}</small>` : ''}` : '?'}</button>`
     }).join('')
     z.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.addEventListener('click', () => this.g.voyager(b.dataset.comp!)))
   }

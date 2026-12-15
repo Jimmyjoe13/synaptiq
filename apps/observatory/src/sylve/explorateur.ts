@@ -26,7 +26,7 @@ function chargerClips() {
       for (const t of c.tracks) if (t.name === 'hips.position') for (let i = 1; i < t.values.length; i += 3) t.values[i] *= JAMBE
     }
     return g.animations
-  }))
+  }).catch(e => { clips = null; throw e })) // un échec ne doit pas rester en cache : l'ouverture suivante réessaie
 }
 
 const couleurDe = (k: keyof Apparence, id: string) => new THREE.Color(CATALOGUE[k].choix.find(c => c.id === id)?.couleur ?? '#ffffff')
@@ -47,7 +47,9 @@ export class Explorateur {
   private masque = new THREE.Group()
   private buste: THREE.Object3D | null = null
   private bassin: THREE.Object3D | null = null
-  private silhouette = ''
+  private silhouette = '' // silhouette réellement chargée
+  private voulue = '' // dernier choix demandé : il gagne si plusieurs chargements se croisent
+  private libre = false
   private formeMasque = ''
   private penche = 0
   private roulis = 0
@@ -122,10 +124,17 @@ export class Explorateur {
       this.masque.clear()
       this.masque.add(new THREE.Mesh(formerMasque(a.masque), this.matMasque))
     }
+    this.voulue = a.silhouette
     if (a.silhouette === this.silhouette) return
-    this.silhouette = a.silhouette
-    const [gltf, anims] = await Promise.all([chargeur.loadAsync(`${BASE}${a.silhouette}.glb`), chargerClips()])
-    if (this.silhouette !== a.silhouette) return // un autre choix est passé devant
+    let gltf, anims
+    try {
+      ;[gltf, anims] = await Promise.all([chargeur.loadAsync(`${BASE}${a.silhouette}.glb`), chargerClips()])
+    } catch (e) {
+      if (this.voulue !== a.silhouette) return // un autre choix est passé devant : l'échec ne compte plus
+      throw e
+    }
+    if (this.libre || this.voulue !== a.silhouette || this.silhouette === a.silhouette) return // un autre choix est passé devant, ou déjà posé
+    this.silhouette = a.silhouette // posée seulement une fois chargée : un échec sera retenté
     this.retirerCorps()
     const corps = gltf.scene
     corps.traverse(o => {
@@ -237,6 +246,7 @@ export class Explorateur {
   }
 
   dispose() {
+    this.libre = true
     this.retirerCorps()
     for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
     this.mat.uniforms.map.value?.dispose()
