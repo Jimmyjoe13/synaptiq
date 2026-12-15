@@ -198,6 +198,12 @@ export class Terrain {
     return out.set(this.hauteur(x - e, z) - this.hauteur(x + e, z), 2 * e, this.hauteur(x, z - e) - this.hauteur(x, z + e)).normalize()
   }
 
+  /** Raideur du sol : 0 à plat, 1 à 45°. */
+  raideur(x: number, z: number) {
+    const e = 1.4
+    return Math.hypot(this.hauteur(x + e, z) - this.hauteur(x - e, z), this.hauteur(x, z + e) - this.hauteur(x, z - e)) / (2 * e)
+  }
+
   /** Cuit les ombres portées par la lune : relief d'abord, puis arbres et rochers. */
   ombrer(objets: { x: number; z: number; h: number; r: number; f: number }[]) {
     const T = this.carte.image.width, d = this.carte.image.data as unknown as Uint16Array, M = T >> 1
@@ -262,33 +268,40 @@ export class Terrain {
           vec2 uv = (vMonde.xz + uEtendue) / (2.0 * uEtendue);
           float m1 = 1.0 / (2.0 * uEtendue);
           vec4 k = texture2D(uCarte, uv);
-          vec3 teinte = texture2D(uTeintes, uv).rgb, n = normalize(vN);
-          float g1 = bruitSol(vMonde.xz * 1.7), g2 = bruitSol(vMonde.xz * 7.3), grain = g1 * 0.55 + g2 * 0.45;
-          float pres = 1.0 - smoothstep(12.0, 45.0, distance(vMonde, cameraPosition));
-          n = normalize(n + vec3(g1 - 0.5, 0.0, bruitSol(vMonde.xz * 1.7 + 31.0) - 0.5) * 0.45 + vec3(g2 - 0.5, 0.0, bruitSol(vMonde.xz * 7.3 + 17.0) - 0.5) * 0.5 * pres);
-          float creux = smoothstep(0.0, 0.24, abs(k.g));                  // ombre au fond des sillons
+          vec3 teinte = texture2D(uTeintes, uv).rgb, n = normalize(vN), w = axes(n), pente = vec3(0.0);
           float terre = bruitSol(vMonde.xz * 0.16 + 4.0);
-          vec3 sol = mix(vec3(0.010, 0.017, 0.034), teinte * 0.060, 0.30 + 0.45 * terre) * (0.55 + 0.9 * grain);
+          // deux tailles de replis : des bourrelets de 70 cm, puis un grain de 15 cm
+          vec4 gros = repli(vMonde * 0.047, w, 0.24 + 0.30 * terre, pente), fin = repli(vMonde * 0.21 + 0.3, w, 0.36, pente);
+          float g2 = fin.b, grain = gros.b * 0.5 + fin.b * 0.5;
+          n = normalize(n + pente);
+          float creux = smoothstep(0.0, 0.24, abs(k.g));                  // ombre au fond des sillons
+          vec3 sol = mix(vec3(0.010, 0.017, 0.034), teinte * 0.060, 0.30 + 0.45 * terre) * (0.42 + 1.0 * grain * grain);
           // l'ombre coupe la lune, pas la clarté du ciel
           vec3 lumiere = mix(mix(vec3(0.08, 0.11, 0.20), vec3(0.24, 0.36, 0.58), n.y * 0.5 + 0.5), eclairer(n), k.a);
           vec2 dj = vMonde.xz - uJoueur.xz; float hj = uJoueur.y - vMonde.y;
           lumiere *= 1.0 - 0.72 * smoothstep(0.62 + hj * 0.1, 0.12, length(dj)) * smoothstep(5.0, 0.0, hj) * step(-0.6, hj);
           vec3 c = sol * lumiere * (0.45 + 0.55 * creux);
+          // surface humide : un reflet de lune accroche les bourrelets
+          vec3 vue = normalize(cameraPosition - vMonde);
+          c += vec3(0.60, 0.78, 1.0) * pow(max(0.0, dot(n, normalize(uLune + vue))), 30.0) * 0.055 * k.a * grain;
           // plaques de mousse luminescente
-          float mousse = smoothstep(0.62, 0.84, bruitSol(vMonde.xz * 0.36 + 9.0) * 0.72 + grain * 0.28) * n.y;
-          c += teinte * mousse * smoothstep(0.35, 0.8, g2) * 0.085 * (0.8 + 0.2 * sin(uTemps * 0.7 + vMonde.x * 0.2));
+          float mousse = smoothstep(0.62, 0.84, bruitSol(vMonde.xz * 0.36 + 9.0) * 0.78 + grain * 0.22) * max(0.0, n.y);
+          c += teinte * mousse * smoothstep(0.25, 0.75, g2) * 0.085 * (0.8 + 0.2 * sin(uTemps * 0.7 + vMonde.x * 0.2));
           // axones : une veine fine court au fond de chaque sillon, parcourue d'influx
           vec2 gr = vec2(texture2D(uCarte, uv + vec2(m1, 0.0)).g, texture2D(uCarte, uv + vec2(0.0, m1)).g) - k.g;
-          float dv = abs(k.g) / max(length(gr), 0.006) + (g2 - 0.5) * 0.10;
-          float veine = 1.0 - smoothstep(0.05, 0.17, dv), aura = exp(-dv * 1.1);
+          float dv = abs(k.g) / max(length(gr), 0.006) + (0.6 - g2) * 0.02;
+          float veine = exp(-dv * dv * 60.0), coeur = exp(-dv * dv * 700.0), aura = exp(-dv * 1.1);
           float onde = fract((vMonde.x * 0.6 + vMonde.z) * 0.026 - uTemps * 0.10);
           float influx = exp(-pow(abs(onde - 0.5) * 9.0, 2.0));
           float sec = smoothstep(${NIVEAU_EAU.toFixed(1)}, ${(NIVEAU_EAU + 0.5).toFixed(1)}, vMonde.y);
-          c += teinte * (veine * (0.22 + 1.7 * influx) + aura * (0.018 + 0.16 * influx)) * sec;
+          c += (teinte * (veine * (0.16 + 1.3 * influx) + aura * (0.018 + 0.16 * influx)) + (teinte + 0.25) * coeur * (0.30 + 1.5 * influx)) * sec;
           // lumière des plantes et des pas
           c += texture2D(uLueurs, uv).rgb * (0.22 + 0.5 * grain) * max(0.2, n.y) * 0.45;
-          c += teinte * pasLumineux(vMonde) * 0.7;
-          c += (teinte * 0.5 + uEclatJoueur * 0.5) * lueurJoueur(vMonde) * max(0.0, n.y) * (0.4 + 0.6 * grain) * 0.085;
+          // autour du joueur, la lumière court au fond des fentes du cortex
+          float fente = smoothstep(0.36, 0.08, fin.b) + 0.5 * smoothstep(0.32, 0.06, gros.b), pres = lueurJoueur(vMonde);
+          c += teinte * pasLumineux(vMonde) * (0.45 + 0.6 * fente);
+          c += (teinte * 0.85 + uEclatJoueur * 0.15) * fente * pres * pres * 0.42;
+          c += (teinte * 0.5 + uEclatJoueur * 0.5) * pres * max(0.0, n.y) * (0.4 + 0.6 * grain) * 0.085;
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
     })
@@ -300,7 +313,8 @@ export class Terrain {
     for (let J = 0; J < this.n - 1; J += D) for (let I = 0; I < this.n - 1; I += D) {
       const ni = Math.min(D, this.n - 1 - I), nj = Math.min(D, this.n - 1 - J)
       const cx = (I + ni / 2) * this.pas - this.etendue, cz = (J + nj / 2) * this.pas - this.etendue
-      if (Math.hypot(cx, cz) > this.rayon * 1.12 + 10) continue
+      // une dalle n'est sautée que si son coin le plus proche est hors du monde, sinon l'horizon se troue
+      if (Math.hypot(Math.max(0, Math.abs(cx) - (ni / 2) * this.pas), Math.max(0, Math.abs(cz) - (nj / 2) * this.pas)) > this.etendue) continue
       const pos = new Float32Array((ni + 1) * (nj + 1) * 3), no = new Float32Array(pos.length), idx: number[] = []
       for (let j = 0; j <= nj; j++) for (let i = 0; i <= ni; i++) {
         const k = (j * (ni + 1) + i) * 3, x = (I + i) * this.pas - this.etendue, z = (J + j) * this.pas - this.etendue
@@ -335,31 +349,40 @@ export class Terrain {
         ${GLSL_MONDE}
         varying vec3 vMonde;
         void main() {
-          vec2 p = vMonde.xz * 0.22;
-          float a = bruitSol(p + vec2(uTemps * 0.10, uTemps * 0.06)), b = bruitSol(p * 2.3 - vec2(uTemps * 0.08, 0.0) + a * 2.0);
-          float f = 1.0 - smoothstep(0.02, 0.22, abs(a * 0.6 + b * 0.4 - 0.5));
-          vec3 c = mix(vec3(0.10, 0.010, 0.006), vec3(1.35, 0.26, 0.045), f) + vec3(0.22, 0.03, 0.008) * b;
+          // croûte sombre qui dérive, fissures incandescentes entre les plaques
+          vec2 d = vec2(bruitSol(vMonde.xz * 0.25 + uTemps * 0.05), bruitSol(vMonde.xz * 0.25 - uTemps * 0.04 + 9.0)) - 0.5;
+          float r = texture2D(uReplis, vMonde.xz * 0.021 + d * 0.030 + uTemps * vec2(0.0020, 0.0012)).b;
+          float s = texture2D(uReplis, vMonde.zx * 0.074 + d * 0.050 - uTemps * 0.0026).b;
+          float chaud = bruitSol(vMonde.xz * 0.13 + uTemps * 0.07);
+          float f = smoothstep(0.50 + 0.30 * chaud, 0.06, r) * (0.55 + 0.75 * chaud) + smoothstep(0.42, 0.05, s) * 0.45 * chaud;
+          vec3 c = vec3(0.050, 0.011, 0.008) * (0.35 + s) + vec3(1.15, 0.20, 0.025) * f + vec3(0.90, 0.62, 0.20) * f * f * f * 0.55;
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }` : /* glsl */`
         ${GLSL_MONDE}
-        uniform sampler2D uTeintes, uCarte; uniform float uEtendue;
+        uniform sampler2D uTeintes, uCarte; uniform samplerCube uCiel; uniform float uEtendue;
         varying vec3 vMonde;
         void main() {
           vec2 uv = (vMonde.xz + uEtendue) / (2.0 * uEtendue);
           float fond = texture2D(uCarte, uv).r, prof = vMonde.y - fond;
           if (prof < -0.4) discard;
           vec3 teinte = texture2D(uTeintes, uv).rgb;
-          vec2 q = vMonde.xz * 0.5;
-          float a = bruitSol(q + uTemps * 0.22), b = bruitSol(q * 1.9 - uTemps * 0.17 + 5.0);
-          vec3 n = normalize(vec3(a - 0.5, 1.6, b - 0.5)), v = normalize(cameraPosition - vMonde);
-          float fr = pow(1.0 - max(0.0, dot(n, v)), 3.0);
-          float reflet = pow(max(0.0, dot(reflect(-v, n), uLune)), 70.0);
-          float rive = 1.0 - smoothstep(0.0, 0.55, prof + (a - 0.5) * 0.35);
-          vec3 c = mix(teinte * 0.035 + vec3(0.002, 0.008, 0.018), uBrumeCoul * 1.3 + teinte * 0.05, fr);
-          c += vec3(0.75, 0.88, 1.0) * reflet * 1.1 + teinte * rive * 0.5;
-          c += teinte * smoothstep(0.74, 0.86, a * 0.5 + b * 0.5) * 0.35;  // plancton
-          c += teinte * lueurJoueur(vMonde) * 0.22;
-          gl_FragColor = vec4(brume(c, vMonde), 0.80 + 0.18 * fr);
+          // deux trains de rides qui se croisent
+          vec4 r1 = texture2D(uReplis, vMonde.xz * 0.036 + uTemps * vec2(0.007, 0.004)), r2 = texture2D(uReplis, vMonde.zx * 0.063 - uTemps * vec2(0.009, 0.004));
+          float loin = distance(cameraPosition, vMonde);
+          vec2 ride = (r1.xy - 0.5) * 0.30 + (r2.yx - 0.5) * 0.24;
+          vec3 n = normalize(vec3(ride.x, 1.0, ride.y)), v = (cameraPosition - vMonde) / loin, r = reflect(-v, n);
+          r.y = abs(r.y) + 0.02;
+          float fr = 0.07 + 0.93 * pow(1.0 - max(0.0, dot(n, v)), 3.2);
+          vec3 fondEau = teinte * 0.030 + vec3(0.002, 0.008, 0.018);
+          vec3 c = mix(fondEau, textureCube(uCiel, r).rgb * 1.15 + teinte * 0.015, fr);     // la voûte et ses aurores
+          c += vec3(0.85, 0.93, 1.0) * pow(max(0.0, dot(normalize(r), uLune)), 340.0) * 0.9; // sillage de la lune
+          // plancton : il s'allume entre les rides, surtout au passage du joueur
+          float maille = smoothstep(0.34, 0.06, r1.b) * 0.55 + smoothstep(0.34, 0.06, r2.b) * 0.45, banc = smoothstep(0.45, 0.85, bruitSol(vMonde.xz * 0.11 + uTemps * 0.03));
+          c += teinte * maille * (0.05 + 0.30 * banc + 1.1 * lueurJoueur(vMonde)) * exp(-loin * 0.02);
+          float rive = 1.0 - smoothstep(0.0, 0.34, prof + (r1.b - 0.6) * 0.22);
+          c += teinte * rive * (0.16 + 0.34 * r2.b);
+          c += teinte * pasLumineux(vec3(vMonde.x, uJoueur.y, vMonde.z)) * 0.6;
+          gl_FragColor = vec4(brume(c, vMonde), mix(0.45, 0.94, smoothstep(0.0, 1.1, prof)) + 0.06 * fr);
         }`,
     })
     const m = new THREE.Mesh(g, mat)

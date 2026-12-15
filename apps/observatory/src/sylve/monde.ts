@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { regionColor, type BrainGraph, type GNode } from '../api'
 import { Rubans, type Arc } from '../rendu/synapses'
 import { Alea, borner, lisse, melange } from './bruit'
-import { matVie, Semis, GLSL_MONDE, type UniformesMonde } from './commun'
+import { LUNE, matVie, Semis, GLSL_MONDE, type UniformesMonde } from './commun'
 import { arbre, arche, colonne, graine, monolithe, PLANTES, portail, roche } from './formes'
 import { BIOMES, CENTRE, COURONNE, NIVEAU_EAU, Terrain } from './terrain'
 
@@ -33,6 +33,8 @@ export class Monde {
   readonly souvenirs: Souvenir[] = []
   readonly portails: Portail[] = []
   readonly alea: Alea
+  /** Point d'arrivée au pied du grand tronc, tourné vers la lune. */
+  readonly depart: { x: number; z: number; cap: number }
   private semis: Semis[] = []
   private itemsSouvenirs: Item[] = []
   private itemsGraines: Item[] = []
@@ -43,6 +45,7 @@ export class Monde {
   private jetables: { dispose(): void }[] = []
   private mat: THREE.ShaderMaterial
   private matPierre: THREE.ShaderMaterial
+  private matBois: THREE.ShaderMaterial
   private herbe: THREE.Mesh | null = null
   private champ = new THREE.Frustum()
   private tour = 0
@@ -53,9 +56,12 @@ export class Monde {
     for (const n of graph.nodes) comptes[this.compartiment(n)] = (comptes[this.compartiment(n)] ?? 0) + 1
     this.terrain = new Terrain(comptes, graph.nodes.length, this.alea, u)
     this.scene.add(this.terrain.groupe)
-    this.mat = matVie(u, { portee: PORTEE_PLANTES, vent: 1 })
-    this.matPierre = matVie(u, { portee: PORTEE_ARBRES, vent: 0, ecorce: true })
-    this.jetables.push(this.mat, this.matPierre)
+    const cap = Math.atan2(LUNE.x, LUNE.z), r = Math.max(8.5, this.terrain.rayonCentre * 0.34)
+    this.depart = { x: -Math.sin(cap - 0.28) * r, z: -Math.cos(cap - 0.28) * r, cap }
+    this.mat = matVie(u, this.terrain, { portee: PORTEE_PLANTES, vent: 1 })
+    this.matPierre = matVie(u, this.terrain, { portee: PORTEE_ARBRES, vent: 0, grain: [0.17, 0.17] })
+    this.matBois = matVie(u, this.terrain, { portee: PORTEE_ARBRES, vent: 0.28, grain: [0.24, 0.045] })
+    this.jetables.push(this.mat, this.matPierre, this.matBois)
 
     this.placerPortails(voisins)
     this.placerTotems(comptes)
@@ -122,7 +128,10 @@ export class Monde {
       for (const c of [-1.95, 1.95]) this.obstacle(x + Math.cos(angle) * c, z - Math.sin(angle) * c, 0.35)
       this.scene.add(this.voilePortail(v, x, y, z, angle), this.enseigne(v, x, y + 4.9, z))
     })
-    this.ajouter(portail(), this.matPierre, items, PORTEE_ARBRES)
+    // l'anneau reste rond : lui ne suit pas la pente
+    const mat = matVie(this.u, this.terrain, { portee: PORTEE_ARBRES, vent: 0, grain: [0.3, 0.3], pose: false })
+    this.jetables.push(mat)
+    this.ajouter(portail(), mat, items, PORTEE_ARBRES)
   }
 
   private voilePortail(v: Voisin, x: number, y: number, z: number, angle: number) {
@@ -181,7 +190,7 @@ export class Monde {
     const t = this.terrain, k = t.echelle
     // le tronc cérébral, au centre du monde
     const tronc = this.item(0, 0, 2.5 * (0.6 + 0.4 * k), new THREE.Color(regionColor(CENTRE)), { r: 16, eclat: 1.1, az: 0.4 })
-    this.ajouter(arbre('tronc', 12, 11), this.matPierre, [tronc], 600)
+    this.ajouter(arbre('tronc', 12, 11), this.matBois, [tronc], 600)
     this.obstacle(0, 0, 1.9 * (0.6 + 0.4 * k))
     for (const s of t.secteurs) {
       const c = new THREE.Color(regionColor(s.comp)), { x, z } = s.ancre
@@ -254,7 +263,8 @@ export class Monde {
             x = Math.cos(a) * r
             z = Math.sin(a) * r
           }
-          const bon = t.hauteur(x, z) > NIVEAU_EAU + 0.15 && degage(x, z)
+          // au sec, à l'écart des obstacles, et de préférence sur une pente douce
+          const bon = t.hauteur(x, z) > NIVEAU_EAU + 0.15 && degage(x, z) && t.raideur(x, z) < 0.55 + essai * 0.012
           if (bon && libre(x, z, 3.4 - essai * 0.04) && (essai > 40 || t.biome(x, z) === comp)) break
         }
         pos[id] = [x, z]
@@ -349,11 +359,14 @@ export class Monde {
       const x = Math.cos(a) * r, z = Math.sin(a) * r, h = t.hauteur(x, z), b = t.biome(x, z)
       if (h < NIVEAU_EAU + 0.1 || Math.hypot(x - t.lave.x, z - t.lave.z) < t.lave.r + 4 || r < 9) continue
       const bois = this.alea.suivant() < (DENSITE[b] ?? 0.5) * 0.36
+      if (bois && t.raideur(x, z) > 0.8) continue // rien ne pousse droit sur une paroi
       if (!bois && this.alea.suivant() > 0.16) continue
       const marge = bois ? 2.2 : 1.6
       let gene = this.portails.some(p => Math.hypot(p.x - x, p.z - z) < 6) || t.secteurs.some(s => Math.hypot(s.ancre.x - x, s.ancre.z - z) < 9)
       for (const o of this.autour(this.obstacles, x, z)) gene ||= Math.hypot(o.x - x, o.z - z) < o.r + marge * 1.6
       for (const s of this.autour(this.grille, x, z)) gene ||= Math.hypot(s.x - x, s.z - z) < marge
+      // la vue reste dégagée à l'arrivée, personnage et caméra compris
+      gene ||= Math.hypot(x - this.depart.x * 1.25, z - this.depart.z * 1.25) < 9
       if (gene) continue
       const c = new THREE.Color(regionColor(b)).multiplyScalar(0.85)
       if (bois) {
@@ -368,9 +381,7 @@ export class Monde {
         if (e > 0.8) this.obstacle(x, z, e * 0.85)
       }
     }
-    const feuillage = matVie(this.u, { portee: PORTEE_ARBRES, vent: 0.28, ecorce: true })
-    this.jetables.push(feuillage)
-    ;[arbre(this.agent + 'a', 9, 6), arbre(this.agent + 'b', 12, 7), arbre(this.agent + 'c', 7, 8)].forEach((g, i) => this.ajouter(g, feuillage, arbres[i], PORTEE_ARBRES, 260))
+    ;[arbre(this.agent + 'a', 9, 6), arbre(this.agent + 'b', 12, 7), arbre(this.agent + 'c', 7, 8)].forEach((g, i) => this.ajouter(g, this.matBois, arbres[i], PORTEE_ARBRES, 260))
     this.ajouter(roche(this.agent), this.matPierre, roches, 140, 300)
   }
 
@@ -380,6 +391,8 @@ export class Monde {
     const t = this.terrain
     this.ombres.push({ x: 0, z: 0, h: 26 * t.echelle, r: 11, f: 0.6 })
     for (const p of this.portails) t.eclairerSol(p.x, p.z, 6, new THREE.Color(p.couleur), 0.55)
+    // la lave rougeoie sur toute la paroi du cratère
+    t.eclairerSol(t.lave.x, t.lave.z, t.lave.r * 2.5, new THREE.Color(1, 0.24, 0.04), 2.4)
     for (const s of this.souvenirs) if (s.eveille) t.eclairerSol(s.x, s.z, 1.7 + s.node.i * 1.3, this.itemsSouvenirs[s.i].c, 0.5)
     t.ombrer(this.ombres)
   }
@@ -426,8 +439,8 @@ export class Monde {
       arcs.push({ ...c, ca: this.itemsSouvenirs[s.i].c, cb: this.itemsSouvenirs[l.vers].c, ia: s.i, ib: l.vers, poids: borner(l.poids, 0, 1) })
     }
     if (!arcs.length) return null
-    const r = new Rubans(arcs, { segments: 14, largeur: 0.7, largeurMonde: 0.012, trait: 1.6, vitesse: 9, brume: 0.02, depthTest: true })
-    r.u.uOpacite.value = 0.04
+    const r = new Rubans(arcs, { segments: 14, largeur: 0.7, largeurMonde: 0.012, trait: 1.6, vitesse: 9, brume: 0.045, depthTest: true })
+    r.u.uOpacite.value = 0.055
     r.u.uActif.value = 5
     r.u.uFlux.value = 0.7
     r.mesh.renderOrder = 4
@@ -493,6 +506,7 @@ export class Monde {
           vec2 vent = vec2(sin(uTemps * 1.4 + b.x * 0.22 + b.y * 0.13), cos(uTemps * 1.1 + b.y * 0.25)) * 0.16;
           vec2 e = b - uJoueur.xz; vent += e / max(length(e), 0.05) * 0.75 * smoothstep(1.35, 0.2, length(e));
           p.xz += vent * y * y; p.y *= h;
+          p *= smoothstep(0.9, 2.4, distance(vec3(b.x, k.r + h * 0.5, b.y), cameraPosition));   // rien devant l'objectif
           vMonde = vec3(b.x + p.x, k.r + p.y - 0.04, b.y + p.z);
           if (h < 0.05) vMonde.y = -50.0;
           vH = y; vOmbre = k.a; vLueur = texture2D(uLueurs, uv).rgb; vC = texture2D(uTeintes, uv).rgb * (0.55 + 0.7 * iO.z);

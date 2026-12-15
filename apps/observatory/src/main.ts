@@ -880,7 +880,7 @@ const ONBOARDING_STEPS = [
   },
   {
     title: 'Ambiance & outils',
-    text: 'Ouvrez Réglages pour doser le cortex et le rythme des influx, basculer le thème clair ou exporter en PNG.',
+    text: 'Explorer vous fait entrer à pied dans un cerveau : la Sylve. Réglages dose le cortex et les influx, change de thème et exporte en PNG.',
   },
 ]
 
@@ -892,7 +892,7 @@ function renderOnboardingStep() {
   $('#ob-step-badge').textContent = `${obStep + 1} / ${ONBOARDING_STEPS.length}`
   $('#ob-title').textContent = step.title
   $('#ob-text').textContent = step.text
-  $('#ob-next').textContent = obStep === ONBOARDING_STEPS.length - 1 ? 'Explorer' : 'Suivant'
+  $('#ob-next').textContent = obStep === ONBOARDING_STEPS.length - 1 ? 'Commencer' : 'Suivant'
   document.querySelectorAll('.ob-dot').forEach((d, idx) => d.classList.toggle('active', idx === obStep))
 }
 
@@ -1290,7 +1290,7 @@ async function boot() {
   } catch (e) {
     veilStatus.textContent = 'constellation injoignable — ' + (e as Error).message
     veilRetry.hidden = false
-    toast('API injoignable : ' + (e as Error).message, true)
+    toast('Chargement impossible : ' + (e as Error).message, true)
   } finally {
     booting = false
   }

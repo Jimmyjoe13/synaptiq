@@ -36,7 +36,8 @@ export interface MemoryDetail {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path)
+  // une coupure réseau donne un message anglais propre à chaque navigateur : on le remplace
+  const res = await fetch(path).catch(() => { throw new Error('l’API ne répond pas') })
   if (!res.ok) throw new Error(`${res.status} sur ${path}`)
   return res.json() as Promise<T>
 }

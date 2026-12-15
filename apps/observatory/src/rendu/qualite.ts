@@ -10,6 +10,8 @@ export class Qualite {
   private cumul = 0
   private images = 0
   private stable = 0
+  private attente = 6 // fenêtres fluides exigées avant de retenter un palier jugé trop lourd
+  private depuisMontee = 99
   private dernier = 0
   private chauffe = 40 // premières images ignorées : compilation des shaders
 
@@ -40,6 +42,9 @@ export class Qualite {
     this.appliquer(this.ratio)
   }
 
+  /** Écrans rapides (120 Hz et plus) : une image de trop est sautée, l'appareil chauffe moins. */
+  tropTot(maintenant: number) { return this.mode === 'auto' && maintenant - this.dernier < 11.5 }
+
   /** À appeler à chaque image avec l'horodatage du navigateur. */
   mesurer(maintenant: number) {
     const dt = maintenant - this.dernier
@@ -50,13 +55,18 @@ export class Qualite {
     if (++this.images < 50) return
     const moy = this.cumul / this.images
     this.cumul = this.images = 0
+    this.depuisMontee++
     if (moy > 19.5 && this.palier > 0) {
-      // trop lent : on descend et on retient ce palier comme plafond
+      // trop lent : on descend. Un palier qui échoue aussitôt remonté sera retenté de plus en plus tard.
+      this.attente = this.depuisMontee < 8 ? Math.min(360, this.attente * 3) : 6
       this.plafond = Math.max(0, this.palier - 1)
       this.stable = 0
       this.aller(this.palier - (moy > 30 ? 2 : 1))
-    } else if (moy < 17.4 && PALIERS[this.palier] < this.max && this.palier < this.plafond && ++this.stable > 4) {
-      this.stable = 0
+    } else if (moy < 17.4 && PALIERS[this.palier] < this.max) {
+      // fluide : on remonte, y compris après un creux passager du PC (bridage, autre programme)
+      if (++this.stable <= (this.palier < this.plafond ? 4 : this.attente)) return
+      this.stable = this.depuisMontee = 0
+      this.plafond = Math.max(this.plafond, this.palier + 1)
       this.aller(this.palier + 1)
     }
   }

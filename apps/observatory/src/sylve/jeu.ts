@@ -9,7 +9,7 @@ import { cuireCiel, semerEtoiles } from '../rendu/ciel'
 import { Qualite } from '../rendu/qualite'
 import { borner, lisse } from './bruit'
 import { Commandes } from './commandes'
-import { creerUniformes, LUNE } from './commun'
+import { creerUniformes } from './commun'
 import { Compagnon } from './compagnon'
 import { Explorateur, type Allure } from './explorateur'
 import { Hud, type Invite } from './hud'
@@ -49,7 +49,8 @@ const CIEL = /* glsl */`
   c += vec3(0.05, 0.16, 0.22) * (smoothstep(0.016, 0.0, v) * 0.35 + smoothstep(0.010, 0.0, w) * 0.10) * smoothstep(0.15, 0.6, h);
   // lune et son halo
   float disque = smoothstep(0.99905, 0.99925, m);
-  c = mix(c, vec3(1.5, 1.7, 2.0) * (0.62 + 0.5 * fbm(d * 26.0)), disque);
+  float mers = smoothstep(0.40, 0.62, fbm(d * 21.0 + 3.0));
+  c = mix(c, vec3(1.25, 1.42, 1.70) * (0.42 + 0.50 * mers + 0.18 * fbm(d * 90.0)), disque);
   c += vec3(0.20, 0.28, 0.42) * pow(m, 90.0) * 0.55 + vec3(0.05, 0.08, 0.14) * pow(m, 7.0);`
 
 interface Glissade { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; long: number; t: number; vers: Souvenir }
@@ -123,7 +124,7 @@ export class Jeu {
       this.etoiles.material.uniforms.uPx.value = Math.max(1, r)
       this.monde?.majEcran(innerWidth, innerHeight, r)
     }, Math.min(devicePixelRatio, tactile ? 1 : 1.25))
-    this.ciel = cuireCiel(this.renderer, CIEL, 1024)
+    this.ciel = this.u.uCiel.value = cuireCiel(this.renderer, CIEL, 1024)
 
     this.cmd = new Commandes(canvas)
     this.hud = new Hud(this.prog, {
@@ -229,8 +230,8 @@ export class Jeu {
 
   /** Arrivée au pied du grand tronc, face à la lune. */
   private poserAuCentre() {
-    const a = Math.atan2(LUNE.x, LUNE.z), r = Math.max(8.5, this.monde!.terrain.rayonCentre * 0.34)
-    this.poser(-Math.sin(a - 0.28) * r, -Math.cos(a - 0.28) * r, a)
+    const d = this.monde!.depart
+    this.poser(d.x, d.z, d.cap)
     this.tangage = 0.06
   }
 
@@ -537,20 +538,18 @@ export class Jeu {
     this.regard.z += (p.z - this.regard.z) * kh
     this.regard.y += (p.y + (atelier ? 1.15 : 1.75) - this.regard.y) * kv
     const ct = Math.cos(this.tangage), dx = -Math.sin(this.lacet) * ct, dy = Math.sin(this.tangage), dz = -Math.cos(this.lacet) * ct
-    // recule tant que le relief ne s'interpose pas
-    let libre = this.dist
-    for (let i = 1; i <= 12; i++) {
-      const q = (this.dist * i) / 12
-      // une pente douce soulève la caméra (plus bas) ; seul un vrai mur la rapproche
-      if (this.regard.y + dy * q < t.hauteur(this.regard.x + dx * q, this.regard.z + dz * q) - 1.1) { libre = Math.max(Math.min(3, this.dist), (this.dist * (i - 1)) / 12); break }
-    }
+    // garde le personnage en vue par-dessus le relief : la caméra s'élève, et se rapproche si cela ne suffit pas
+    const depasse = (q: number) => t.hauteur(this.regard.x + dx * q, this.regard.z + dz * q) + 0.35 - this.regard.y - dy * q
+    let libre = this.dist, monteRelief = 0
+    for (let i = 1; i <= 12; i++) if (depasse((this.dist * i) / 12) / (i / 12) > 3.4) { libre = Math.max(Math.min(3, this.dist), (this.dist * (i - 1)) / 12); break }
+    for (let i = 1; i <= 8; i++) monteRelief = Math.max(monteRelief, Math.min(7, depasse((libre * i) / 8) / (i / 8)))
     this.recul += (libre - this.recul) * (1 - Math.exp(-(libre < this.recul ? 14 : 3) * dt))
     const d = this.recul
     const cam = this.camera
     cam.position.set(this.regard.x + dx * d, this.regard.y + dy * d, this.regard.z + dz * d)
     // le sol pousse la caméra vers le haut, en douceur
-    const plancher = Math.max(t.hauteur(cam.position.x, cam.position.z) + 0.55, NIVEAU_EAU + 0.3)
-    this.leve += (Math.max(0, plancher - cam.position.y) - this.leve) * (1 - Math.exp(-12 * dt))
+    const plancher = Math.max(t.hauteur(cam.position.x, cam.position.z) + 0.8, NIVEAU_EAU + 0.35)
+    this.leve += (Math.max((monteRelief * d) / libre, plancher - cam.position.y) - this.leve) * (1 - Math.exp(-9 * dt))
     cam.position.y = Math.max(cam.position.y + this.leve, plancher - 0.3)
     this.secousse = Math.max(0, this.secousse - dt * 1.4)
     if (this.secousse) cam.position.y += Math.sin(this.u.uTemps.value * 55) * this.secousse * 0.12
@@ -588,6 +587,7 @@ export class Jeu {
   }
 
   private image = (maintenant: number) => {
+    if (this.qualite.tropTot(maintenant)) return
     const brut = (maintenant - this.dernier) / 1000
     this.dernier = maintenant
     const dt = borner(brut, 0.001, 0.05), m = this.monde!, u = this.u
@@ -630,6 +630,8 @@ export class Jeu {
       etat: () => ({ agent: this.monde?.agent, p: this.joueur.position.toArray().map(v => +v.toFixed(2)), v: this.v.toArray().map(v => +v.toFixed(2)), auSol: this.auSol, plane: this.plane, glisse: !!this.glissade, zone: this.zoneVue, panneau: this.hud.panneau, occupe: this.occupe, proche: this.proche?.node.id ?? null, appels: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       poser: (x: number, z: number, cap: number) => this.poser(x, z, cap),
       regarder: (lacet: number, tangage: number, dist: number) => { this.lacet = lacet; this.tangage = tangage; this.distVoulue = this.dist = dist; this.sansRegard = -99 },
+      vue: () => ({ lacet: this.lacet, tangage: this.tangage, dist: this.distVoulue }),
+      glisse: () => this.glissade?.vers,
       monde: () => this.monde!,
     }
   }
@@ -646,6 +648,7 @@ export class Jeu {
     this.etoiles.geometry.dispose()
     this.etoiles.material.dispose()
     this.ciel.dispose()
+    this.u.uReplis.value.dispose()
     this.bloom.dispose()
     this.composer.dispose()
     this.renderer.dispose()

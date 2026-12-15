@@ -849,7 +849,7 @@ export class Nebula {
   }
 
   private tick = (maintenant: number) => {
-    if (this.disposed || this.enPause) return
+    if (this.disposed || this.enPause || this.qualite.tropTot(maintenant)) return
     this.qualite.mesurer(maintenant)
     const dt = Math.min(this.clock.getDelta(), 0.05)
     this.elapsed += dt

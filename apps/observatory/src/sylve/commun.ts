@@ -1,6 +1,7 @@
 /* Lumière, brume et vent partagés par toutes les matières de la Sylve.
    Les uniformes sont des références communes : une seule mise à jour par image suffit. */
 import * as THREE from 'three'
+import { cuireReplis } from './matieres'
 
 export const NB_PAS = 8
 /** Direction de la lune : basse, pour des ombres longues et des contre-jours. */
@@ -15,6 +16,8 @@ export interface UniformesMonde extends Record<string, THREE.IUniform> {
   uLune: THREE.IUniform<THREE.Vector3>
   uPas: THREE.IUniform<THREE.Vector4[]>
   uAppoint: THREE.IUniform<number> // éclairage de face du personnage, dans l'atelier
+  uReplis: THREE.IUniform<THREE.DataTexture> // relief fin et bruit, voir matieres.ts
+  uCiel: THREE.IUniform<THREE.CubeTexture | null> // ciel cuit, reflété par l'eau
 }
 
 export const creerUniformes = (): UniformesMonde => ({
@@ -25,6 +28,8 @@ export const creerUniformes = (): UniformesMonde => ({
   uBrumeDens: { value: 0.0095 },
   uLune: { value: LUNE.clone() },
   uAppoint: { value: 0 },
+  uReplis: { value: cuireReplis() },
+  uCiel: { value: null },
   // derniers pas : x, z, altitude, instant
   uPas: { value: Array.from({ length: NB_PAS }, () => new THREE.Vector4(0, 0, 0, -99)) },
 })
@@ -33,10 +38,15 @@ export const GLSL_MONDE = /* glsl */`
   uniform float uTemps, uBrumeDens, uAppoint;
   uniform vec3 uJoueur, uEclatJoueur, uBrumeCoul, uLune;
   uniform vec4 uPas[${NB_PAS}];
+  uniform sampler2D uReplis;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  float bruitSol(vec2 p) {
-    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+  float bruitSol(vec2 p) { return texture2D(uReplis, p / 32.0).a; }
+  vec3 axes(vec3 n) { vec3 w = n * n; w *= w; return w / (w.x + w.y + w.z); }
+  // replis lus selon les trois axes : rien ne s'étire, même sur une paroi. La pente s'ajoute à la normale.
+  vec4 repli(vec3 p, vec3 w, float force, inout vec3 pente) {
+    vec4 a = texture2D(uReplis, p.xz), b = texture2D(uReplis, p.xy + 0.37), c = texture2D(uReplis, p.zy + 0.71);
+    pente += 2.0 * force * (vec3(a.x - 0.5, 0.0, a.y - 0.5) * w.y + vec3(b.xy - 0.5, 0.0) * w.z + vec3(0.0, c.y - 0.5, c.x - 0.5) * w.x);
+    return a * w.y + b * w.z + c * w.x;
   }
   // clair de lune froid + rebond du sol
   vec3 eclairer(vec3 n) {
@@ -64,20 +74,29 @@ export const GLSL_MONDE = /* glsl */`
     return clamp(mix(c, b, clamp(f, 0.0, 0.985)), 0.0, 40.0);
   }`
 
-/** Matière végétale instanciée : teinte par instance, parties lumineuses, balancement au vent. */
-export function matVie(u: UniformesMonde, o: { portee?: number; vent?: number; ecorce?: boolean } = {}) {
+/** Sol vu par les plantes : sert à coucher racines et socles sur la pente. */
+export interface Sol { carte: THREE.DataTexture; etendue: number }
+
+/** Matière végétale instanciée : teinte par instance, parties lumineuses, balancement au vent.
+    `grain` = échelle des replis (étirés à la verticale pour une écorce), absent = matière lisse. */
+export function matVie(u: UniformesMonde, sol: Sol, o: { portee?: number; vent?: number; grain?: [number, number]; pose?: boolean } = {}) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...u, uPortee: { value: o.portee ?? 160 }, uVent: { value: o.vent ?? 1 }, uEcorce: { value: o.ecorce ? 1 : 0 } },
+    defines: { ...(o.grain ? { GRAIN: '' } : {}), ...(o.pose === false ? {} : { POSE: '' }) },
+    uniforms: { ...u, uPortee: { value: o.portee ?? 160 }, uVent: { value: o.vent ?? 1 }, uGrain: { value: new THREE.Vector2(...(o.grain ?? [1, 1])) }, uCarte: { value: sol.carte }, uEtendue: { value: sol.etendue } },
     vertexShader: /* glsl */`
       attribute float aLum;
       attribute vec4 iEtat;   // éclat, phase, sommeil (1 = éteint), récent
-      uniform float uTemps, uPortee, uVent; uniform vec3 uJoueur;
+      uniform float uTemps, uPortee, uVent, uEtendue; uniform vec3 uJoueur; uniform sampler2D uCarte;
       varying vec3 vMonde, vN, vTeinte; varying float vLum; varying vec4 vEtat;
       void main() {
         vec4 m = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vec3 pied = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         float haut = max(0.0, m.y - pied.y);
+        #ifdef POSE
+          // racines et socles suivent la pente au lieu de flotter
+          m.y += (texture2D(uCarte, (m.xz + uEtendue) / (2.0 * uEtendue)).r - pied.y) * smoothstep(1.5, 0.15, haut);
+        #endif
         // vent : plus c'est haut, plus ça bouge
         float s = sin(uTemps * 1.1 + pied.x * 0.35 + pied.z * 0.27 + iEtat.y * 6.28) + 0.5 * sin(uTemps * 2.3 + pied.z * 0.6 + position.y);
         m.xz += vec2(0.8, 0.6) * s * 0.018 * uVent * haut * (0.4 + 0.6 * min(1.0, haut * 0.3));
@@ -98,7 +117,7 @@ export function matVie(u: UniformesMonde, o: { portee?: number; vent?: number; e
       }`,
     fragmentShader: /* glsl */`
       ${GLSL_MONDE}
-      uniform float uEcorce;
+      uniform vec2 uGrain;
       varying vec3 vMonde, vN, vTeinte; varying float vLum; varying vec4 vEtat;
       void main() {
         // ce qui passe juste devant la caméra se dissout en trame
@@ -108,10 +127,16 @@ export function matVie(u: UniformesMonde, o: { portee?: number; vent?: number; e
         float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
         float eveil = 1.0 - vEtat.z, pouls = 0.85 + 0.15 * sin(uTemps * 1.4 + vEtat.y * 6.28 + vMonde.y * 0.5);
         pouls += vEtat.w * (0.5 + 0.5 * sin(uTemps * 3.2 + vEtat.y * 6.28)) * 0.9;
-        // écorce striée ; la sève lumineuse monte par bouffées le long des fibres
-        float fibre = bruitSol(vec2((vMonde.x - vMonde.z) * 5.0 + sin(vMonde.y * 0.9) * 0.8, vMonde.y * 0.8 + (vMonde.x + vMonde.z) * 2.0));
-        vec3 ecorce = mix(vec3(0.016, 0.024, 0.044), vTeinte * 0.10, 0.42) * mix(1.0, 0.45 + 1.1 * fibre, uEcorce);
-        float seve = exp(-pow(abs(fract(vMonde.y * 0.055 - uTemps * 0.10 + vEtat.y) - 0.5) * 7.0, 2.0)) * smoothstep(0.52, 0.86, fibre) * uEcorce;
+        vec3 ecorce = mix(vec3(0.016, 0.024, 0.044), vTeinte * 0.10, 0.42);
+        float seve = 0.0;
+        #ifdef GRAIN
+          // écorce ou pierre en relief ; la sève lumineuse monte par bouffées au fond des fentes
+          vec3 pente = vec3(0.0);
+          float creux = repli(vMonde * uGrain.xyx + vEtat.y * 7.0, axes(n), 0.85, pente).b;
+          n = normalize(n + pente * (1.0 - vLum));
+          ecorce *= 0.22 + 1.25 * creux;
+          seve = exp(-pow(abs(fract(vMonde.y * 0.055 - uTemps * 0.10 + vEtat.y) - 0.5) * 7.0, 2.0)) * smoothstep(0.45, 0.12, creux);
+        #endif
         vec3 c = ecorce * eclairer(n) * (1.0 - 0.35 * vEtat.z) + vTeinte * fr * (0.07 + 0.12 * eveil) + vTeinte * seve * (0.25 + eveil * 0.35);
         float lum = clamp(vLum, 0.0, 1.0);
         c = mix(c, vTeinte * (0.42 + 0.62 * max(0.0, dot(n, v))) * vEtat.x * pouls + 0.015, lum * (0.06 + 0.94 * eveil));

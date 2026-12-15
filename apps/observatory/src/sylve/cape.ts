@@ -123,6 +123,9 @@ export class Cape {
     axe.copy(b).sub(a)
     const long2 = axe.lengthSq()
     const e0 = new THREE.Vector3(0, 0.06, 0).applyMatrix4(buste.matrixWorld) // milieu des épaules
+    // pente du sol dans le dos : le tissu glisse dessus au lieu d'être soulevé tout droit
+    const bx = a.x + dos.x * 0.5, bz = a.z + dos.z * 0.5
+    const gx = (sol(bx + 0.4, bz) - sol(bx - 0.4, bz)) / 0.8, gz = (sol(bx, bz + 0.4) - sol(bx, bz - 0.4)) / 0.8, g2 = 1 + gx * gx + gz * gz
 
     const pas = Math.min(2, Math.max(1, Math.round(dt * 90)))
     const h = Math.min(dt, 0.04) / pas
@@ -166,7 +169,7 @@ export class Cape {
       }
       for (let k = C; k < C * L; k++) {
         const i = k * 3, s = sol(p[i], p[i + 2]) + 0.04
-        if (p[i + 1] < s) p[i + 1] = s
+        if (p[i + 1] < s) { const f = (s - p[i + 1]) / g2; p[i] -= gx * f; p[i + 1] += f; p[i + 2] -= gz * f }
       }
     }
     const g = this.mesh.geometry

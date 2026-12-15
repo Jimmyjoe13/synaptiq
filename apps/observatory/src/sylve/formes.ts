@@ -130,7 +130,7 @@ export function arbre(cle: string, haut: number, branches: number): G {
   // racines
   for (let i = 0; i < 5; i++) {
     const w = (i / 5) * Math.PI * 2 + a.suivant()
-    parts.push(tube(courbe([V(0, 0.8, 0), V(Math.cos(w) * 0.7, 0.25, Math.sin(w) * 0.7), V(Math.cos(w) * 1.7, -0.35, Math.sin(w) * 1.7)], 3), 0.24, 0.05, 4, 0.02))
+    parts.push(tube(courbe([V(0, 0.8, 0), V(Math.cos(w) * 0.62, 0.3, Math.sin(w) * 0.62), V(Math.cos(w + 0.12) * 1.35, 0.04, Math.sin(w + 0.12) * 1.35), V(Math.cos(w + 0.3) * 2.3, -0.22, Math.sin(w + 0.3) * 2.3)], 5), 0.27, 0.04, 6, 0.02))
   }
   parts.push(boule(cime, 0.62, 0.5, 1, 1.15))
   for (let i = 0; i < branches; i++) {

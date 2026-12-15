@@ -94,11 +94,13 @@ export class Explorateur {
     })
     this.matMasque = new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: { ...u, uEclat: uniforms.uEclat },
-      vertexShader: 'attribute float aLum; varying float vLum; varying vec3 vMonde, vN; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vN = mat3(modelMatrix) * normal; vLum = aLum; gl_Position = projectionMatrix * viewMatrix * m; }',
-      fragmentShader: `${GLSL_MONDE} uniform vec3 uEclat; varying float vLum; varying vec3 vMonde, vN;
+      vertexShader: 'attribute float aLum; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vLoc = position; vNl = normal; vN = mat3(modelMatrix) * normal; vLum = aLum; gl_Position = projectionMatrix * viewMatrix * m; }',
+      fragmentShader: `${GLSL_MONDE} uniform vec3 uEclat; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl;
         void main() {
-          vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN); if (dot(n, v) < 0.0) n = -n;
-          vec3 os = vec3(0.30, 0.29, 0.27) * (eclairer(n) + appoint(n, v)) * 0.5 + uEclat * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.2;
+          vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN), rien = vec3(0.0); if (dot(n, v) < 0.0) n = -n;
+          // os patiné, gravé de fins replis
+          float grave = repli(vLoc * 0.40 + 0.13, axes(normalize(vNl)), 0.0, rien).b;
+          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.2;
           gl_FragColor = vec4(brume(mix(os, uEclat * 1.15 + 0.06, vLum), vMonde), 1.0);
         }`,
     })
@@ -258,17 +260,41 @@ function formerMasque(type: string): THREE.BufferGeometry {
   const tube = (pts: number[][], r: number, l: number, n = 12) =>
     ajouter(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...(p as [number, number, number])))), n, r, 5), l)
   const Y = 0.44 // hauteur des yeux
-  // plaque bombée qui couvre le visage
-  const plaque = new THREE.SphereGeometry(0.56, 18, 12, Math.PI * 0.5 - 0.82, 1.64, Math.PI * 0.27, Math.PI * 0.42)
-  plaque.scale(0.98, 1.05, 1).translate(0, Y - 0.02, 0.02)
-  ajouter(plaque, 0)
+  // point de la coque du visage : bombée, orbites creusées, arête du nez
+  const coque = (x: number, y: number): [number, number, number] => [x, Y + y,
+    Math.sqrt(Math.max(0.03, 0.345 - x * x - y * y * 0.74)) + 0.045 * Math.exp(-((x / 0.055) ** 2)) * THREE.MathUtils.smoothstep(0.2 - y, 0, 0.3)
+    - 0.05 * Math.exp(-(((Math.abs(x) - 0.2) / 0.11) ** 2 + ((y - 0.02) / 0.1) ** 2))
+    + 0.1 * Math.exp(-((x / 0.11) ** 2 + ((y - 0.24) / 0.15) ** 2))] // le front passe devant la pointe du capuchon
+  // contour propre à chaque animal (c, s = cosinus et sinus de l'angle)
+  const CONTOURS: Record<string, (c: number, s: number) => [number, number]> = {
+    hibou: (c, s) => [0.47 * c * (1 - 0.2 * Math.max(0, -s)), (s > 0 ? 0.36 : 0.47) * s - 0.11 * Math.exp(-(c * c) / 0.07) * Math.max(0, s)],
+    cerf: (c, s) => [0.4 * c * (1 - 0.46 * Math.max(0, -s)), (s > 0 ? 0.38 : 0.54) * s],
+    lune: (c, s) => [0.43 * c, 0.43 * s],
+    renard: (c, s) => [0.48 * c * (1 - 0.66 * Math.max(0, -s)), (s > 0 ? 0.3 : 0.5) * s + 0.07 * c ** 4],
+    couronne: (c, s) => { const a = Math.atan2(s, c), k = 0.44 / Math.cos(((a + Math.PI * 2.5) % (Math.PI / 3)) - Math.PI / 6); return [k * c * 0.92, k * s] },
+  }
+  const contour = (a: number) => (CONTOURS[type] ?? CONTOURS.lune)(Math.cos(a), Math.sin(a))
+  {
+    const N = 48, M = 8, v: number[] = [], ix: number[] = []
+    for (let m = 0; m <= M; m++) for (let n = 0; n <= N; n++) {
+      const [x, y] = contour((n / N) * Math.PI * 2), q = m / M
+      v.push(...coque(x * q, y * q))
+      if (m < M && n < N) { const k = m * (N + 1) + n; ix.push(k, k + N + 1, k + 1, k + 1, k + N + 1, k + N + 2) }
+    }
+    const plaque = new THREE.BufferGeometry()
+    plaque.setAttribute('position', new THREE.Float32BufferAttribute(v, 3))
+    plaque.setIndex(ix)
+    plaque.computeVertexNormals()
+    ajouter(plaque, 0)
+    tube(Array.from({ length: N + 1 }, (_, n) => coque(...contour((n / N) * Math.PI * 2))), 0.015, 0.7, 96) // liseré
+  }
   const yeux = (rx: number, ry: number, ecart: number, pente = 0) => {
-    for (const s of [1, -1]) ajouter(new THREE.SphereGeometry(1, 12, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(s * ecart, Y + 0.02, 0.56 - ecart * 0.22), 1)
+    for (const s of [1, -1]) ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(s * ecart, Y + 0.02, coque(ecart, 0.02)[2] + 0.02), 1)
   }
   if (type === 'hibou') {
     yeux(0.105, 0.105, 0.2)
     for (const s of [1, -1]) {
-      ajouter(new THREE.TorusGeometry(0.15, 0.018, 5, 24).rotateY(s * 0.32).translate(s * 0.2, Y + 0.02, 0.535), 1)
+      ajouter(new THREE.TorusGeometry(0.15, 0.018, 5, 24).rotateY(s * 0.32).translate(s * 0.2, Y + 0.02, coque(0.2, 0.02)[2] + 0.035), 1)
       // aigrettes de plumes
       for (const [q, h] of [[0.34, 0.5], [0.44, 0.4], [0.5, 0.28]]) ajouter(new THREE.ConeGeometry(0.06, h, 4).scale(1, 1, 0.5).rotateX(-0.5).rotateZ(-s * (0.35 + q * 0.5)).translate(s * q, Y + 0.42 + h * 0.5, 0.14), 0)
     }

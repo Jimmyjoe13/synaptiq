@@ -172,6 +172,7 @@ export class Hud {
     s.hidden = false
     s.innerHTML = `<header><h2>${esc(titre)}</h2><button type="button" data-fermer aria-label="Fermer" title="Fermer">${IC.croix}</button></header><div class="sy-corps">${html}</div>`
     this.racine.classList.add('occupe')
+    this.q('.sy-annonce').classList.remove('joue') // le titre de zone laisse la place au panneau
     s.querySelector('[data-fermer]')!.addEventListener('click', () => this.g.reprendre())
     ;(s.querySelector<HTMLElement>('[data-premier]') ?? s.querySelector<HTMLElement>('[data-fermer]'))!.focus({ preventScroll: true })
     return s
@@ -214,7 +215,7 @@ export class Hud {
     const k = (a: string, b: string) => `<div><dt>${a}</dt><dd>${b}</dd></div>`
     const man = this.source === 'manette', tac = this.source === 'tactile'
     const p = this.ouvrir('pause', premiere ? 'La Sylve Synaptique' : 'Pause', `
-      ${premiere ? '<p>Chaque plante est un souvenir. Réveille les graines endormies, glisse le long des filaments et découvre les dix zones de chaque cerveau.</p>' : ''}
+      ${premiere ? '<p>Chaque plante est un souvenir. Réveillez les graines endormies, glissez le long des filaments et découvrez les dix zones de chaque cerveau.</p>' : ''}
       <dl>${tac ? k('Pouce gauche', 'marcher, courir en poussant plus loin') + k('Pouce droit', 'regarder') + k('Saut maintenu', 'planer')
         : man ? k('Stick gauche', 'se déplacer') + k('Gâchette droite', 'courir') + k('A', 'sauter, maintenir pour planer') + k('X', 'lire ou réveiller') + k('B', 'glisser sur un filament') + k('Y', 'le compagnon montre une graine')
         : k('ZQSD ou flèches', 'se déplacer') + k('Maj', 'courir') + k('Souris', 'regarder, molette pour la distance') + k('Espace', 'sauter, maintenir pour planer') + k('E', 'lire ou réveiller') + k('F', 'glisser sur un filament') + k('C', 'le compagnon montre une graine') + k('M / P', 'carte / atelier')}</dl>
@@ -254,7 +255,7 @@ export class Hud {
 
   carte(joueur: THREE.Vector3, cap: number) {
     const m = this.monde!, vues = this.prog.ensemble('zones', m.agent)
-    const p = this.ouvrir('carte', `Carte de ${m.agent}`, `<div class="sy-plan"><canvas width="900" height="900"></canvas><div></div></div><p class="sy-vide">Choisis une zone découverte pour t’y rendre. Les points creux sont des graines endormies.</p>`)
+    const p = this.ouvrir('carte', `Carte de ${m.agent}`, `<div class="sy-plan"><canvas width="900" height="900"></canvas><div></div></div><p class="sy-vide">Choisissez une zone découverte pour vous y rendre. Les points creux sont des graines endormies.</p>`)
     const c = p.querySelector('canvas')!.getContext('2d')!, R = m.terrain.rayon * 1.02, e = 450 / R
     const dessin = () => {
       c.setTransform(1, 0, 0, 1, 0, 0)
