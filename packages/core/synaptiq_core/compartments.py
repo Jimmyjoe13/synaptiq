@@ -156,7 +156,7 @@ COMPARTIMENTS: tuple[Compartiment, ...] = (
         "Carte du terrain : serveurs, accès, chemins, ports, topologie, outils et services "
         "disponibles, où se trouvent les choses.",
         exemples=(
-            "Le serveur OCI est joignable en SSH via Tailscale sur 100.88.158.55.",
+            "Le serveur OCI est joignable en SSH via Tailscale sur 100.64.0.10.",
             "Le vault Obsidian est dans C:\\Obsidian\\Jimmy.",
             "L'API écoute sur le port 8000, Redis sur 6399, Postgres sur 5435.",
         ),
