@@ -26,14 +26,15 @@ apps/observatory/
 │   │               nebula.ts (constellation : cerveaux, orbites, caméra, sélection)
 │   │               minimap.ts (radar tactique 2D) · icons.ts (SVG inline)
 │   │               style.css (thèmes Abyssal & Albâtre) · api.ts
-│   ├── rendu/      briques communes : qualite (résolution adaptative), ciel (cubemap cuite),
-│   │               cortex, neurones, synapses (rubans courbes instanciés)
+│   ├── rendu/      briques communes : chaine (rendu, halo et ACES en une passe), qualite (résolution
+│   │               adaptative), ciel (cubemap cuite), cortex, neurones, synapses (rubans courbes instanciés)
 │   └── sylve/      mode exploration, chargé à la demande (voir plus bas)
 ├── public/         cerveau.bin (anatomie cuite) · sylve/ (personnages et animations CC0)
 ├── scripts/        bake-cerveau.mjs (fabrique cerveau.bin, à relancer si l'anatomie change)
 ├── index.html      coquille : dock unifié, barre historique, radar, réglages, onboarding
 ├── server/
-│   ├── graph_api.py   BFF FastAPI lecture seule, accès Postgres direct (pool 1-4), aucune écriture
+│   ├── graph_api.py   BFF FastAPI lecture seule, accès Postgres direct (pool 1-4, les demandes
+│   │                  en trop attendent ; écriture refusée et requêtes coupées à 15 s par Postgres)
 │   └── Dockerfile     python:3.12-alpine
 ├── Caddyfile.web   edge : /v1/* → observatory-api, reste → dist statique
 └── docker-compose.yml
@@ -58,7 +59,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | Action | Clavier et souris | Manette | Tactile |
 | :--- | :--- | :--- | :--- |
 | Se déplacer / courir | ZQSD ou flèches / Maj | stick gauche / gâchette droite | pouce gauche, plus loin pour courir |
-| Regarder / distance | souris / molette | stick droit | pouce droit |
+| Regarder / distance | souris / molette | stick droit / croix bas | pouce droit |
 | Sauter, planer (maintenir) | Espace | A | bouton |
 | Lire, réveiller une graine (maintenir) | E | X | bouton |
 | Glisser le long d'une intrication | F | B | bouton |
@@ -79,6 +80,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | `commun.ts` · `matieres.ts` · `bruit.ts` | lumière et brume partagées, texture de replis, hasard reproductible |
 | `explorateur.ts` · `cape.ts` · `compagnon.ts` | personnage, masques, tissu simulé, créature guide |
 | `commandes.ts` · `hud.ts` · `progression.ts` | clavier, souris, manette, tactile ; interface ; déblocages |
+| `index.ts` | point d'entrée, chargé à la demande par `main.ts` |
 
 **Crédits** : personnages et animations *KayKit Adventurers* de Kay Lousberg, domaine public (CC0), voir
 `public/sylve/LICENCE-personnages-KayKit.txt`. Tout le reste du décor est généré par code.
@@ -140,7 +142,10 @@ Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, z
    - Cerveaux anatomiques (cortex plissé par région), synapses en rubans courbes, influx animés, ciel cuit.
    - Résolution adaptative (`src/rendu/qualite.ts`) : en une seconde elle vise directement la résolution qui redevient
      fluide, puis remonte une fois le creux passé. Un palier qui a fait décrocher la machine n'est retenté que bien
-     plus tard. Elle ne bouge pas quand c'est le navigateur qui se limite (économie d'énergie à 30 images/s).
+     plus tard. Elle ne bouge pas quand c'est le navigateur qui se limite (économie d'énergie à 30 images/s). La
+     constellation garde au moins 0,7 pixel par pixel CSS, sauf si la lenteur dure plus de dix secondes.
+   - Chaîne de rendu maison (`src/rendu/chaine.ts`) : scène anticrénelée, halo et conversion ACES, la scène n'étant
+     résolue qu'une fois.
    - Mode exploration à pied, voir la section dédiée.
 
 ## Développement
@@ -149,22 +154,27 @@ Contraste calibré : bloom ÷2 avec seuil relevé, points et halos atténués, z
 cd apps/observatory
 npm install
 npm run dev      # dev local (proxy /v1 → http://127.0.0.1:8010)
-OBS_API=https://<FQDN_TAILNET>:8443 npm run dev   # dev contre une instance distante, en lecture
+OBS_API=https://<FQDN_TAILNET>:8443 npm run dev   # dev contre une instance distante, en lecture (bash)
+$env:OBS_API='https://<FQDN_TAILNET>:8443'; npm run dev   # même chose sous PowerShell
 npm run build    # → dist/ (ignoré par git, artefact de build)
 node scripts/bake-cerveau.mjs                     # refabrique public/cerveau.bin
 ```
 
 En développement seulement, `window.sylve` expose de quoi piloter le jeu dans les essais automatisés.
 
-Livraison sur l'instance :
+Livraison sur l'instance (procédure complète, avec retour en arrière : `docs/suivi/EXPLOITATION.md` § 4.2 ;
+`scripts/deploy_observatory.sh` ne sert qu'à la première installation) :
 
 ```bash
+ssh <USER>@<HOST_OCI> "rm -rf /opt/synaptiq-observatory/dist-new"   # sinon scp crée dist-new/dist
 scp -r dist <USER>@<HOST_OCI>:/opt/synaptiq-observatory/dist-new
-# puis sur le serveur :
-sudo rm -rf dist && mv dist-new dist && docker restart synaptiq-observatory-web
-# si server/graph_api.py a changé, reconstruire aussi l'API de l'Observatoire (image légère) :
-docker compose up -d --build observatory-api
+# puis sur le serveur : l'ancien front reste dans dist-prev
+cd /opt/synaptiq-observatory && sudo rm -rf dist-prev && mv dist dist-prev && mv dist-new dist && docker restart synaptiq-observatory-web
+# retour en arrière : sudo rm -rf dist && mv dist-prev dist && docker restart synaptiq-observatory-web
 ```
+
+Si `Caddyfile.web` change, l'envoyer aussi (le `docker restart` le recharge). Si `server/graph_api.py` change :
+étiqueter l'ancienne image (`docker tag`, nom lu par `docker inspect`) puis `docker compose up -d --build observatory-api`.
 
 ## Pièges connus (leçons de la session)
 
@@ -174,8 +184,13 @@ docker compose up -d --build observatory-api
 - Éditions de fichiers côté Windows : `[IO.File]::ReadAllText/WriteAllText` UTF8 **sans BOM** ;
   ne jamais réparer un mojibake par boucle de réencodage — réécrire le fichier proprement.
 - `dist/` et `node_modules/` sont ignorés (`d808197`) : ne pas les remettre sous suivi.
-- **Passe de profondeur d'un cortex** : elle est opaque, donc dessinée avant tous les cortex. Un cerveau estompé doit
-  la couper, sinon il découpe un trou dans le cerveau étudié derrière lui.
+- **Passe de profondeur d'un cortex** : opaque, elle est dessinée avant tous les cortex, et un voisin découpe alors un
+  trou dans le cerveau étudié derrière lui. En vue étudiée elle passe donc en transparent, triée avec son groupe, et le
+  cerveau étudié est dessiné en premier.
+- **Ne pas revenir à `EffectComposer`** : il refond le halo dans la cible anticrénelée et la fait résoudre deux fois par
+  image. `rendu/chaine.ts` fait le même calcul, sans ce coût.
+- **Au doigt, il n'y a pas de survol** : le neurone visé se cherche à l'endroit où le doigt se lève, pas au dernier
+  mouvement.
 - **Un seul pixel NaN noircit l'écran** : le bloom l'étale en grand rectangle. Borner la base des `pow` et la
   sortie des shaders (`clamp(…, 0.0, 40.0)`).
 - **Bruit dans un shader** : lire `uReplis` (`bruitSol`, `repli`) plutôt que le calculer, c'est plus rapide et

@@ -25,11 +25,22 @@ Hors versionnement moteur. Branche `feat/sylve`.
   Explorateur masqué personnalisable, cape simulée, compagnon, carte. Clavier et souris, manette, tactile.
 - **Aucune écriture** : la progression reste dans le navigateur.
 - **BFF** : CORS supprimé (n'importe quel site ouvert sur un appareil du tailnet pouvait lire les souvenirs),
-  texte complet retiré du graphe, limite relevée à 4 000 souvenirs par cerveau (`master` était tronqué).
+  texte complet retiré du graphe, limite relevée à 4 000 souvenirs par cerveau (`master` était tronqué). Postgres
+  refuse lui-même toute écriture venant de cette API et coupe une requête au bout de 15 s ; le détail d'un souvenir ne
+  sort que les champs affichés ; au-delà de quatre demandes à la fois, les suivantes attendent au lieu d'échouer.
 - **Qualité automatique** : réagit en une seconde, absorbe les bridages passagers de la machine, et distingue une carte
-  graphique surchargée d'un navigateur qui se limite lui-même.
+  graphique surchargée d'un navigateur qui se limite lui-même. La constellation garde une résolution minimale : pendant
+  un creux passager, une image nette vaut mieux que 60 images/s.
+- **Chaîne de rendu** commune aux deux modes : la scène n'est plus résolue qu'une fois par image (5 ms gagnées sur 23 en
+  1080p sur GPU intégré), image inchangée.
 - **Lisibilité** : le cerveau étudié n'est plus masqué par un voisin, et le nom d'un cerveau évite de se poser sur un autre.
-- Tests : 593 verts, dont 3 nouveaux sur le BFF (et 1 du garde-fou MCP, pas encore commité). Essais navigateur détaillés dans
+- **Relecture complète avant livraison**, défauts corrigés, certains anciens : un souvenir lié à un autre agent ouvre son
+  cerveau au lieu de perdre la caméra ; « Réessayer » relance vraiment un chargement raté ; au doigt, un appui ouvre le
+  neurone touché ; un nom de compartiment inconnu est échappé. Dans la Sylve : touche M sur clavier AZERTY, aucune action
+  de jeu derrière un panneau, sauvegarde abîmée réparée champ par champ, manette débranchée, lecture au clavier.
+- **Livraison** : la page d'accueil est revalidée à chaque visite, donc plus de page blanche après une mise à jour ; un
+  fichier absent répond 404 ; la version précédente reste sur le serveur pour un retour en arrière.
+- Tests : 603 verts, dont 13 sur le BFF (et 1 du garde-fou MCP, pas encore commité). Essais navigateur détaillés dans
   [`apps/observatory/README.md`](apps/observatory/README.md#tests).
 
 ## Observatoire des Cerveaux — Chantier E (03/12/2026)
