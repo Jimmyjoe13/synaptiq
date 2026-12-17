@@ -14,6 +14,12 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ---
 
+## 17/12/2026 — Sylve · mode Aventure, étapes 1 et 2 sur 5
+- **Objectif** : faire de l'exploration un jeu de rôle dont les quêtes et les créatures viennent des souvenirs du cerveau.
+- **Livré** (branche `feat/aventure`, ni poussée ni déployée) : choix balade ou aventure à l'entrée ; quêtes tirées des souvenirs par des règles, sans IA, carnet et recueil des lectures ; combat en temps réel (trois armes, esquive, verrouillage, quatre créatures, nids qui voilent un souvenir) ; défaite sans perte ; sons synthétisés ; partie exportable ; gestes au doigt. Trois défauts visibles en balade corrigés au passage (ADR-012).
+- **Validation** : 44 tests des règles, `tsc` et build propres, neuf genres de quêtes et seize cas de combat joués par un robot, 564 images sans pixel invalide, mémoire stable sur douze mondes, environ 1 ms de carte graphique par image en combat.
+- **Suite** : essai par Jimmy, feu vert de mise en ligne, puis étapes 3 (inventaire et atelier), 4 (compétences et gardiens) et 5 (finitions).
+
 ## 15/12/2026 — Observatoire · refonte graphique et Sylve Synaptique
 - **Objectif** : améliorer nettement le rendu 3D et ajouter un mode exploration libre avec un personnage personnalisable.
 - **Livré** (`2c55616` à `9018059`, fusionnés dans `main` et déployés le jour même) : BFF durci (CORS fermé, écriture refusée par Postgres, graphe sans texte complet, plus de troncature de `master`) ; cerveaux anatomiques, synapses courbes et influx ; la Sylve Synaptique, forêt bioluminescente jouable au clavier, à la manette et au doigt ; résolution adaptative. CI réparée (5 remarques ruff dans `graph_api.py`, rouge sur `main` depuis le push du jour). Historique de `main` nettoyé de ses informations privées, puis poussé. Trois relectures indépendantes (constellation, Sylve, API et livraison), une vingtaine de défauts corrigés, procédure de livraison avec retour en arrière.
