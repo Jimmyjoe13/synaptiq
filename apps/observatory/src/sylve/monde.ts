@@ -15,7 +15,7 @@ export interface Souvenir {
   y: number
   z: number
   haut: number // hauteur de la fleur au-dessus du sol
-  liens: { vers: number; poids: number }[]
+  liens: { vers: number; poids: number; tisse?: boolean }[]
   isole: boolean
   eveille: boolean
   lu: boolean
@@ -39,6 +39,8 @@ export class Monde {
   private itemsSouvenirs: Item[] = []
   private itemsGraines: Item[] = []
   private filaments: Rubans | null = null
+  private tisses: Rubans | null = null // filaments tissés par le joueur (aventure)
+  private ecran = [1, 1, 1]
   private halos: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>
   private obstacles = new Map<string, { x: number; z: number; r: number }[]>()
   private grille = new Map<string, Souvenir[]>()
@@ -94,7 +96,7 @@ export class Monde {
     return s
   }
   private cle = (x: number, z: number) => `${Math.floor(x / 8)},${Math.floor(z / 8)}`
-  private obstacle(x: number, z: number, r: number) {
+  obstacle(x: number, z: number, r: number) {
     const k = this.cle(x, z)
     if (!this.obstacles.has(k)) this.obstacles.set(k, [])
     this.obstacles.get(k)!.push({ x, z, r })
@@ -411,7 +413,7 @@ export class Monde {
     g.setAttribute('aC', new THREE.BufferAttribute(col, 3))
     g.setAttribute('aForce', new THREE.BufferAttribute(f, 1))
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...this.u, uHauteur: { value: 800 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...this.u },
       vertexShader: /* glsl */`
         attribute vec3 aC; attribute float aForce; uniform float uHauteur, uTemps; varying vec3 vC; varying float vA;
         void main() {
@@ -433,18 +435,36 @@ export class Monde {
   /* ── filaments : les intrications tendues au-dessus du sol ── */
   private tisser() {
     const arcs: Arc[] = []
-    for (const s of this.souvenirs) for (const l of s.liens) {
-      if (l.vers <= s.i) continue
-      const c = this.arc(s, this.souvenirs[l.vers])
-      arcs.push({ ...c, ca: this.itemsSouvenirs[s.i].c, cb: this.itemsSouvenirs[l.vers].c, ia: s.i, ib: l.vers, poids: borner(l.poids, 0, 1) })
+    for (const s of this.souvenirs) for (const l of s.liens) if (l.vers > s.i) arcs.push(this.brin(s, this.souvenirs[l.vers], borner(l.poids, 0, 1)))
+    return this.rubans(arcs)
+  }
+  private brin(a: Souvenir, b: Souvenir, poids: number): Arc { return { ...this.arc(a, b), ca: this.itemsSouvenirs[a.i].c, cb: this.itemsSouvenirs[b.i].c, ia: a.i, ib: b.i, poids } }
+
+  /** Filaments propres au joueur : remplace les précédents, et permet d'y glisser aussitôt. */
+  relier(paires: readonly (readonly [string, string])[]) {
+    for (const s of this.souvenirs) s.liens = s.liens.filter(l => !l.tisse)
+    if (this.tisses) { this.scene.remove(this.tisses.mesh); this.tisses.dispose() }
+    const parId = new Map(this.souvenirs.map(s => [s.node.id, s])), arcs: Arc[] = []
+    for (const [x, y] of paires) {
+      const a = parId.get(x), b = parId.get(y)
+      if (!a || !b || a === b || a.liens.some(l => l.vers === b.i)) continue // souvenir disparu, ou lien apparu entre-temps dans le cerveau
+      a.liens.push({ vers: b.i, poids: 0.8, tisse: true })
+      b.liens.push({ vers: a.i, poids: 0.8, tisse: true })
+      arcs.push(this.brin(a, b, 0.8))
     }
+    this.tisses = this.rubans(arcs, false)
+    if (this.tisses) this.tisses.u.uOpacite.value = 0.14 // l'œuvre du joueur se distingue
+    this.majEcran(this.ecran[0], this.ecran[1], this.ecran[2])
+  }
+
+  private rubans(arcs: Arc[], garder = true) {
     if (!arcs.length) return null
     const r = new Rubans(arcs, { segments: 14, largeur: 0.7, largeurMonde: 0.012, trait: 1.6, vitesse: 9, brume: 0.045, depthTest: true })
     r.u.uOpacite.value = 0.055
     r.u.uActif.value = 5
     r.u.uFlux.value = 0.7
     r.mesh.renderOrder = 4
-    this.jetables.push(r)
+    if (garder) this.jetables.push(r)
     this.scene.add(r.mesh)
     return r
   }
@@ -460,7 +480,7 @@ export class Monde {
   }
 
   /** Met en valeur les filaments d'un souvenir (-1 = aucun). */
-  surligner(i: number) { if (this.filaments) this.filaments.u.uSel.value = i }
+  surligner(i: number) { for (const r of [this.filaments, this.tisses]) if (r) r.u.uSel.value = i }
 
   /* ── herbe luminescente qui suit le joueur ── */
   private semerHerbe(densite: number) {
@@ -539,7 +559,7 @@ export class Monde {
     const t = this.terrain
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { ...this.u, uTeintes: { value: t.teintes }, uCarte: { value: t.carte }, uEtendue: { value: t.etendue }, uHauteur: this.uHauteur },
+      uniforms: { ...this.u, uTeintes: { value: t.teintes }, uCarte: { value: t.carte }, uEtendue: { value: t.etendue } },
       vertexShader: /* glsl */`
         uniform sampler2D uTeintes, uCarte; uniform float uEtendue, uTemps, uHauteur; uniform vec3 uJoueur; varying vec3 vC;
         void main() {
@@ -561,20 +581,19 @@ export class Monde {
     p.renderOrder = 6
     this.scene.add(p)
   }
-  private uHauteur = { value: 800 }
 
   /** Taille réelle du tampon, pour les points et rubans exprimés en pixels. */
   majEcran(l: number, h: number, px: number) {
-    this.uHauteur.value = h * px
-    this.halos.material.uniforms.uHauteur.value = h * px
-    if (this.filaments) {
-      this.filaments.u.uEcran.value.set(l, h)
-      this.filaments.u.uLargeur.value = Math.max(0.8, 0.9 / px)
+    this.ecran = [l, h, px]
+    this.u.uHauteur.value = h * px
+    for (const r of [this.filaments, this.tisses]) if (r) {
+      r.u.uEcran.value.set(l, h)
+      r.u.uLargeur.value = Math.max(0.8, 0.9 / px)
     }
   }
 
   maj(dt: number, cam: THREE.PerspectiveCamera) {
-    if (this.filaments) this.filaments.u.uTemps.value += dt
+    for (const r of [this.filaments, this.tisses]) if (r) r.u.uTemps.value += dt
     if (this.tour++ % 2) return // tri des visibles une image sur deux
     this.champ.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     for (const s of this.semis) s.maj(cam.position, this.champ)
@@ -585,6 +604,7 @@ export class Monde {
   dispose() {
     for (const s of this.semis) s.dispose()
     for (const j of this.jetables) j.dispose()
+    this.tisses?.dispose()
     this.terrain.dispose()
     this.scene.clear()
   }

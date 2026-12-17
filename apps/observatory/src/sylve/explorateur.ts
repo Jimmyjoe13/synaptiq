@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Cape } from './cape'
 import { GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
 import { CATALOGUE, type Apparence } from './progression'
+import { ARMES } from './aventure/regles'
+import type { TypeArme } from './aventure/types.ts'
 
 /** Proportions : jambes et buste allongés, tête réduite, pour quitter l'allure « jouet ». */
 const JAMBE = 1.5
@@ -14,21 +16,63 @@ const HANCHES = 0.41
 export type Allure = 'repos' | 'marche' | 'course' | 'saut' | 'plane' | 'glisse'
 const CLIPS: Record<Allure, string> = { repos: 'Idle', marche: 'Walking_A', course: 'Running_A', saut: 'Jump_Idle', plane: 'Jump_Idle', glisse: 'Jump_Idle' }
 
+/** Gestes de combat (voir `geste`). */
+export type Geste = 'lame1' | 'lame2' | 'lame3' | 'tourbillon' | 'sort' | 'floraison' | 'tir' | 'trait' | 'recharge' | 'esquiveAvant' | 'esquiveArriere' | 'esquiveGauche' | 'esquiveDroite' | 'touche' | 'boire'
+
+/** Pour chaque geste : l'animation, l'instant (dans l'animation) où elle démarre (`debut`, pour sauter l'attente), celui où le coup porte (`pic`,
+    mesuré au maximum de vitesse de la pointe), celui où le mouvement utile s'achève (`fin`), et si le corps entier joue même en marchant.
+    `impact` est lu dans les règles : le coup porte à l'instant que celles-ci annoncent. */
+interface SpecGeste { clip: string; debut?: number; pic: number; fin: number; tout?: boolean; impact?: () => number }
+const GESTES: Record<Geste, SpecGeste> = {
+  lame1: { clip: '1H_Melee_Attack_Slice_Horizontal', debut: 0.12, pic: 0.27, fin: 0.5, impact: () => ARMES.lame.frappes[0].impact },
+  lame2: { clip: '1H_Melee_Attack_Slice_Diagonal', debut: 0.28, pic: 0.43, fin: 0.62, impact: () => ARMES.lame.frappes[1].impact },
+  lame3: { clip: '1H_Melee_Attack_Chop', debut: 0.3, pic: 0.6, fin: 0.85, impact: () => ARMES.lame.frappes[2].impact },
+  tourbillon: { clip: '2H_Melee_Attack_Spinning', pic: 0.27, fin: 0.66, impact: () => ARMES.lame.pouvoir.impact },
+  sort: { clip: '1H_Melee_Attack_Chop', debut: 0.26, pic: 0.56, fin: 0.85, impact: () => ARMES.baton.frappes[0].impact },
+  floraison: { clip: 'Spellcast_Raise', pic: 0.3, fin: 0.9, impact: () => ARMES.baton.pouvoir.impact },
+  tir: { clip: '2H_Ranged_Shoot', debut: 0.25, pic: 0.37, fin: 1, impact: () => ARMES.arbalete.frappes[0].impact },
+  trait: { clip: '2H_Ranged_Shoot', pic: 0.37, fin: 1, impact: () => ARMES.arbalete.pouvoir.impact },
+  recharge: { clip: '2H_Ranged_Reload', pic: 0, fin: 1.4 },
+  esquiveAvant: { clip: 'Dodge_Forward', pic: 0, fin: 0.4, tout: true },
+  esquiveArriere: { clip: 'Dodge_Backward', pic: 0, fin: 0.4, tout: true },
+  esquiveGauche: { clip: 'Dodge_Left', pic: 0, fin: 0.4, tout: true },
+  esquiveDroite: { clip: 'Dodge_Right', pic: 0, fin: 0.4, tout: true },
+  touche: { clip: 'Hit_A', pic: 0, fin: 0.5 },
+  boire: { clip: 'Use_Item', pic: 0, fin: 1.4 },
+}
+/** Os des jambes : ils gardent la marche pendant que le haut du corps frappe. */
+const BAS = /^(hips|upperleg|lowerleg|foot|toes|root)/
+const LOCO = ['Idle', 'Walking_A', 'Running_A', 'Jump_Idle']
+
+/** Geste en cours : ses deux versions (corps entier, haut du corps seul) et sa chronologie. */
+interface Jeu { plein: THREE.AnimationAction; haut: THREE.AnimationAction | null; e: number; duree: number; impact: number; debut: number; pic: number; fin: number; tout: boolean; tenue: boolean; supplante: number; env: number }
+
 const chargeur = new GLTFLoader()
 const BASE = `${import.meta.env.BASE_URL}sylve/`
 let clips: Promise<THREE.AnimationClip[]> | null = null
+let clipsCombat: Promise<THREE.AnimationClip[]> | null = null
 
 /** Adapte les animations aux nouvelles proportions : seules les hanches gardent leur déplacement. */
+const adapter = (g: { animations: THREE.AnimationClip[] }) => {
+  for (const c of g.animations) {
+    c.tracks = c.tracks.filter(t => !t.name.endsWith('.position') || t.name === 'hips.position')
+    for (const t of c.tracks) if (t.name === 'hips.position') for (let i = 1; i < t.values.length; i += 3) t.values[i] *= JAMBE
+  }
+  return g.animations
+}
 function chargerClips() {
-  return (clips ??= chargeur.loadAsync(BASE + 'animations.glb').then(g => {
-    for (const c of g.animations) {
-      c.tracks = c.tracks.filter(t => !t.name.endsWith('.position') || t.name === 'hips.position')
-      for (const t of c.tracks) if (t.name === 'hips.position') for (let i = 1; i < t.values.length; i += 3) t.values[i] *= JAMBE
-    }
-    return g.animations
-  }).catch(e => { clips = null; throw e })) // un échec ne doit pas rester en cache : l'ouverture suivante réessaie
+  return (clips ??= chargeur.loadAsync(BASE + 'animations.glb').then(adapter).catch(e => { clips = null; throw e })) // un échec ne doit pas rester en cache : l'ouverture suivante réessaie
+}
+/** Animations de combat : chargées à la demande, en mode Aventure seulement. */
+function chargerCombat() {
+  return (clipsCombat ??= chargeur.loadAsync(BASE + 'combat.glb').then(adapter).catch(e => { clipsCombat = null; throw e }))
 }
 
+const AXE_X = new THREE.Vector3(1, 0, 0)
+const AXE_Y = new THREE.Vector3(0, 1, 0)
+const AXE_Z = new THREE.Vector3(0, 0, 1)
+const Q_TANGAGE = new THREE.Quaternion()
+const Q_PARENT = new THREE.Quaternion()
 const couleurDe = (k: keyof Apparence, id: string) => new THREE.Color(CATALOGUE[k].choix.find(c => c.id === id)?.couleur ?? '#ffffff')
 
 export class Explorateur {
@@ -41,7 +85,7 @@ export class Explorateur {
   private mixer: THREE.AnimationMixer | null = null
   private actions = new Map<string, THREE.AnimationAction>()
   private courante = ''
-  private geste: { nom: string; fin: number } | null = null
+  private gesteBalade: { nom: string; fin: number } | null = null
   private mat: THREE.ShaderMaterial
   private matMasque: THREE.ShaderMaterial
   private masque = new THREE.Group()
@@ -58,6 +102,23 @@ export class Explorateur {
   private pied = 1
   private iPas = 0
   private temps = 0
+  // combat (voir `armer`)
+  private armee = false
+  private combatPret = false
+  private jeux: Jeu[] = []
+  private mouv = 0 // 0 à l'arrêt, 1 en mouvement : répartit un geste entre corps entier et haut du corps
+  private poidsLoco = new Map<string, number>()
+  private phaseLoco = new Map<string, number>()
+  private rythmeLoco = new Map<string, number>()
+  private vise = false
+  private viseV = 0
+  private tangage = 0
+  private phaseVisee = 0
+  private abattu = false
+  private osMain: THREE.Object3D | null = null
+  private osTronc: THREE.Object3D[] = []
+  private osBras: THREE.Object3D | null = null
+  private osPoignet: THREE.Object3D | null = null
 
   constructor(private u: UniformesMonde) {
     this.cape = new Cape(u)
@@ -89,7 +150,7 @@ export class Explorateur {
           // la texture d'origine ne sert plus qu'à distinguer étoffe, cuir et métal
           vec3 c = mix(uEtoffe * (0.25 + 1.1 * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * 0.7);
           c = mix(c, uEtoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
-          float fr = pow(1.0 - max(0.0, dot(n, v)), 3.0);
+          float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
           c = c * (eclairer(n) + appoint(n, v)) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
@@ -102,7 +163,7 @@ export class Explorateur {
           vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN), rien = vec3(0.0); if (dot(n, v) < 0.0) n = -n;
           // os patiné, gravé de fins replis
           float grave = repli(vLoc * 0.40 + 0.13, axes(normalize(vNl)), 0.0, rien).b;
-          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.2;
+          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
           gl_FragColor = vec4(brume(mix(os, uEclat * 1.15 + 0.06, vLum), vMonde), 1.0);
         }`,
     })
@@ -158,9 +219,17 @@ export class Explorateur {
     this.racine.add(corps)
     this.mixer = new THREE.AnimationMixer(corps)
     this.actions.clear()
+    this.clipsBalade = anims
     for (const c of anims) this.actions.set(c.name, this.mixer.clipAction(c))
     this.courante = ''
-    this.geste = null
+    this.gesteBalade = null
+    this.osMain = os('handslotr') ?? null
+    this.osBras = os('upperarmr') ?? null
+    this.osPoignet = os('wristr') ?? null
+    this.osTronc = ['spine', 'chest', 'head'].map(n => os(n)).filter((o): o is THREE.Object3D => !!o)
+    this.jeux = []
+    this.combatPret = false
+    if (this.armee) this.preparerCombat()
     this.cape.reposer()
   }
 
@@ -171,6 +240,9 @@ export class Explorateur {
     this.corps.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.geometry.dispose(); m.skeleton.dispose() } })
     this.racine.remove(this.corps)
     this.corps = null
+    this.osMain = this.osBras = this.osPoignet = null
+    this.bruts.clear()
+    this.osTronc = []
   }
 
   private jouer(nom: string, vitesse = 1, fondu = 0.18, boucle = true) {
@@ -191,9 +263,186 @@ export class Explorateur {
   faire(nom: string, vitesse = 1) {
     const c = this.actions.get(nom)?.getClip()
     if (!c) return
+    if (this.armee && this.combatPret) { this.lancer(this.actions.get(nom)!, null, (c.duration - 0.1) / vitesse, 0, 0, 0, c.duration - 0.1, false); return }
     if (this.courante === nom) this.courante = ''
     this.jouer(nom, vitesse, 0.15, false)
-    this.geste = { nom, fin: this.temps + c.duration / vitesse - 0.1 }
+    this.gesteBalade = { nom, fin: this.temps + c.duration / vitesse - 0.1 }
+  }
+
+  /* ── combat : armes en main, gestes, visée (rien de tout cela ne tourne en balade) ── */
+
+  /** Charge les animations de combat à la demande et active les gestes ; `false` rend la balade telle quelle. */
+  async armer(oui: boolean) {
+    if (!oui) {
+      if (!this.armee) return
+      this.armee = false
+      this.vise = false
+      this.finCombat()
+      return
+    }
+    this.armee = true
+    const c = await chargerCombat().catch(e => { this.armee = false; throw e })
+    if (!this.armee || this.libre) return
+    this.combatClips = c
+    if (this.mixer && !this.combatPret) this.preparerCombat()
+  }
+  /** Arme tirée : la cape glisse sur l'épaule gauche, le bras droit s'écarte et montre l'arme. */
+  enGarde: TypeArme | null = null
+  private posture: TypeArme | null = null
+  private garde = 0
+  private combatClips: THREE.AnimationClip[] | null = null
+  private clipsBalade: THREE.AnimationClip[] = []
+
+  /** Os `handslot.r` de la silhouette chargée : c'est là que l'arme est tenue. */
+  get main() { return this.osMain }
+  get enGeste() { return this.jeux.some(j => j.e < j.duree || j.tenue) }
+
+  /** Crée les versions « haut du corps » et « jambes » des animations, pour la silhouette chargée. */
+  private preparerCombat() {
+    if (!this.mixer || !this.combatClips) return
+    const m = this.mixer
+    const garder = (c: THREE.AnimationClip, suffixe: string, test: (nom: string) => boolean) => new THREE.AnimationClip(c.name + suffixe, c.duration, c.tracks.filter(t => test(t.name)))
+    for (const c of this.combatClips) {
+      if (!this.actions.has(c.name)) this.actions.set(c.name, m.clipAction(c)) // 'Spellcast_Raise' existe déjà en balade
+      this.actions.set(c.name + '#haut', m.clipAction(garder(c, '#haut', n => !BAS.test(n))))
+    }
+    for (const n of LOCO) { const c = this.actions.get(n)?.getClip(); if (c) this.actions.set(n + '#bas', m.clipAction(garder(c, '#bas', n => BAS.test(n)))) }
+    // toutes les actions tournent en permanence, leur poids et leur temps sont réglés à la main chaque image
+    m.stopAllAction()
+    for (const a of this.actions.values()) { a.timeScale = 0; a.weight = 0; a.setLoop(THREE.LoopRepeat, Infinity); a.reset().play() }
+    this.poidsLoco.clear(); this.phaseLoco.clear()
+    this.courante = ''
+    this.combatPret = true
+  }
+
+  /** Retour à la balade : les actions reprennent leur régime d'origine. */
+  private finCombat() {
+    this.defaireRetouches()
+    this.jeux = []
+    this.abattu = false
+    this.combatPret = false
+    if (!this.mixer) return
+    // on repart des seules actions de la balade, comme à l'arrivée de la silhouette
+    this.mixer.stopAllAction()
+    for (const a of this.actions.values()) this.mixer.uncacheAction(a.getClip())
+    this.actions.clear()
+    for (const c of this.clipsBalade) this.actions.set(c.name, this.mixer.clipAction(c))
+    this.courante = ''
+  }
+
+  private lancer(plein: THREE.AnimationAction, haut: THREE.AnimationAction | null, duree: number, impact: number, debut: number, pic: number, fin: number, tout: boolean, tenue = false) {
+    for (const j of this.jeux) if (!j.supplante) j.supplante = 1e-6 // l'ancien geste s'efface pendant que le nouveau entre
+    this.jeux.push({ plein, haut, e: 0, duree: Math.max(0.05, duree), impact, debut, pic, fin, tout, tenue, supplante: 0, env: 0 })
+  }
+
+  /** Joue un geste calé sur `duree` secondes : le coup porte à l'instant annoncé par les règles. */
+  geste(nom: Geste, duree: number) {
+    if (!this.combatPret || this.abattu) return
+    const s = GESTES[nom], plein = this.actions.get(s.clip), haut = this.actions.get(s.clip + '#haut')
+    if (!plein || !haut) return
+    this.lancer(plein, s.tout ? null : haut, duree, s.impact ? Math.min(s.impact(), duree * 0.9) : 0, s.debut ?? 0, s.pic, s.fin, !!s.tout)
+  }
+
+  /** Haut du corps en visée ; `tangage` > 0 : le regard monte. */
+  viser(oui: boolean, tangage: number) { this.vise = oui; this.tangage = tangage }
+
+  /** Défaite : le corps tombe et reste à terre jusqu'à `relever`. */
+  tomber() {
+    const a = this.actions.get('Death_A'), h = this.actions.get('Death_A#haut')
+    if (!this.combatPret || !a || !h) return
+    this.abattu = false
+    this.lancer(a, null, 0.7, 0, 0, 0, a.getClip().duration, true, true)
+    this.abattu = true
+  }
+  /** Retour au portail : se relève. */
+  relever() {
+    const a = this.actions.get('Lie_StandUp')
+    if (!this.combatPret || !a) return
+    this.abattu = false
+    this.lancer(a, null, 1.6, 0, 0, 0, 1.6, true)
+  }
+
+  /** Mélange des animations, image par image : marche et gestes sur des os différents, sans couper personne. */
+  private majCombat(dt: number, allure: Allure, rythme: number) {
+    const k = 1 - Math.exp(-12 * dt)
+    this.mouv += ((allure === 'repos' ? 0 : 1) - this.mouv) * k
+    this.viseV += ((this.vise ? 1 : 0) - this.viseV) * k
+
+    // chronologie des gestes : temps réel -> temps d'animation, le pic de l'animation tombant sur l'impact
+    let SF = 0, SH = 0
+    for (const j of this.jeux) {
+      j.e += dt
+      const fond = j.tenue ? 1 : THREE.MathUtils.clamp((j.duree - j.e) / Math.min(0.16, j.duree * 0.35), 0, 1)
+      const entree = Math.min(1, j.e / Math.min(0.07, j.duree * 0.3))
+      if (j.supplante) j.supplante += dt
+      j.env = Math.min(entree, fond) * (j.supplante ? Math.max(0, 1 - j.supplante / 0.09) : 1)
+      const t = j.impact > 0
+        ? (j.e < j.impact ? j.debut + (j.e / j.impact) * (j.pic - j.debut) : j.pic + ((j.e - j.impact) / Math.max(0.01, j.duree - j.impact)) * (j.fin - j.pic))
+        : j.debut + (j.e / j.duree) * (j.fin - j.debut)
+      const temps = Math.min(Math.max(t, 0), j.plein.getClip().duration - 1e-3)
+      j.plein.time = temps
+      if (j.haut) j.haut.time = temps
+      const wf = j.env * (j.tout ? 1 : 1 - this.mouv) // sans version « haut », le geste s'efface dès qu'on marche
+      const wh = j.haut && !j.tout ? j.env * this.mouv : 0
+      j.plein.weight = wf
+      if (j.haut) j.haut.weight = wh
+      SF += wf; SH += wh
+    }
+    this.jeux = this.jeux.filter(j => j.env > 0 || (j.e < j.duree + 0.2 && !j.supplante) || j.tenue && !j.supplante || (j.supplante > 0 && j.supplante < 0.09))
+    const env = Math.min(1, SF + SH), wa = this.viseV * (1 - env)
+    const visee = this.actions.get('2H_Ranged_Aiming#haut')
+    if (visee) {
+      this.phaseVisee = (this.phaseVisee + dt) % Math.max(0.1, visee.getClip().duration - 0.05)
+      visee.time = this.phaseVisee
+      visee.weight = wa
+    }
+
+    // marche, course, saut : une version complète et une version des jambes seules
+    const voulu = CLIPS[allure], U = Math.min(1, SF + SH + wa)
+    for (const nom of LOCO) {
+      const a = this.actions.get(nom), b = this.actions.get(nom + '#bas')
+      if (!a || !b) continue
+      const cible = nom === voulu
+      let w = this.poidsLoco.get(nom) ?? (nom === 'Idle' ? 1 : 0)
+      if (cible) this.rythmeLoco.set(nom, rythme)
+      if (cible && w < 0.003) this.phaseLoco.set(nom, 0)
+      w += ((cible ? 1 : 0) - w) * (1 - Math.exp(-(allure === 'saut' ? 20 : 12) * dt))
+      this.poidsLoco.set(nom, w)
+      const d = a.getClip().duration, ph = ((this.phaseLoco.get(nom) ?? 0) + dt * (this.rythmeLoco.get(nom) ?? 1)) % d
+      this.phaseLoco.set(nom, ph)
+      a.time = b.time = ph
+      a.weight = w * (1 - U)
+      b.weight = w * (SH + wa)
+    }
+    this.defaireRetouches()
+    this.mixer?.update(dt)
+
+    // garde : vue de dos, une lame pointée droit devant serait invisible. Le bras s'écarte et l'arme se montre de profil.
+    const g = this.garde * (1 - env) * (1 - this.viseV) * (1 - 0.5 * this.mouv)
+    if (g > 0.01 && this.osBras && this.osPoignet) {
+      if (this.posture === 'lame') { this.tournerOs(this.osBras, AXE_Y, -0.95 * g); this.tournerOs(this.osBras, AXE_Z, -0.3 * g) }
+      if (this.posture === 'baton') { this.tournerOs(this.osBras, AXE_Z, -0.32 * g); this.tournerOs(this.osPoignet, AXE_X, -1.2 * g) }
+    }
+    // visée : le tronc suit la hauteur du regard
+    if (this.viseV > 0.01 && this.osTronc.length) {
+      const part = [0.3, 0.45, 0.25]
+      // autour de l'axe du corps : le tireur se tient de profil, autour du sien il se plierait sur le côté
+      const a = THREE.MathUtils.clamp(-this.tangage, -0.6, 0.6) * this.viseV
+      this.osTronc.forEach((o, i) => this.tournerOs(o, AXE_X, a * (part[i] ?? 0.2)))
+    }
+  }
+
+  /** Orientations laissées par l'animation, avant nos retouches. Le mélangeur n'écrit un os que si sa valeur change :
+      sans remise à l'état d'avant, une pose immobile garderait la retouche et l'ajouterait à elle-même à chaque image. */
+  private bruts = new Map<THREE.Object3D, THREE.Quaternion>()
+  private defaireRetouches() { for (const [o, q] of this.bruts) o.quaternion.copy(q); this.bruts.clear() }
+
+  /** Tourne un os autour d'un axe du corps, et non du sien. */
+  private tournerOs(o: THREE.Object3D, axe: THREE.Vector3, angle: number) {
+    if (!this.bruts.has(o)) this.bruts.set(o, o.quaternion.clone())
+    Q_PARENT.identity()
+    for (let p = o.parent; p && p !== this.racine; p = p.parent) Q_PARENT.premultiply(p.quaternion)
+    o.quaternion.premultiply(Q_PARENT).premultiply(Q_TANGAGE.setFromAxisAngle(axe, angle)).premultiply(Q_PARENT.invert())
   }
 
   teleporter(p: THREE.Vector3, cap: number) {
@@ -208,12 +457,16 @@ export class Explorateur {
   maj(dt: number, allure: Allure, v: THREE.Vector3, auSol: boolean, sol: (x: number, z: number) => number) {
     this.temps += dt
     const vh = Math.hypot(v.x, v.z)
-    if (this.geste && (allure !== 'repos' || this.temps > this.geste.fin)) this.geste = null
-    if (!this.geste) {
-      const rythme = allure === 'marche' ? vh / 3.1 : allure === 'course' ? vh / 7.2 : 1
-      this.jouer(CLIPS[allure], Math.max(0.5, rythme), allure === 'saut' ? 0.1 : 0.2)
+    const rythme = allure === 'marche' ? vh / 3.1 : allure === 'course' ? vh / 7.2 : 1
+    const garde = this.garde + ((this.armee && this.enGarde && allure !== 'plane' ? 1 : 0) - this.garde) * (1 - Math.exp(-5 * dt))
+    this.garde = garde < 0.002 ? 0 : garde > 0.998 ? 1 : garde
+    if (this.enGarde) this.posture = this.enGarde
+    if (this.armee && this.combatPret) this.majCombat(dt, allure, Math.max(0.5, rythme))
+    else {
+      if (this.gesteBalade && (allure !== 'repos' || this.temps > this.gesteBalade.fin)) this.gesteBalade = null
+      if (!this.gesteBalade) this.jouer(CLIPS[allure], Math.max(0.5, rythme), allure === 'saut' ? 0.1 : 0.2)
+      this.mixer?.update(dt)
     }
-    this.mixer?.update(dt)
 
     // inclinaison : en avant en plané, sur le côté dans les virages
     const tourne = Math.atan2(Math.sin(this.cap - this.dernierCap), Math.cos(this.cap - this.dernierCap)) / Math.max(dt, 1e-3)
@@ -237,7 +490,7 @@ export class Explorateur {
         this.poserPas(this.position.x + c, this.position.z + s, this.position.y)
       }
     }
-    if (this.buste && this.bassin) this.cape.maj(dt, this.temps, this.buste, this.bassin, sol, allure === 'plane' ? 1 : allure === 'glisse' ? 0.45 : 0)
+    if (this.buste && this.bassin) this.cape.maj(dt, this.temps, this.buste, this.bassin, sol, allure === 'plane' ? 1 : allure === 'glisse' ? 0.45 : 0, this.garde)
     this.trainee.maj(dt, this.temps, this.position, vh, allure)
   }
 
@@ -258,7 +511,7 @@ export class Explorateur {
 }
 
 /* ── masques, dans le repère de l'os « head » (face vers +z, tête d'environ 1 unité) ── */
-function formerMasque(type: string): THREE.BufferGeometry {
+export function formerMasque(type: string): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], lum: number[] = []
   const ajouter = (g: THREE.BufferGeometry, l: number) => {
     const s = g.index ? g.toNonIndexed() : g
@@ -375,8 +628,8 @@ class Trainee {
     h.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NG * 3), 3).setUsage(THREE.DynamicDrawUsage))
     h.setAttribute('aNe', new THREE.BufferAttribute(new Float32Array(NG).fill(-99), 1).setUsage(THREE.DynamicDrawUsage))
     this.grains = new THREE.Points(h, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTemps: u.uTemps, uC: { value: new THREE.Color() } },
-      vertexShader: 'attribute float aNe; uniform float uTemps; varying float vA; void main() { float a = (uTemps - aNe) / 2.6; vA = a < 1.0 ? (1.0 - a) * (1.0 - a) : 0.0; vec3 p = position + vec3(sin(aNe * 91.0 + a * 3.0), a * 1.6, cos(aNe * 57.0 + a * 3.0)) * 0.35 * a; vec4 mv = viewMatrix * vec4(p, 1.0); gl_PointSize = vA > 0.0 ? clamp(50.0 / max(0.5, -mv.z), 1.5, 16.0) : 0.0; gl_Position = projectionMatrix * mv; }',
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTemps: u.uTemps, uHauteur: u.uHauteur, uC: { value: new THREE.Color() } },
+      vertexShader: 'attribute float aNe; uniform float uTemps, uHauteur; varying float vA; void main() { float a = (uTemps - aNe) / 2.6; vA = a < 1.0 ? (1.0 - a) * (1.0 - a) : 0.0; vec3 p = position + vec3(sin(aNe * 91.0 + a * 3.0), a * 1.6, cos(aNe * 57.0 + a * 3.0)) * 0.35 * a; vec4 mv = viewMatrix * vec4(p, 1.0); gl_PointSize = vA > 0.0 ? clamp(0.046 * uHauteur / max(0.5, -mv.z), 1.5, 0.015 * uHauteur) : 0.0; gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform vec3 uC; varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4((uC + 0.15) * vA * pow(max(0.0, 1.0 - d), 2.0) * 0.7, 1.0); }',
     }))
     this.grains.frustumCulled = false

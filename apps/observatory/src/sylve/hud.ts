@@ -6,8 +6,8 @@ import type { Monde, Souvenir } from './monde'
 import { CATALOGUE, type Apparence, type Progression, type Reglages } from './progression'
 import { NIVEAU_EAU } from './terrain'
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-const svg = (d: string, t = 18) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+export const svg = (d: string, t = 18) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 const IC = {
   croix: svg('<path d="M18 6 6 18M6 6l12 12"/>', 16),
   carte: svg('<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2Z M9 4v14M15 6v14"/>'),
@@ -19,9 +19,14 @@ const IC = {
 }
 
 /** Nom de la touche selon l'appareil utilisé. */
-const NOMS: Record<Action, [string, string]> = { saut: ['Espace', 'A'], agir: ['E', 'X'], glisser: ['F', 'B'], carte: ['M', 'Select'], appel: ['C', 'Y'], atelier: ['P', '↑'], retour: ['Échap', 'Start'] }
+export const NOMS: Record<Action, [string, string]> = {
+  saut: ['Espace', 'A'], agir: ['E', 'X'], glisser: ['F', 'B'], carte: ['M', 'Select'], appel: ['C', 'Y'], atelier: ['P', '↑'], retour: ['Échap', 'Start'],
+  carnet: ['J', '←'], attaque: ['Clic gauche', 'RB'], pouvoir: ['Clic droit', 'RT'], esquive: ['A', 'LB'], viser: ['R', 'LT'], arme1: ['1', '→'], arme2: ['2', '→'], arme3: ['3', '→'], armeSuivante: ['', '→'],
+}
+// l'esquive se lit par position : on affiche la lettre réelle du clavier (A en AZERTY, Q en QWERTY)
+void (navigator as { keyboard?: { getLayoutMap?(): Promise<Map<string, string>> } }).keyboard?.getLayoutMap?.().then(m => { NOMS.esquive[0] = (m.get('KeyQ') ?? 'a').toUpperCase() }).catch(() => {})
 
-export interface Invite { action: Action; texte: string; jauge?: number }
+export interface Invite { action: Action | null; texte: string; jauge?: number } // sans action : simple information
 export interface Gestes {
   reprendre(): void
   quitter(souvenir?: string): void
@@ -34,7 +39,11 @@ export interface Gestes {
   reglages(r: Reglages): void
   bouton(a: Action, enfonce: boolean): void
 }
-export type Panneau = 'lecture' | 'carte' | 'atelier' | 'pause' | null
+export type Panneau = 'lecture' | 'carte' | 'atelier' | 'pause' | 'titre' | 'dialogue' | 'carnet' | 'epreuve' | null
+/** Objectif montré sur la carte et la boussole. */
+export interface ReperePose { x: number; y: number; z: number }
+/** Ce que l'aventure ajoute au panneau de pause. */
+export interface ExtraPause { aide(manette: boolean): [string, string][]; html(): string; brancher(p: HTMLElement): void }
 
 export class Hud {
   readonly racine = document.createElement('div')
@@ -46,6 +55,8 @@ export class Hud {
   private cleInvites = ''
   private minuteur = 0
   private dernierFocus: HTMLElement | null = null
+  reperes: readonly ReperePose[] = []
+  extraPause: ExtraPause | null = null // aventure seulement
   private jetonLecture = 0 // identifie la lecture en cours : une réponse en retard ne doit pas toucher un autre panneau
 
   constructor(private prog: Progression, private g: Gestes) {
@@ -82,6 +93,10 @@ export class Hud {
       if (e.detail) b.blur()
       ;({ carte: this.g.ouvrirCarte, atelier: this.g.ouvrirAtelier, pause: this.g.ouvrirPause })[b.dataset.ouvre as 'carte']()
     }))
+    this.brancher(r)
+  }
+  /** Boutons tactiles : chacun appuie et relâche l'action qu'il porte. */
+  brancher(r: HTMLElement) {
     r.querySelectorAll<HTMLButtonElement>('[data-a]').forEach(b => {
       const a = b.dataset.a as Action
       b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); this.g.bouton(a, true) })
@@ -97,7 +112,7 @@ export class Hud {
     this.racine.classList.toggle('tactile', s === 'tactile')
     this.cleInvites = ''
   }
-  private touche(a: Action) { return this.source === 'manette' ? NOMS[a][1] : NOMS[a][0] }
+  touche(a: Action) { return this.source === 'manette' ? NOMS[a][1] : NOMS[a][0] }
 
   /* ── état permanent ── */
   entrer(m: Monde) {
@@ -120,16 +135,22 @@ export class Hud {
     z.style.setProperty('--c', regionColor(comp))
   }
   annoncer(comp: string, n: number) {
-    const a = this.q('.sy-annonce'), r = REGIONS[comp]
-    a.innerHTML = `<em>Zone découverte</em><strong style="--c:${regionColor(comp)}">${r.title}</strong><span>${r.region} · ${n ? `${n.toLocaleString('fr-FR')} souvenir${n > 1 ? 's' : ''}` : 'encore endormie'}</span>`
+    const r = REGIONS[comp]
+    this.banniere('Zone découverte', r.title, `${r.region} · ${n ? `${n.toLocaleString('fr-FR')} souvenir${n > 1 ? 's' : ''}` : 'encore endormie'}`, regionColor(comp))
+  }
+  /** Grand titre qui passe au centre de l'écran. */
+  banniere(sur: string, titre: string, sous: string, couleur: string) {
+    const a = this.q('.sy-annonce')
+    a.innerHTML = `<em>${esc(sur)}</em><strong style="--c:${couleur}">${esc(titre)}</strong><span>${esc(sous)}</span>`
     a.classList.remove('joue')
     void a.offsetWidth // relance l'animation
     a.classList.add('joue')
   }
   noter(t: string) {
-    const n = document.createElement('div')
+    const z = this.q('.sy-notes'), n = document.createElement('div')
+    for (const d of [...z.children]) if (d.textContent === t) d.remove() // la même note ne s'empile pas
     n.textContent = t
-    this.q('.sy-notes').append(n)
+    z.append(n)
     setTimeout(() => n.remove(), 5200)
   }
 
@@ -138,7 +159,7 @@ export class Hud {
     const z = this.q('.sy-invites')
     if (cle !== this.cleInvites) {
       this.cleInvites = cle
-      z.innerHTML = l.map(i => `<div><kbd>${this.touche(i.action)}</kbd><span>${esc(i.texte)}</span></div>`).join('')
+      z.innerHTML = l.map(i => `<div${i.action ? '' : ' class="info"'}>${i.action ? `<kbd>${this.touche(i.action)}</kbd>` : ''}<span>${esc(i.texte)}</span></div>`).join('')
     }
     l.forEach((i, k) => (z.children[k] as HTMLElement).style.setProperty('--j', `${(i.jauge ?? 0) * 100}%`))
   }
@@ -164,7 +185,7 @@ export class Hud {
   }
 
   /* ── panneaux ── */
-  private ouvrir(p: Exclude<Panneau, null>, titre: string, html: string) {
+  ouvrir(p: Exclude<Panneau, null>, titre: string, html: string) {
     if (!this.panneau) this.dernierFocus = document.activeElement as HTMLElement | null
     this.panneau = p
     const s = this.q('.sy-panneau')
@@ -178,6 +199,12 @@ export class Hud {
     s.querySelector('[data-fermer]')!.addEventListener('click', () => this.g.reprendre())
     ;(s.querySelector<HTMLElement>('[data-premier]') ?? s.querySelector<HTMLElement>('[data-fermer]'))!.focus({ preventScroll: true })
     return s
+  }
+  /** Déplace la sélection parmi les commandes du panneau ouvert (manette, flèches). */
+  naviguer(sens: number) {
+    const l = [...this.q('.sy-panneau').querySelectorAll<HTMLElement>('button:not(:disabled), input, select')].filter(e => e.offsetParent)
+    const i = l.indexOf(document.activeElement as HTMLElement)
+    l[(i + sens + l.length) % l.length]?.focus()
   }
   fermer() {
     clearInterval(this.minuteur)
@@ -220,19 +247,21 @@ export class Hud {
     const k = (a: string, b: string) => `<div><dt>${a}</dt><dd>${b}</dd></div>`
     const man = this.source === 'manette', tac = this.source === 'tactile'
     const p = this.ouvrir('pause', premiere ? 'La Sylve Synaptique' : 'Pause', `
-      ${premiere ? '<p>Chaque plante est un souvenir. Réveillez les graines endormies, glissez le long des filaments et découvrez les dix zones de chaque cerveau.</p>' : ''}
+      ${premiere && !this.extraPause ? '<p>Chaque plante est un souvenir. Réveillez les graines endormies, glissez le long des filaments et découvrez les dix zones de chaque cerveau.</p>' : ''}
       <dl>${tac ? k('Pouce gauche', 'marcher, courir en poussant plus loin') + k('Pouce droit', 'regarder') + k('Saut maintenu', 'planer')
         : man ? k('Stick gauche', 'se déplacer') + k('Gâchette droite', 'courir') + k('A', 'sauter, maintenir pour planer') + k('X', 'lire ou réveiller') + k('B', 'glisser sur un filament') + k('Y', 'le compagnon montre une graine')
-        : k('ZQSD ou flèches', 'se déplacer') + k('Maj', 'courir') + k('Souris', 'regarder, molette pour la distance') + k('Espace', 'sauter, maintenir pour planer') + k('E', 'lire ou réveiller') + k('F', 'glisser sur un filament') + k('C', 'le compagnon montre une graine') + k('M / P', 'carte / atelier')}</dl>
+        : k('ZQSD ou flèches', 'se déplacer') + k('Maj', 'courir') + k('Souris', 'regarder, molette pour la distance') + k('Espace', 'sauter, maintenir pour planer') + k('E', 'lire ou réveiller') + k('F', 'glisser sur un filament') + k('C', 'le compagnon montre une graine') + k('M / P', 'carte / atelier')}${this.extraPause && !tac ? this.extraPause.aide(man).map(l => k(...l)).join('') : ''}</dl>
       <div class="sy-regl">
         <label>Sensibilité <input type="range" min="0.3" max="2.2" step="0.1" value="${r.sensibilite}" data-r="sensibilite"></label>
         <label>Qualité <select data-r="qualite">${(['auto', 'basse', 'moyenne', 'haute'] as const).map(q => `<option value="${q}"${q === r.qualite ? ' selected' : ''}>${{ auto: 'Automatique', basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' }[q]}</option>`).join('')}</select></label>
         <label><input type="checkbox" data-r="inverserY"${r.inverserY ? ' checked' : ''}> Inverser l’axe vertical</label>
       </div>
+      ${this.extraPause?.html() ?? ''}
       ${premiere ? '' : `<p class="sy-vide">Au total, ${n(t.graines, 'graine réveillée', 'graines réveillées')}, ${n(t.lus, 'souvenir lu', 'souvenirs lus')}, ${n(t.cerveaux, 'cerveau visité', 'cerveaux visités')} et ${n(t.glisses, 'glissade', 'glissades')}. La progression reste dans ce navigateur.</p>`}
       <div class="sy-actions"><button type="button" class="plein" data-reprendre data-premier>${premiere ? 'Entrer dans la Sylve' : 'Reprendre'}</button><button type="button" data-quitter>Retour à l’Observatoire</button></div>`)
     p.querySelector('[data-reprendre]')!.addEventListener('click', () => this.g.reprendre())
     p.querySelector('[data-quitter]')!.addEventListener('click', () => this.g.quitter())
+    this.extraPause?.brancher(p)
     p.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-r]').forEach(i => i.addEventListener('input', () => {
       if (i.dataset.r === 'sensibilite') r.sensibilite = +i.value
       else if (i.dataset.r === 'qualite') r.qualite = i.value as Reglages['qualite']
@@ -260,7 +289,7 @@ export class Hud {
 
   carte(joueur: THREE.Vector3, cap: number) {
     const m = this.monde!, vues = this.prog.ensemble('zones', m.agent)
-    const p = this.ouvrir('carte', `Carte de ${m.agent}`, `<div class="sy-plan"><canvas width="900" height="900"></canvas><div></div></div><p class="sy-vide">Choisissez une zone découverte pour vous y rendre. Les points creux sont des graines endormies.</p>`)
+    const p = this.ouvrir('carte', `Carte de ${m.agent}`, `<div class="sy-plan"><canvas width="900" height="900"></canvas><div></div></div><p class="sy-vide">Choisissez une zone découverte pour vous y rendre. Les points creux sont des graines endormies.${this.reperes.length ? ' Le losange doré marque votre objectif.' : ''}</p>`)
     const c = p.querySelector('canvas')!.getContext('2d')!, R = m.terrain.rayon * 1.02, e = 450 / R
     const dessin = () => {
       c.setTransform(1, 0, 0, 1, 0, 0)
@@ -284,6 +313,7 @@ export class Hud {
       }
       c.globalAlpha = 1
       for (const q of m.portails) { c.strokeStyle = q.couleur; c.lineWidth = 3; c.beginPath(); c.arc(450 + q.x * e, 450 + q.z * e, 7, 0, 7); c.stroke() }
+      for (const q of this.reperes) losange(c, 450 + q.x * e, 450 + q.z * e, 12)
       c.restore()
       fleche(c, 450 + joueur.x * e, 450 + joueur.z * e, cap, 15)
     }
@@ -328,11 +358,23 @@ export class Hud {
       c.fillStyle = '#fff'
       c.beginPath(); c.arc(joueur.x + dx * k, joueur.z + dz * k, 1.5, 0, 7); c.fill()
     }
+    for (const q of this.reperes) {
+      // un objectif lointain reste visible au bord du cadran
+      const dx = q.x - joueur.x, dz = q.z - joueur.z, k = Math.min(1, (portee - 4) / Math.max(Math.hypot(dx, dz), 1))
+      losange(c, joueur.x + dx * k, joueur.z + dz * k, 2.4)
+    }
     fleche(c, joueur.x, joueur.z, cap, 2.6)
     c.restore()
   }
 
   dispose() { clearInterval(this.minuteur); this.racine.remove() }
+}
+
+/** Objectif de quête : losange doré, la seule forme de cette couleur. */
+function losange(c: CanvasRenderingContext2D, x: number, z: number, t: number) {
+  c.beginPath(); c.moveTo(x, z - t); c.lineTo(x + t * 0.72, z); c.lineTo(x, z + t); c.lineTo(x - t * 0.72, z); c.closePath()
+  c.fillStyle = '#ffd36a'; c.strokeStyle = '#1a1204'; c.lineWidth = t * 0.22
+  c.fill(); c.stroke()
 }
 
 function fleche(c: CanvasRenderingContext2D, x: number, z: number, cap: number, t: number) {

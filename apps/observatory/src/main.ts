@@ -5,6 +5,7 @@ import { Nebula, type PickResult } from './nebula'
 import { Minimap } from './minimap'
 import { chargerAnatomie } from './rendu/cortex'
 import type { ModeQualite } from './rendu/qualite'
+import type { Mode } from './sylve/aventure/types'
 import {
   iconArrowLeft,
   iconArrowRight,
@@ -1134,11 +1135,11 @@ function wireSettings() {
 
 /* ── mode exploration : la Sylve ── */
 let fermerSylve: (() => void) | null = null
-async function entrerSylve(agent: string, souvenir: string | null = null) {
+async function entrerSylve(agent: string, souvenir: string | null = null, mode: Mode | null = null) {
   if (!overview || !nebula || document.body.classList.contains('en-sylve')) return
   document.body.classList.add('en-sylve')
   nebula.pause()
-  history.replaceState(null, '', `#sylve=${encodeURIComponent(agent)}`) // un rechargement ramène ici
+  history.replaceState(null, '', `#sylve=${encodeURIComponent(agent)}${mode ? `&mode=${mode}` : ''}`) // un rechargement ramène ici
   const revenir = () => {
     fermerSylve?.()
     fermerSylve = null
@@ -1152,6 +1153,7 @@ async function entrerSylve(agent: string, souvenir: string | null = null) {
     fermerSylve = await ouvrirSylve({
       agent,
       souvenir,
+      mode, // absent : l'écran d'entrée propose balade ou aventure
       cerveaux: overview.brains.map(b => ({ agent: b.agent_id, total: b.total })),
       couleur: a => {
         // teinte de la région la plus fournie, comme dans la constellation
@@ -1271,8 +1273,8 @@ async function boot() {
     veil.classList.add('gone')
     minimap?.render()
 
-    // appliquer éventuel lien profond (#brain=...&mem=... ou #sylve=...)
-    const versSylve = new URLSearchParams(hashInitial).get('sylve')
+    // appliquer éventuel lien profond (#brain=...&mem=... ou #sylve=...&mode=...)
+    const demande = new URLSearchParams(hashInitial), versSylve = demande.get('sylve'), mode = demande.get('mode')
     let openedDeepLink = false
     if (initialHash.brain && overview.brains.some(b => b.agent_id === initialHash.brain)) {
       focusBrainUI(initialHash.brain)
@@ -1281,7 +1283,7 @@ async function boot() {
         void openMemory(initialHash.brain, initialHash.mem)
       }
     }
-    if (versSylve && done > 0 && versSylve === initialHash.brain && focused) void entrerSylve(versSylve)
+    if (versSylve && done > 0 && versSylve === initialHash.brain && focused) void entrerSylve(versSylve, null, mode === 'balade' || mode === 'aventure' ? mode : null)
     else if (done > 0 && !openedDeepLink && localStorage.getItem(ONBOARDING_KEY) !== '1') {
       openOnboarding(0)
     }

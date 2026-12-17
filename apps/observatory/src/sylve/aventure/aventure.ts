@@ -1,0 +1,465 @@
+/* Chef d'orchestre du mode Aventure : il relie quêtes, Voix, repères, expérience et interface au monde exploré.
+   Chargé à la demande : en balade, rien de tout cela n'existe. */
+import * as THREE from 'three'
+import { regionColor, type BrainGraph } from '../../api'
+import { Rubans } from '../../rendu/synapses'
+import type { Commandes } from '../commandes'
+import type { UniformesMonde } from '../commun'
+import type { Compagnon } from '../compagnon'
+import type { Explorateur } from '../explorateur'
+import type { Hud, Invite, Panneau, ReperePose } from '../hud'
+import type { Monde, Souvenir } from '../monde'
+import type { Progression } from '../progression'
+import { Combat } from './combat'
+import { InterfaceAventure, pluriel, type Choix } from './interface'
+import type { Partie } from './partie.ts'
+import { accepter, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
+import { influxMax, vieMax, XP } from './regles.ts'
+import { Reperes } from './reperes'
+import { Sons, type Son } from './sons'
+import type { Contexte, Evenement, Nid, Quete, QueteActive } from './types.ts'
+import { Voix } from './voix'
+
+/** Ce que l'aventure peut demander au jeu. */
+export interface Hote {
+  readonly u: UniformesMonde
+  readonly camera: THREE.PerspectiveCamera
+  readonly hud: Hud
+  readonly cmd: Commandes
+  readonly prog: Progression
+  readonly partie: Partie
+  readonly joueur: Explorateur
+  readonly compagnon: Compagnon
+  readonly cerveaux: readonly { agent: string; total: number }[]
+  readonly lacet: number // direction de la caméra
+  readonly tangage: number
+  glisse(): boolean
+  auSol(): boolean
+  secouer(force: number): void
+  pousser(x: number, z: number): void // recul d'un coup reçu
+  reapparaitre(puis: () => void): Promise<void> // retour au dernier portail
+  couleur(agent: string): string
+  charger(agent: string): Promise<BrainGraph>
+  panneau(ouvrir: () => void): void // bloque les commandes et rend la souris
+  fermer(): void
+  lire(s: Souvenir): void
+}
+export interface Occasion { texte: string; agir: (() => void) | null } // null : rien à faire ici, seulement une explication
+
+const MAX_ACTIVES = 5
+const PORTEE_VOIX = 3.4 // mètres
+const OR = '#ffd36a'
+const deAgent = (a: string) => (/^[aeiouyéèêàâîô]/i.test(a) ? `d’${a}` : `de ${a}`)
+const SALUTS = [
+  'Vous revoilà. La Sylve respire mieux quand vous passez.',
+  'Je vous écoutais marcher entre les souvenirs.',
+  'L’Oubli n’a pas dormi. Moi non plus.',
+  'Chaque souvenir lu est une lueur de plus. Continuons.',
+  'Approchez. Il reste tant de choses à sauver.',
+]
+
+export class Aventure {
+  private ui: InterfaceAventure
+  private reperes: Reperes
+  private voix: Voix | null = null
+  private monde: Monde | null = null
+  private graphe!: BrainGraph
+  private parId = new Map<string, Souvenir>()
+  private offres: Quete[] = []
+  private autres: Contexte['autres'] = []
+  private cibles: ReperePose[] = []
+  private fil: { r: Rubans; de: Souvenir } | null = null // filament tiré derrière le joueur
+  private ouvertes = new Set<string>() // épreuves déjà ouvertes d'office
+  private apres: (() => void)[] = [] // à faire quand le panneau se ferme
+  private horloge = 0
+  private ping = 0
+  private attente = 0
+  private finie = false
+  private zoneVue: string | null = null
+  private sons = new Sons()
+  readonly combat: Combat
+  private fin = new AbortController()
+
+  constructor(private h: Hote) {
+    this.ui = new InterfaceAventure(h.hud, h.camera, () => this.carnet())
+    this.reperes = new Reperes(h.u)
+    this.combat = new Combat(h, this.ui, this.sons, { gagner: (n, t) => this.gagner(n, t), emettre: e => this.emettre(e), libere: n => this.libere(n) })
+    this.ui.calme = () => this.combat.danger < 0.12
+    this.regler()
+    // le navigateur n'autorise le son qu'après un geste du joueur
+    this.sons.reveiller()
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => this.sons.reveiller(), { signal: this.fin.signal })
+    document.addEventListener('visibilitychange', () => this.sons.suspendre(document.hidden), { signal: this.fin.signal })
+  }
+  /** Modèles et animations du combat : à attendre avant d'entrer dans un monde. */
+  charger() { return this.combat.charger() }
+  /** Grand titre venu du jeu (zone découverte) : il attend son tour avec ceux de l'aventure. */
+  annoncer(montre: () => void | false) { this.ui.annoncer(montre) }
+  /** Volumes changés dans la pause. */
+  regler() { this.sons.regler(this.d.sons.effets, this.d.sons.ambiance) }
+  son(s: Son) { this.sons.jouer(s) }
+  private get d() { return this.h.partie.d }
+  private get niveau() { return this.h.partie.niveau.niveau }
+  private get agent() { return this.monde!.agent }
+  private get suivie() { return this.d.actives.find(q => q.id === this.d.suivie) ?? null }
+
+  /* ── mondes ── */
+  async entrer(m: Monde, g: BrainGraph) {
+    this.sortir()
+    this.monde = m
+    this.graphe = g
+    this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
+    m.relier(this.d.liens[m.agent] ?? [])
+    this.voix = new Voix(this.h.u, m, new THREE.Color(this.h.couleur(m.agent)))
+    m.scene.add(this.voix.groupe, this.reperes.groupe)
+    this.combat.entrer(m)
+    this.zoneVue = null
+    for (const q of [...this.d.actives]) {
+      const n = reparer(q, g, m.agent, this.combat.nids)
+      if (n) this.h.hud.noter(n)
+      if (q.etape >= q.etapes.length) this.terminer(q) // plus rien à y faire : elle est tenue pour accomplie
+    }
+    if (!this.d.cerveaux.includes(m.agent)) {
+      this.d.cerveaux.push(m.agent)
+      if (this.d.cerveaux.length > 1) this.gagner(XP.cerveau, 'nouveau cerveau')
+    }
+    // les autres cerveaux servent aux quêtes de messager ; un échec de chargement n'empêche rien
+    this.autres = this.h.cerveaux.filter(c => c.agent !== m.agent).map(c => ({ agent: c.agent, graphe: null }))
+    void Promise.all(this.autres.map(async a => { a.graphe = await this.h.charger(a.agent).catch(() => null) })).then(() => { if (this.monde === m) this.renouveler() })
+    this.renouveler()
+    this.h.partie.sauver()
+  }
+
+  /** Retire tout ce que l'aventure a posé dans le monde. */
+  sortir() {
+    this.voix?.dispose()
+    this.voix = null
+    this.combat.sortir()
+    this.reperes.groupe.removeFromParent()
+    this.lacherFil()
+    this.monde?.relier([])
+    this.h.hud.reperes = []
+    this.apres = []
+    this.monde = null
+  }
+
+  /** Première arrivée : la Voix appelle le joueur. */
+  accueillir() {
+    if (this.d.guideVu) return
+    this.d.guideVu = true
+    this.h.partie.sauver()
+    this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Vous m’entendez ? Je suis là, devant vous, au pied du grand tronc. Approchez.')
+  }
+
+  /* ── expérience ── */
+  private gagner(n: number, texte: string) {
+    if (n <= 0) return
+    const avant = this.niveau
+    this.d.xp += n
+    this.ui.gain(`+${n} xp${texte ? ` · ${texte}` : ''}`)
+    const niv = this.niveau
+    if (niv > avant) {
+      this.combat.reposer()
+      this.ui.titre('Vous progressez', `Niveau ${niv}`, `Vie ${vieMax(niv)} · Influx ${influxMax(niv)} · coups plus puissants`, OR, () => this.sons.jouer('niveau'))
+      const p = this.h.joueur.position
+      this.h.joueur.trainee.eclat(p, 70, 1.4)
+      for (let i = 0; i < 4; i++) setTimeout(() => this.h.joueur.poserPas(p.x, p.z, p.y), i * 130)
+      this.offres = [] // un nouveau niveau ouvre d'autres quêtes
+      this.renouveler()
+    }
+    this.h.partie.sauver()
+  }
+
+  /* ── ce que le joueur vient de faire ── */
+  lu(s: Souvenir, nouveau: boolean) {
+    this.sons.jouer('lire')
+    if (nouveau) this.gagner(XP.lire(s.node.i), 'souvenir lu')
+    this.emettre({ type: 'lu', id: s.node.id })
+  }
+  eveille(s: Souvenir) {
+    this.sons.jouer('reveil')
+    this.gagner(XP.eveiller, 'graine réveillée')
+    this.emettre({ type: 'eveille', id: s.node.id, comp: s.comp })
+  }
+  glisse(de: Souvenir, vers: Souvenir) {
+    this.gagner(XP.glisser, '')
+    this.emettre({ type: 'glisse', de: de.node.id, vers: vers.node.id })
+  }
+  zone(comp: string, nouvelle: boolean) {
+    this.zoneVue = comp
+    if (nouvelle) { this.sons.jouer('zone'); this.gagner(XP.zone, 'zone découverte') }
+    this.emettre({ type: 'zone', comp })
+  }
+
+  /** Un nid est vidé : le souvenir qu'il voilait redevient lisible. */
+  private libere(n: Nid) {
+    const s = n.garde ? this.parId.get(n.garde) : undefined
+    this.gagner(XP.nid, 'nid dissipé')
+    if (s) this.h.hud.noter(s.eveille ? 'Un souvenir n’est plus voilé : vous pouvez le lire' : 'Une graine n’est plus voilée : vous pouvez la réveiller')
+  }
+
+  /* ── quêtes ── */
+  private emettre(e: Evenement) { for (const q of [...this.d.actives]) this.appliquer(q, e) }
+  private appliquer(q: QueteActive, e: Evenement) {
+    const a = avancer(q, e, this.agent)
+    if (!a) return
+    if (a.note) this.h.hud.noter(a.note)
+    if (a.finie) this.terminer(q)
+    else if (a.etapeFinie) this.sons.jouer('etape', { hauteur: q.etape })
+    this.h.partie.sauver()
+    this.situer()
+  }
+
+  private terminer(q: QueteActive) {
+    const d = this.d
+    d.actives = d.actives.filter(a => a !== q)
+    d.faites.push(q.id)
+    if (d.suivie === q.id) d.suivie = (d.actives.find(a => a.agent === this.agent) ?? d.actives[0])?.id ?? null
+    const epreuve = q.etapes.some(e => e.type === 'question' || (e.type === 'glisser' && e.mieux > 0)), plus = epreuve && q.bonus ? Math.round(q.xp * XP.sansFaute) : 0
+    this.ui.titre('Quête accomplie', q.titre, `${q.xp + plus} points d’expérience${plus ? `, dont ${plus} pour un sans-faute` : ''}`, q.comp ? regionColor(q.comp) : OR, () => this.sons.jouer('queteFinie'))
+    this.ui.parole(`La Voix ${deAgent(q.agent)}`, q.merci)
+    this.gagner(q.xp + plus, '')
+    this.renouveler()
+  }
+
+  /** Recalcule les quêtes que la Voix peut proposer ici. */
+  private renouveler() {
+    const m = this.monde!
+    this.offres = proposer({
+      agent: m.agent, graphe: this.graphe, autres: this.autres, faites: new Set(this.d.faites), actives: this.d.actives,
+      eveilles: this.h.prog.ensemble('eveilles', m.agent), lus: this.h.prog.ensemble('lus', m.agent), nids: this.combat.nids, niveau: this.niveau, maintenant: Date.now(),
+    })
+    this.voix?.appeler(this.offres.length > 0 && this.d.actives.length < MAX_ACTIVES)
+    this.situer()
+  }
+
+  private accepter(q: Quete) {
+    const a = accepter(q)
+    avancer(a, { type: 'parle' }, this.agent) // une quête qui commence par « parler à la Voix » : c'est ce que l'on fait
+    this.d.actives.push(a)
+    this.d.suivie = a.id
+    this.sons.jouer('queteAcceptee')
+    this.h.partie.sauver()
+    this.renouveler()
+  }
+
+  /* ── la Voix ── */
+  private parler() {
+    const d = this.d, agent = this.agent, n = this.graphe.nodes.length, premiere = !d.rencontres.includes(agent)
+    this.ui.taire()
+    this.emettre({ type: 'parle' })
+    const q = d.actives.find(a => a.agent === agent && a.etapes[a.etape].type === 'question')
+    if (q) { this.epreuve(q); return }
+    let texte = SALUTS[Math.floor(Math.random() * SALUTS.length)]
+    if (premiere) {
+      d.rencontres.push(agent)
+      this.h.partie.sauver()
+      texte = d.rencontres.length === 1
+        ? `Vous voilà enfin. Je suis la Voix ${deAgent(agent)} : je parle pour les ${pluriel(n, 'souvenir')} qui poussent ici. L’Oubli gagne la Sylve. Il voile ce que plus personne ne relit, et des créatures naissent dans son ombre. Lisez, reliez, réveillez : chaque souvenir sauvé lui reprend du terrain.`
+        : n < 10 ? `Un visage neuf. Je suis la Voix ${deAgent(agent)}. Nous sommes peu de chose, ${pluriel(n, 'souvenir')} à peine, mais chacun compte et l’Oubli le sait.`
+        : `Un visage neuf. Je suis la Voix ${deAgent(agent)}, gardienne de ${pluriel(n, 'souvenir')}. L’Oubli rôde ici aussi : votre aide sera la bienvenue.`
+    }
+    if (this.offres.length) this.sons.jouer('queteProposee')
+    this.h.panneau(() => this.accueilVoix(texte))
+  }
+  private accueilVoix(texte: string) {
+    const nom = `La Voix ${deAgent(this.agent)}`, plein = this.d.actives.length >= MAX_ACTIVES, choix: Choix[] = []
+    if (plein) texte = `Vous portez déjà ${MAX_ACTIVES} quêtes. Menez-en une à son terme, ou laissez-la depuis votre carnet, et nous reparlerons.`
+    else if (!this.offres.length) texte += ' Tout est calme ici pour l’instant. D’autres Voix vous attendent derrière les portails.'
+    else for (const q of this.offres) choix.push(this.ui.choixDe(q, () => this.presenter(q)))
+    choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
+    this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
+  }
+  private presenter(q: Quete) {
+    this.ui.dialogue(q.titre, q.recit, [
+      { texte: 'Accepter la quête', agir: () => {
+        this.accepter(q)
+        if (q.genre === 'eveil' || !this.offres.length || this.d.actives.length >= MAX_ACTIVES) this.h.fermer()
+        else this.accueilVoix('C’est entendu. Souhaitez-vous emporter autre chose ?')
+      } },
+      { texte: 'Revenir aux autres quêtes', agir: () => this.accueilVoix('Prenez votre temps.') },
+    ], { details: this.ui.detailsDe(q), couleur: q.comp ? regionColor(q.comp) : OR })
+  }
+
+  /** Épreuve : la réponse est prise en compte à la fermeture, même par Échap. */
+  private epreuve(q: QueteActive) {
+    const e = q.etapes[q.etape]
+    if (e.type !== 'question') return
+    this.ouvertes.add(q.id)
+    this.h.panneau(() => this.ui.dialogue(`Épreuve de la Voix ${deAgent(q.agent)}`, e.question, e.choix.map((c, i) => ({
+      texte: c, agir: () => {
+        this.apres.push(() => this.appliquer(q, { type: 'reponse', choix: i }))
+        this.sons.jouer(i === e.bon ? 'bonneReponse' : 'mauvaiseReponse')
+        this.ui.corriger(e.bon, i, i === e.bon ? 'C’est exact.' : 'Ce n’était pas cela. Le souvenir, lui, est sauf.', () => this.h.fermer())
+      },
+    })), { panneau: 'epreuve', couleur: q.comp ? regionColor(q.comp) : OR }))
+  }
+
+  /** Vrai pendant une conversation : la caméra cadre alors la Voix. */
+  get face() { return this.h.hud.panneau === 'dialogue' ? this.voix : null }
+
+  panneauFerme(p: Panneau) {
+    const l = this.apres
+    this.apres = []
+    for (const f of l) f()
+    // après une lecture qui mène à l'épreuve, la Voix interroge sans attendre
+    if (p === 'lecture') this.attente = 0.6
+  }
+
+  /* ── gestes propres à l'aventure ── */
+  /** La Voix est à portée, et mieux placée que cette plante : plus proche, ou davantage en face. */
+  devance(s: Souvenir) {
+    const v = this.voix, { position: p, cap } = this.h.joueur
+    if (!v || v.distance(p) >= PORTEE_VOIX) return false
+    const note = (x: number, z: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1; return d * 1.3 - 0.6 * (dx * Math.sin(cap) + dz * Math.cos(cap)) }
+    return note(v.x, v.z) < note(s.x, s.z)
+  }
+  /** Ce que la touche « agir » fait ici, avant la lecture ordinaire. */
+  occasion(s: Souvenir | null): Occasion | null {
+    if (!s && this.voix && this.voix.distance(this.h.joueur.position) < PORTEE_VOIX) return { texte: `Parler à la Voix ${deAgent(this.agent)}`, agir: () => this.parler() }
+    if (!s) return null
+    if (this.voile(s)) return { texte: 'Voilé par l’Oubli : repoussez les créatures de ce nid', agir: null }
+    if (!s.eveille) return null
+    for (const q of this.d.actives) {
+      const e = q.etapes[q.etape]
+      if (e.type === 'rattacher' && e.vers === s.node.id && q.agent === this.agent && this.parId.get(e.de)?.eveille) return { texte: 'Nouer le filament à ce souvenir', agir: () => this.nouer(e.de, e.vers) }
+      if (e.type === 'confier' && e.cible === s.node.id && e.agent === this.agent) return { texte: 'Confier le savoir que vous portez', agir: () => { this.h.joueur.faire('Use_Item'); this.h.joueur.trainee.eclat(new THREE.Vector3(s.x, s.y + s.haut, s.z), 50, 0.9); this.emettre({ type: 'confie', cible: e.cible }) } }
+    }
+    return null
+  }
+  /** Souvenir caché par un nid encore habité. */
+  voile(s: Souvenir) { return this.combat.voile(s.node.id) }
+  /** Rappel des commandes de combat, le temps des premières rencontres. */
+  conseils(): Invite[] {
+    if (this.d.vaincues > 3 || this.combat.danger < 0.1) return []
+    return [{ action: 'attaque', texte: 'Frapper' }, { action: 'esquive', texte: 'Esquiver' }, { action: 'pouvoir', texte: 'Pouvoir' }, { action: 'viser', texte: 'Verrouiller' }]
+  }
+  private nouer(de: string, vers: string) {
+    const a = this.parId.get(de)!, b = this.parId.get(vers)!, l = (this.d.liens[this.agent] ??= [])
+    l.push([de, vers])
+    this.monde!.relier(l)
+    this.lacherFil()
+    this.h.joueur.faire('Interact')
+    for (const s of [a, b]) this.h.joueur.trainee.eclat(new THREE.Vector3(s.x, s.y + s.haut, s.z), 40, 0.8)
+    this.sons.jouer('lien')
+    this.gagner(XP.rattacher, 'souvenir rattaché')
+    this.emettre({ type: 'rattache', de, vers })
+  }
+
+  /** Filament tiré du souvenir réveillé jusqu'à la main du joueur. */
+  private tirerFil() {
+    const q = this.suivie, e = q?.etapes[q.etape], de = e?.type === 'rattacher' && q!.agent === this.agent ? this.parId.get(e.de) : undefined
+    if (!de?.eveille) { this.lacherFil(); return }
+    if (this.fil?.de !== de) {
+      this.lacherFil()
+      const c = new THREE.Color(regionColor(de.comp)), a = new THREE.Vector3(de.x, de.y + de.haut, de.z)
+      const r = new Rubans([{ a, b: a.clone(), c: a.clone(), ca: c, cb: new THREE.Color(this.h.u.uEclatJoueur.value), ia: -9, ib: -9, poids: 1 }], { segments: 28, largeur: 1, largeurMonde: 0.014, trait: 1.4, vitesse: 13, brume: 0.02, depthTest: true })
+      r.u.uOpacite.value = 0.34
+      r.u.uEcran.value.set(innerWidth, innerHeight)
+      this.monde!.scene.add(r.mesh)
+      this.fil = { r, de }
+    }
+    const p = this.h.joueur.position, g = this.fil!.r.mesh.geometry, d = Math.hypot(p.x - de.x, p.z - de.z)
+    const ecrire = (n: string, x: number, y: number, z: number) => { const t = g.getAttribute(n) as THREE.InstancedBufferAttribute; t.setXYZ(0, x, y, z); t.needsUpdate = true }
+    ecrire('iB', p.x, p.y + 1.15, p.z)
+    ecrire('iC', (p.x + de.x) / 2, Math.max(p.y, de.y) + 2.2 + d * 0.16, (p.z + de.z) / 2)
+  }
+  private lacherFil() {
+    if (!this.fil) return
+    this.fil.r.mesh.removeFromParent()
+    this.fil.r.dispose()
+    this.fil = null
+  }
+
+  /* ── objectifs ── */
+  /** Où aller maintenant : positions de l'étape en cours, la plus proche d'abord. */
+  private situer() {
+    const m = this.monde
+    if (!m) return
+    const q = this.suivie, p = this.h.joueur.position, l: ReperePose[] = [], t = m.terrain
+    const porte = (agent: string | undefined) => { const a = m.portails.find(o => o.agent === agent); if (a) l.push({ x: a.x, y: a.y + 4.4, z: a.z }) }
+    const plante = (s: Souvenir | undefined) => { if (s) l.push({ x: s.x, y: s.y + s.haut * (s.eveille ? 1 : 0.5), z: s.z }) }
+    for (const r of q ? reperes(q, m.agent) : []) switch (r.type) {
+      case 'voix': if (this.voix) l.push({ x: this.voix.x, y: this.voix.groupe.position.y + 2.9, z: this.voix.z }); break
+      case 'souvenir': plante(this.parId.get(r.id)); break
+      case 'graines': for (const s of m.souvenirs) if (!s.eveille && (!r.comp || s.comp === r.comp)) plante(s); break
+      case 'zone': { const a = r.comp === 'reflexes' ? { x: 0, z: 0 } : t.secteur(r.comp).ancre; l.push({ x: a.x, y: t.hauteur(a.x, a.z) + 2, z: a.z }); break }
+      case 'portail': porte(r.agent); break
+      case 'nids': {
+        const nids = this.combat.chercher(r.espece, r.comp)
+        for (const n of nids) l.push({ x: n.x, y: t.hauteur(n.x, n.z) + 2, z: n.z })
+        if (!nids.length) porte(this.autres[0]?.agent) // cerveau trop petit pour abriter un nid : la chasse se fait ailleurs
+        break
+      }
+    }
+    // un lien à nouer se fait en deux temps : réveiller la graine, puis rejoindre l'autre souvenir
+    const e = q?.etapes[q.etape]
+    if (e?.type === 'rattacher' && q!.agent === m.agent) { l.length = 0; plante(this.parId.get(this.parId.get(e.de)?.eveille ? e.vers : e.de)) }
+    const d = (r: ReperePose) => (r.x - p.x) ** 2 + (r.z - p.z) ** 2
+    this.cibles = l.sort((a, b) => d(a) - d(b)).slice(0, 6)
+    this.reperes.poser(this.cibles)
+    if (this.voix) this.voix.visee = l.some(r => r.x === this.voix!.x && r.z === this.voix!.z)
+    this.h.hud.reperes = this.cibles
+    this.ui.suivre(q, q ? compte(q) : null, this.d.actives.length - 1)
+  }
+  /** Objectif le plus proche, pour le compagnon. */
+  get but() { return this.cibles[0] ?? null }
+
+  /* ── carnet ── */
+  carnet() {
+    const d = this.d, m = this.monde!
+    this.h.panneau(() => this.ui.carnet({
+      etat: this.etat(),
+      resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}`,
+      actives: d.actives, suivie: d.suivie, compte,
+      suivre: id => { d.suivie = id; this.h.partie.sauver(); this.situer(); this.h.fermer() },
+      abandonner: id => {
+        d.actives = d.actives.filter(q => q.id !== id)
+        if (d.suivie === id) d.suivie = d.actives[0]?.id ?? null
+        this.h.partie.sauver()
+        this.renouveler()
+        this.carnet()
+      },
+      repondre: id => { const q = d.actives.find(a => a.id === id); if (q) this.epreuve(q) },
+      lus: m.souvenirs.filter(s => s.lu),
+      relire: s => this.h.lire(s),
+    }))
+  }
+  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: vieMax(n.niveau), influx: this.combat.influx, influxMax: influxMax(n.niveau) } }
+
+  /* ── à chaque image ── */
+  /** `occupe` : chargement ou transition, rien ne doit agir. */
+  maj(dt: number, occupe: boolean) {
+    const m = this.monde
+    if (!m || this.finie) return
+    const p = this.h.joueur.position, panneau = this.h.hud.panneau
+    this.combat.maj(dt, occupe || !!panneau)
+    this.sons.ambiance(this.zoneVue, this.combat.danger)
+    this.h.hud.racine.classList.toggle('en-combat', this.combat.danger > 0.12)
+    this.voix?.maj(dt, p, panneau === 'dialogue' || panneau === 'epreuve' || this.ui.parle)
+    this.tirerFil()
+    this.horloge += dt
+    if (this.horloge > 0.3) { this.horloge = 0; this.situer() }
+    const c = this.cibles[0] ?? null, d = c ? Math.hypot(c.x - p.x, c.z - p.z) : 0
+    this.ui.viser(panneau ? null : c, d)
+    this.ui.etat(this.etat())
+    // une onde au sol signale l'objectif quand il est proche
+    this.ping -= dt
+    if (c && d < 26 && d > 2 && this.ping <= 0 && !panneau) { this.ping = 1.7; this.h.joueur.poserPas(c.x, c.z, m.terrain.hauteur(c.x, c.z)) }
+    if (this.attente > 0 && !panneau && (this.attente -= dt) <= 0) {
+      const q = this.d.actives.find(a => a.etapes[a.etape].type === 'question' && !this.ouvertes.has(a.id))
+      if (q) this.epreuve(q)
+    }
+  }
+
+  dispose() {
+    this.finie = true
+    this.fin.abort()
+    this.sortir()
+    this.combat.dispose()
+    this.sons.dispose()
+    this.reperes.dispose()
+    this.ui.dispose()
+    this.h.partie.ecrire()
+  }
+}

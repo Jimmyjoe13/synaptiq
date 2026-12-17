@@ -18,6 +18,7 @@ export interface UniformesMonde extends Record<string, THREE.IUniform> {
   uAppoint: THREE.IUniform<number> // éclairage de face du personnage, dans l'atelier
   uReplis: THREE.IUniform<THREE.DataTexture> // relief fin et bruit, voir matieres.ts
   uCiel: THREE.IUniform<THREE.CubeTexture | null> // ciel cuit, reflété par l'eau
+  uHauteur: THREE.IUniform<number> // hauteur réelle de l'image, pour les points mesurés en pixels
 }
 
 export const creerUniformes = (): UniformesMonde => ({
@@ -30,6 +31,7 @@ export const creerUniformes = (): UniformesMonde => ({
   uAppoint: { value: 0 },
   uReplis: { value: cuireReplis() },
   uCiel: { value: null },
+  uHauteur: { value: 800 },
   // derniers pas : x, z, altitude, instant
   uPas: { value: Array.from({ length: NB_PAS }, () => new THREE.Vector4(0, 0, 0, -99)) },
 })

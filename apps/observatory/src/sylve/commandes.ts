@@ -2,12 +2,21 @@
    Le déplacement est lu par position physique (e.code) : ZQSD et WASD fonctionnent sans réglage.
    La touche M est lue par la lettre affichée (e.key) : sur AZERTY, M n'est pas à la place du M QWERTY. */
 
-export type Action = 'saut' | 'agir' | 'glisser' | 'carte' | 'appel' | 'atelier' | 'retour'
+export type Action = 'saut' | 'agir' | 'glisser' | 'carte' | 'appel' | 'atelier' | 'retour' | ActionAventure
+/** Gestes qui n'existent qu'en mode Aventure. */
+export type ActionAventure = 'carnet' | 'attaque' | 'pouvoir' | 'esquive' | 'viser' | 'arme1' | 'arme2' | 'arme3' | 'armeSuivante'
 export type Source = 'clavier' | 'manette' | 'tactile'
 
 const TOUCHES: Record<string, Action> = { Space: 'saut', KeyE: 'agir', KeyF: 'glisser', KeyC: 'appel', KeyP: 'atelier', Escape: 'retour' }
 // manette standard : A saut, X agir, B glisser, Y appel, Select carte, Start retour, croix haut atelier
 const BOUTONS: Record<number, Action> = { 0: 'saut', 2: 'agir', 1: 'glisser', 3: 'appel', 8: 'carte', 9: 'retour', 12: 'atelier' }
+// Aventure : esquive à gauche de Z (A sur AZERTY), chiffres pour les armes, souris pour frapper
+const TOUCHES_AVENTURE: Record<string, Action> = { KeyJ: 'carnet', KeyQ: 'esquive', KeyR: 'viser', Digit1: 'arme1', Digit2: 'arme2', Digit3: 'arme3' }
+const SOURIS: Action[] = ['attaque', 'viser', 'pouvoir'] // boutons gauche, milieu, droit
+// à la manette, les gâchettes servent au combat : on court en enfonçant le stick gauche
+const BOUTONS_AVENTURE: Record<number, Action> = { ...BOUTONS, 4: 'esquive', 5: 'attaque', 6: 'viser', 7: 'pouvoir', 14: 'carnet', 15: 'armeSuivante' }
+/** Gestes encore permis quand un panneau est ouvert. */
+const PANNEAU = new Set<Action>(['retour', 'carte', 'atelier', 'agir', 'carnet'])
 
 export class Commandes {
   /** Déplacement voulu : x vers la droite, y vers l'avant, norme ≤ 1. */
@@ -20,6 +29,10 @@ export class Commandes {
   zoom = 0
   source: Source = 'clavier'
   bloque = false // un panneau est ouvert : on ne bouge plus
+  aventure = false // active les gestes de combat et le carnet
+  menus = false // la manette parcourt les panneaux : croix ou stick pour choisir, A pour valider
+  onNaviguer: (sens: number) => void = () => {}
+  onValider: () => void = () => {}
   private enfonce = new Set<string>()
   private tenues = new Map<string, Action>() // action déclenchée par chaque touche : le relâchement reste apparié même si Maj change la lettre
   private maintenu = new Set<Action>()
@@ -30,6 +43,10 @@ export class Commandes {
   private fin = new AbortController()
   private glisse = false
   private avaitSouris = false
+  private sansVerrou = false // le navigateur refuse de capturer la souris : un clic frappe quand même
+  private courir = false // course enclenchée au stick (aventure)
+  private l3 = false
+  private repriseMenu = 0
   private manche: HTMLElement | null = null
   onSource: (s: Source) => void = () => {}
   onVerrou: (actif: boolean) => void = () => {}
@@ -64,9 +81,16 @@ export class Commandes {
       this.versSource('clavier')
       this.glisse = true
       // la souris est capturée si le navigateur l'accepte, sinon on tourne en glissant
-      if (!document.pointerLockElement) void Promise.resolve(zone.requestPointerLock?.()).catch(() => {})
+      const prise = document.pointerLockElement === zone
+      if (!prise) void Promise.resolve(zone.requestPointerLock?.()).catch(() => { this.sansVerrou = true })
+      // le clic qui capture la souris ne frappe pas
+      if (this.aventure && (prise || this.sansVerrou) && SOURIS[e.button]) this.appuyer(SOURIS[e.button])
     }, o)
-    addEventListener('pointerup', e => { this.glisse = false; this.lever(e) }, o)
+    addEventListener('pointerup', e => {
+      this.glisse = false
+      if (this.aventure && e.pointerType !== 'touch' && SOURIS[e.button]) this.relacher(SOURIS[e.button])
+      this.lever(e)
+    }, o)
     addEventListener('pointercancel', e => this.lever(e), o)
     addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') { this.deplacer(e); return }
@@ -85,12 +109,12 @@ export class Commandes {
   /** Action d'une touche : M par sa lettre, le reste par sa position. */
   private action(e: KeyboardEvent): Action | undefined {
     if ((e.key ?? '').toLowerCase() === 'm') return 'carte'
-    return TOUCHES[e.code]
+    return TOUCHES[e.code] ?? (this.aventure ? TOUCHES_AVENTURE[e.code] : undefined)
   }
   private versSource(s: Source) { if (s !== this.source) { this.source = s; this.onSource(s) } }
   appuyer(a: Action, ponctuel = true) {
     // panneau ouvert : seuls les gestes de panneau passent, rien ne doit agir derrière
-    if (this.bloque && a !== 'retour' && a !== 'carte' && a !== 'atelier' && a !== 'agir') return
+    if (this.bloque && !PANNEAU.has(a)) return
     if (ponctuel) this.presse.add(a)
     this.maintenu.add(a)
   }
@@ -162,11 +186,19 @@ export class Commandes {
       y -= b
       this.regardX += c * Math.abs(c) * 3.1 * dt
       this.regardY += d * Math.abs(d) * 2.2 * dt
-      if (g.buttons[10]?.pressed || (g.buttons[7]?.value ?? 0) > 0.4 || g.buttons[5]?.pressed) this.course = true
+      const l3 = !!g.buttons[10]?.pressed
+      if (this.aventure) {
+        if (l3 && !this.l3) this.courir = !this.courir
+        if (Math.hypot(a, b) < 0.3) this.courir = false
+        this.l3 = l3
+        if (this.courir) this.course = true
+      } else if (l3 || (g.buttons[7]?.value ?? 0) > 0.4 || g.buttons[5]?.pressed) this.course = true
       if (g.buttons[13]?.pressed) this.zoom += dt * 4
-      for (const [i, action] of Object.entries(BOUTONS)) {
+      const menu = this.bloque && this.menus
+      if (menu) this.parcourir(dt, (g.buttons[13]?.pressed ? 1 : 0) - (g.buttons[12]?.pressed ? 1 : 0) || Math.sign(Math.abs(b) > 0.5 ? b : 0))
+      for (const [i, action] of Object.entries(this.aventure ? BOUTONS_AVENTURE : BOUTONS)) {
         const p = !!g.buttons[+i]?.pressed
-        if (p && !this.boutons.get(+i)) this.appuyer(action)
+        if (p && !this.boutons.get(+i)) { if (!menu || (+i !== 0 && +i !== 12)) this.appuyer(action); else if (+i === 0) this.onValider() }
         if (!p && this.boutons.get(+i)) this.relacher(action)
         this.boutons.set(+i, p)
       }
@@ -174,13 +206,20 @@ export class Commandes {
     }
     // manette débranchée : on relâche ce qu'elle tenait, sinon l'action resterait collée
     if (!trouvee && this.boutons.size) {
-      for (const [i, p] of this.boutons) if (p) this.relacher(BOUTONS[i])
+      for (const [i, p] of this.boutons) if (p) this.relacher(BOUTONS_AVENTURE[i])
       this.boutons.clear()
     }
     const n = Math.hypot(x, y)
     this.x = n > 1 ? x / n : x
     this.y = n > 1 ? y / n : y
     if (this.bloque) { this.x = this.y = 0; this.course = false; this.regardX = this.regardY = this.zoom = 0 }
+  }
+
+  /** Sélection à la manette : un cran à l'appui, répété tant qu'on tient. */
+  private parcourir(dt: number, sens: number) {
+    if (!sens) { this.repriseMenu = 0; return }
+    this.repriseMenu -= dt
+    if (this.repriseMenu <= 0) { this.onNaviguer(sens); this.repriseMenu = 0.26 }
   }
 
   dispose() { this.fin.abort(); this.liberer() }

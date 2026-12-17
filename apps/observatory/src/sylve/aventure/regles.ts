@@ -32,6 +32,8 @@ export const vieMax = (n: number) => 100 + 12 * (n - 1)
 export const influxMax = (n: number) => 60 + 4 * (n - 1)
 export const puissance = (n: number) => 1 + 0.07 * (n - 1) // multiplie les dégâts des armes
 export const REGEN = { vie: 5, influx: 9, influxCombat: 4.5, repos: 5 } // par seconde ; `repos` = délai sans coup avant de reprendre vie
+/** Visée : hauteur du corps que l'on vise (part de sa taille), et crête qu'un tir peut raser. Ce que l'on peut verrouiller, on peut le toucher. */
+export const VISEE = { haut: 0.65, rase: 0.35 }
 export const ESQUIVE = { duree: 0.42, intouchable: 0.3, distance: 4.6, cout: 12, pause: 0.12 }
 
 /* ── armes : `frappes` = enchaînement du coup simple, `pouvoir` = attaque qui coûte de l'influx ── */

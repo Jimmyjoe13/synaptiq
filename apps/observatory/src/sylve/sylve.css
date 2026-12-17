@@ -40,6 +40,7 @@
 .sy-invites > div { position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px; border-radius: 10px; background: var(--sy-fond); box-shadow: 0 0 0 1px var(--sy-trait); }
 .sy-invites > div::before { content: ""; position: absolute; inset: 0; width: var(--j, 0%); background: rgba(56, 232, 255, .28); }
 .sy-invites > div > * { position: relative; }
+.sy-invites > .info { padding-left: 14px; color: #ffd9a0; }
 .sy-invites kbd { min-width: 28px; padding: 2px 8px; text-align: center; border-radius: 6px; background: #eef4ff; color: #07101f; font: 500 13px var(--font-mono); }
 .sy-notes { position: absolute; z-index: 1; right: 20px; top: 82px; display: grid; gap: 8px; justify-items: end; }
 .sy-notes div { padding: 9px 14px; border-radius: 10px; background: var(--sy-fond); box-shadow: 0 0 0 1px var(--sy-trait); animation: sy-note 5.2s both; }
@@ -110,6 +111,22 @@
 #sylve-hud .sy-plan button:not(:disabled):hover { background: #14233c; }
 .sy-plan small { display: block; font-weight: 400; font-size: 12px; color: var(--sy-doux); }
 
+/* écran d'entrée : le monde à droite, le choix à gauche */
+.sy-titre { left: 0; top: 0; bottom: 0; width: min(520px, 100vw); border-radius: 0; box-shadow: none; justify-content: center; --de: translateX(-24px);
+  background: linear-gradient(90deg, rgba(3, 7, 15, .94) 40%, rgba(3, 7, 15, .7) 72%, transparent); }
+.sy-titre header { padding: 0 22px 12px 48px; }
+.sy-titre h2 { font-family: var(--font-display); font-size: clamp(34px, 4.4vw, 54px); line-height: 1.05; font-weight: 700; text-wrap: balance; }
+#sylve-hud .sy-titre [data-fermer] { display: none; }
+.sy-titre .sy-corps { padding: 0 60px 0 48px; }
+.sy-titre p { line-height: 1.55; color: #dbe6f7; }
+.sy-modes { display: grid; gap: 10px; margin: 26px 0 8px; }
+#sylve-hud .sy-modes button { padding: 16px 18px; border-radius: 12px; text-align: left; line-height: 1.4; background: rgba(9, 17, 33, .72); box-shadow: inset 0 0 0 1px var(--sy-trait); }
+#sylve-hud .sy-modes button:is(:hover, :focus-visible) { background: rgba(56, 232, 255, .12); box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+.sy-modes strong { display: block; font-size: 19px; font-weight: 600; }
+.sy-modes span { color: var(--sy-doux); }
+#sylve-hud:has(.sy-titre:not([hidden])) .sy-haut { visibility: hidden; }
+#sylve-hud .sy-actions input[hidden] { display: none; }
+
 /* voile de passage */
 .sy-voile { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, #0c2a3a, #03070f 70%); opacity: 0; visibility: hidden; transition: opacity .38s, visibility 0s .38s; }
 .sy-voile.visible { opacity: 1; visibility: visible; transition: opacity .3s; }
@@ -143,6 +160,11 @@
   .sy-notes { right: 12px; top: 96px; max-width: 60vw; }
   .sy-plan small { display: none; }
   #sylve-hud .sy-plan button { font-size: 12px; padding: 4px 7px; }
+}
+@media (max-width: 760px) {
+  .sy-titre { width: 100vw; background: linear-gradient(rgba(3, 7, 15, .55), rgba(3, 7, 15, .95) 45%); justify-content: flex-end; padding-bottom: 26px; }
+  .sy-titre header { padding-left: 24px; }
+  .sy-titre .sy-corps { padding: 0 24px; }
 }
 @media (max-height: 480px) {
   .tactile .sy-invites { bottom: 14px; left: 200px; right: 190px; }
