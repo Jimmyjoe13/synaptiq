@@ -56,7 +56,7 @@ export class Cape {
         void main() {
           vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN);
           if (dot(n, v) < 0.0) n = -n;
-          float fr = pow(1.0 - max(0.0, dot(n, v)), 3.0), t = 0.0;
+          float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0), t = 0.0;
           vec2 p = (vUv - vec2(0.5, 0.48)) * vec2(1.9, 1.0);
           if (uMotif > 0.5 && uMotif < 1.5) {                       // neurone : noyau et dendrites
             float r = length(p), a = atan(p.y, p.x);

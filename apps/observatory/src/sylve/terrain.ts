@@ -372,7 +372,7 @@ export class Terrain {
           vec2 ride = (r1.xy - 0.5) * 0.30 + (r2.yx - 0.5) * 0.24;
           vec3 n = normalize(vec3(ride.x, 1.0, ride.y)), v = (cameraPosition - vMonde) / loin, r = reflect(-v, n);
           r.y = abs(r.y) + 0.02;
-          float fr = 0.07 + 0.93 * pow(1.0 - max(0.0, dot(n, v)), 3.2);
+          float fr = 0.07 + 0.93 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.2);
           vec3 fondEau = teinte * 0.030 + vec3(0.002, 0.008, 0.018);
           vec3 c = mix(fondEau, textureCube(uCiel, r).rgb * 1.15 + teinte * 0.015, fr);     // la voûte et ses aurores
           c += vec3(0.85, 0.93, 1.0) * pow(max(0.0, dot(normalize(r), uLune)), 340.0) * 0.9; // sillage de la lune

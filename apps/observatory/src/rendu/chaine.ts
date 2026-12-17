@@ -9,6 +9,12 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 
 /** Le halo de Three.js, arrêté avant son mélange final avec la scène. */
 class Halo extends UnrealBloomPass {
+  constructor(taille: THREE.Vector2, force: number, rayon: number, seuil: number) {
+    super(taille, force, rayon, seuil)
+    // garde-fou : le flou étalerait un seul pixel invalide (NaN) en grand rectangle noir
+    const m = this.materialHighPassFilter
+    m.fragmentShader = m.fragmentShader.replace('texture2D( tDiffuse, vUv )', 'clamp( texture2D( tDiffuse, vUv ), 0.0, 40.0 )')
+  }
   calculer(r: THREE.WebGLRenderer, source: THREE.Texture): THREE.Texture {
     const passe = (m: THREE.ShaderMaterial, vers: THREE.WebGLRenderTarget) => {
       this.fsQuad.material = m
