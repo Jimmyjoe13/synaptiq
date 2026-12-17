@@ -13,6 +13,21 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
+## Observatoire des Cerveaux — la Sylve devient un jeu de rôle (en cours, 17/12/2026)
+
+Hors versionnement moteur. Branche `feat/aventure`, étapes 1 et 2 sur 5, **pas encore en production**.
+
+- **Balade ou aventure** au choix à l'entrée. La balade ne change pas ; l'aventure n'est téléchargée que si on y joue.
+- **Quêtes tirées des souvenirs**, neuf genres, écrites par des règles dans le navigateur, sans IA. La Voix de chaque
+  cerveau les confie ; le carnet les suit et garde le recueil de ce qui a été lu.
+- **Combat en temps réel** : lame, bâton, arbalète, un pouvoir chacun, esquive, verrouillage. Quatre créatures nées de
+  l'état du cerveau (souvenirs isolés, peu sûrs, anciens, alertes), dont chaque attaque s'annonce au sol. Leurs nids
+  voilent un souvenir, rendu lisible une fois le nid vidé. Une défaite ramène au dernier portail, sans perte.
+- **Partie dans le navigateur**, exportable et importable. Toujours aucune écriture dans SynaptiQ (ADR-012).
+- **Sons** synthétisés par code, réglables et désactivables.
+- **Corrigé au passage** : un pixel invalide ne noircit plus l'écran ; les grains de la traînée ne grossissent plus quand
+  la résolution baisse ; la cape se déplie après un saut au lieu de rester en chiffon.
+
 ## Observatoire des Cerveaux — refonte graphique et Sylve Synaptique (15/12/2026)
 
 Hors versionnement moteur. En production depuis le 15/12/2026 (`2c55616` à `9018059`).

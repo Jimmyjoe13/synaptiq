@@ -1,6 +1,6 @@
 # État du projet SynaptiQ
 
-> **Date de référence** : 15/12/2026 · **Version moteur** : `v0.5.0` · **Branche** : `main`, poussée ; Observatoire déployé depuis `9018059`
+> **Date de référence** : 17/12/2026 · **Version moteur** : `v0.5.0` · **Branche** : `main`, poussée ; Observatoire déployé depuis `9018059` · mode Aventure en cours sur `feat/aventure`
 
 ---
 
@@ -36,5 +36,6 @@
 | **P0** | Garde-fou MCP `DELETE /mcp/` | Modifications locales non commitées dans `apps/mcp/server.py` et `tests/unit/test_mcp_server.py` | Lancer les tests ciblés puis committer séparément |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
+| **P1** | Sylve, mode Aventure | Étapes 1 (quêtes, carnet) et 2 (combat) faites sur `feat/aventure`, pas en production | Essai par Jimmy, puis feu vert de mise en ligne |
 | **P1** | Observatoire sur vrai matériel | Téléphone et manette testés en simulation seulement | Essai réel |
 | **P1** | Benchmark LOCOMO complet | 10 conversations (~1 990 questions) non exécuté | Exécuter `make bench` avec endpoint LLM joignable |

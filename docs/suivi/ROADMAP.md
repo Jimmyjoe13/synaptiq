@@ -1,6 +1,6 @@
 # Feuille de route (Roadmap) — SynaptiQ
 
-> **Mise à jour** : 15/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
+> **Mise à jour** : 17/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
 
 ---
 
@@ -29,6 +29,11 @@
 - [ ] Exemples d'intégration prêts à l'emploi (LangGraph, MCP `stdio`).
 
 ### Observatoire des Cerveaux (`apps/observatory`)
+- [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (branche `feat/aventure`).
+- [ ] Aventure, étape 3 : inventaire, équipement, atelier de fabrication.
+- [ ] Aventure, étape 4 : compétences par famille de régions, un gardien par zone, final au centre.
+- [ ] Aventure, étape 5 : équilibrage, manette et tactile, documentation, relecture complète.
+- [ ] Lancer `npm test` de l'Observatoire dans la CI (les règles du jeu ne sont testées qu'à la main).
 - [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés).
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
 - [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).

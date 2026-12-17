@@ -82,6 +82,38 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | `commandes.ts` · `hud.ts` · `progression.ts` | clavier, souris, manette, tactile ; interface ; déblocages |
 | `index.ts` | point d'entrée, chargé à la demande par `main.ts` |
 
+### Mode Aventure (`#sylve=<agent>&mode=aventure`)
+
+À l'entrée, on choisit « Balade » (exploration libre, sans combat ni objectif) ou « Aventure ». On change de mode dans la pause.
+
+- **La Voix** de chaque cerveau, au pied du grand tronc, confie des quêtes tirées des souvenirs par des règles, sans IA :
+  suivre un projet, réveiller des graines, relier un souvenir isolé à celui qui lui ressemble, remettre des épisodes dans
+  l'ordre, porter un savoir à un autre agent, rejoindre un souvenir de filament en filament, chasser l'Oubli.
+- **Les créatures** naissent de l'état du cerveau : brumelles près des souvenirs isolés, mirages près des moins sûrs, ronces
+  près des plus anciens, fièvres dans les Alertes. Chaque nid voile un souvenir, illisible tant que le nid n'est pas vidé.
+- **Chaque attaque s'annonce** par un signal au sol : le temps de l'esquiver. Une défaite ramène au dernier portail, sans perte.
+- **La partie reste dans le navigateur** (`synaptiq-sylve-aventure:v1`) ; la pause permet de l'exporter et de l'importer.
+
+| Action | Clavier et souris | Manette | Tactile |
+| :--- | :--- | :--- | :--- |
+| Attaquer / pouvoir | clic gauche / clic droit | RB / RT | « Frapper » / « Pouvoir » |
+| Esquiver | A (position physique du Q américain) | LB | « Esquive » |
+| Verrouiller une cible | R ou clic molette | LT | au premier coup |
+| Changer d'arme | 1, 2, 3 | croix droite | « Arme » |
+| Carnet (quêtes, recueil des lectures) | J | croix gauche | icône en haut |
+
+| Fichier de `src/sylve/aventure/` | Rôle |
+| :--- | :--- |
+| `aventure.ts` | chef d'orchestre : relie quêtes, Voix, repères, expérience et combat au monde exploré |
+| `quetes.ts` · `nids.ts` · `regles.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
+| `combat.ts` · `projectiles.ts` · `armes.ts` | frappes, esquive, verrouillage, tirs, modèles et sillages |
+| `creatures.ts` · `creatures-formes.ts` | comportement et rendu des quatre espèces, signaux au sol |
+| `voix.ts` · `reperes.ts` · `interface.ts` · `accueil.ts` | personnage qui confie les quêtes, colonnes de lumière, interface, écran d'entrée |
+| `sons.ts` | tous les sons, synthétisés avec Web Audio |
+
+`scripts/prepare-personnages.mjs` refabrique les personnages, les animations (`combat.glb` n'est chargé qu'en aventure) et
+les armes ; son en-tête dit comment installer ses outils.
+
 **Crédits** : personnages et animations *KayKit Adventurers* de Kay Lousberg, domaine public (CC0), voir
 `public/sylve/LICENCE-personnages-KayKit.txt`. Tout le reste du décor est généré par code.
 
@@ -157,6 +189,7 @@ npm run dev      # dev local (proxy /v1 → http://127.0.0.1:8010)
 OBS_API=https://<FQDN_TAILNET>:8443 npm run dev   # dev contre une instance distante, en lecture (bash)
 $env:OBS_API='https://<FQDN_TAILNET>:8443'; npm run dev   # même chose sous PowerShell
 npm run build    # → dist/ (ignoré par git, artefact de build)
+npm test         # règles de l'aventure : quêtes, nids, équilibrage, sauvegarde (Node 22.18 ou plus récent)
 node scripts/bake-cerveau.mjs                     # refabrique public/cerveau.bin
 ```
 
@@ -193,6 +226,15 @@ Si `Caddyfile.web` change, l'envoyer aussi (le `docker restart` le recharge). Si
   mouvement.
 - **Un seul pixel NaN noircit l'écran** : le bloom l'étale en grand rectangle. Borner la base des `pow` et la
   sortie des shaders (`clamp(…, 0.0, 40.0)`).
+- **L'anticrénelage peut extrapoler une valeur interpolée hors de ses bornes** : `pow(1.0 - v, 3.0)` devient invalide dès
+  que `v` dépasse 1 d'un cheveu, au bord d'un triangle. Borner aussi ce que l'on croit toujours positif.
+- **`AnimationMixer` n'écrit un os que si sa valeur change** : une retouche faite après `mixer.update` s'ajoute à
+  elle-même sur une pose immobile. Remettre l'os dans son état brut avant chaque mise à jour (`defaireRetouches`).
+- **Phase d'une animation** : jamais « temps × fréquence » si la fréquence varie, chaque accélération ferait un saut.
+  Avancer la phase avec la distance parcourue.
+- **Un tissu plié ne se déplie pas seul** : ses liens résistent à la compression, le pli est stable. `cape.ts` relâche
+  cette résistance une fraction de seconde à l'arrêt.
+- **Tailles en pixels** (`gl_PointSize`) : toujours relatives à `uHauteur`, sinon tout grossit quand la résolution baisse.
 - **Bruit dans un shader** : lire `uReplis` (`bruitSol`, `repli`) plutôt que le calculer, c'est plus rapide et
   sans scintillement au loin. `repli` projette sur trois axes : rien ne s'étire sur une pente.
 - **Le portable de développement se bride tout seul** quand sa batterie est faible (relevé entre 8 et 35 %, branché ou
@@ -203,6 +245,16 @@ Si `Caddyfile.web` change, l'envoyer aussi (le `docker restart` le recharge). Si
   navigateur. Sans cette sonde, une limite à 30 images/s rendait l'image floue pour rien.
 
 ## Tests
+
+**Mode Aventure, étapes 1 et 2 (17/12/2026)**, sur la branche, données réelles en lecture seule :
+- `npm test` : 44 tests des règles (quêtes, nids, équilibrage, sauvegarde) sur des données inventées ;
+- joueur automatique, au clavier et à la souris : les neuf genres de quêtes menés à leur terme, combats contre les
+  quatre espèces avec les trois armes, esquive, défaite et retour au portail, export puis import de la partie ;
+- au doigt, simulé en 844×390 et 390×844 : une quête acceptée et un nid vidé avec les seuls boutons ;
+- coût mesuré en alternance : environ 1 ms de carte graphique et moins de 1 ms de processeur par image en combat ;
+- trois tours de quatre cerveaux avec combats et défaites : mémoire et ressources graphiques stables ;
+- 564 images inspectées pixel par pixel, dont 264 en plein combat : aucune valeur invalide ;
+- balade comparée à la version en ligne : mêmes requêtes, même aspect.
 
 **Refonte graphique et Sylve (15/12/2026)**, Chrome avec GPU intégré Radeon, sur batterie, données réelles
 (4 387 souvenirs, 10 cerveaux, 5 249 synapses) :

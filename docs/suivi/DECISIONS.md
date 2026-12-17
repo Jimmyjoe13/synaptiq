@@ -65,3 +65,14 @@ Ce document fige les choix structurants et invariants à ne pas casser lors des 
   3. Le décor est généré par code à partir du nom de l'agent ; seuls le personnage et ses animations viennent d'un paquet extérieur, en domaine public (KayKit, CC0).
   4. Relief, ombres, ciel et matières sont cuits au chargement, et la résolution s'adapte à la machine.
 - **Raison** : Une partie ne doit jamais modifier ce que les agents se rappellent (une lecture qui renforcerait un souvenir fausserait le classement). Le rendu doit tenir 60 images/s sur un GPU intégré.
+
+## ADR-012 — La Sylve devient un jeu de rôle, toujours sans écriture ni IA
+- **Date** : 17/12/2026 (branche `feat/aventure`, étapes 1 et 2 sur 5, pas encore en production)
+- **Décision** :
+  1. « Balade » ou « Aventure » se choisit à l'entrée. L'aventure est un paquet à part (`src/sylve/aventure/`), chargé seulement si on y joue ; la balade garde son comportement.
+  2. Quêtes et créatures sont tirées des souvenirs par des règles, dans le navigateur : aucun appel à un modèle, aucun texte envoyé. Même cerveau, mêmes quêtes, mêmes nids.
+  3. Une quête de combat ne vise que les nids réellement posés, et jamais plus de créatures qu'il n'en vit dans la zone. Si le cerveau change, la quête s'adapte au lieu de se bloquer.
+  4. Une défaite ne coûte rien. La partie vit dans `localStorage` (`synaptiq-sylve-aventure:v1`) et s'exporte dans un fichier. Elle n'écrit rien dans SynaptiQ (ADR-010).
+  5. Tout l'équilibrage tient dans `regles.ts`. Règles, quêtes, nids et sauvegarde sont des modules purs, testés par Node sans navigateur (`npm test`).
+  6. Les sons sont synthétisés par code : aucun fichier audio, aucune licence à suivre.
+- **Raison** : Donner envie de relire ses souvenirs sans que le jeu puisse les modifier ni les faire sortir. Un nid voile un souvenir isolé, ancien ou peu sûr : combattre ramène vers ce que l'on ne lit jamais.
