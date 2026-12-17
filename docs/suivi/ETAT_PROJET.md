@@ -22,7 +22,7 @@
 
 - **Tests automatisés (v0.5.0, au 23/11/2026)** : 589 tests verts (508 unitaires + 81 intégration), couverture `packages/core` 95 % (seuil CI 90 %), `mypy` et `ruff` propres.
 - **Suite complète (CI de `main`, au 17/12/2026)** : 602 tests verts (521 unitaires + 81 intégration). S'y ajoutent 44 tests des règles du jeu, lancés à la main (`npm test` dans `apps/observatory`), pas encore dans la CI.
-- **Observatoire (prod, au 17/12/2026)** : parcours rejoué en balade et en aventure, sur ordinateur et au doigt (simulé), aucune réponse en erreur ; 60 images/s après un combat et au doigt, 45 dans la clairière juste après le chargement, PC chargé. Volumétrie : **4 424 souvenirs · 10 cerveaux · 5 260 synapses**.
+- **Observatoire (prod, au 17/12/2026)** : parcours rejoué en balade et en aventure, sur ordinateur et au doigt (simulé), aucune réponse en erreur, console propre ; 60 images/s après un combat et au doigt. Les creux relevés ce jour-là dans la clairière (45, puis 5 images/s) ne sont pas concluants : un autre onglet 3D prenait alors 84 à 92 % de la carte graphique du PC. À remesurer au calme. Volumétrie : **4 424 souvenirs · 10 cerveaux · 5 260 synapses**.
 - **Observatoire (au 15/12/2026)** : 58 à 60 images/s en plein écran 1080p sur GPU intégré, constellation et dix zones de la Sylve.
 - **Observatoire des Cerveaux, version précédente (au 03/12/2026)** :
   - Validé Playwright desktop `1440×900` + mobile `390×844`, **0 erreur console**, zones saturées mesurées entre `0,0015 %` et `0,0164 %` (`< 0,1 %`), `0` chevauchement d'étiquettes 3D.
