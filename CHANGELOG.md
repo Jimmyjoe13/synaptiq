@@ -13,9 +13,9 @@
 >   OpenRouter) et `a0b844b`. Le journal avait ces trous avant les tags ; les combler
 >   a posteriori aurait demande d'inventer des notes de version.
 
-## Observatoire des Cerveaux — la Sylve devient un jeu de rôle (en cours, 17/12/2026)
+## Observatoire des Cerveaux — la Sylve devient un jeu de rôle (17/12/2026)
 
-Hors versionnement moteur. Branche `feat/aventure`, étapes 1 et 2 sur 5, **pas encore en production**.
+Hors versionnement moteur. Étapes 1 et 2 sur 5, en production depuis le 17/12/2026 (`493f651` à `0e36748`).
 
 - **Balade ou aventure** au choix à l'entrée. La balade ne change pas ; l'aventure n'est téléchargée que si on y joue.
 - **Quêtes tirées des souvenirs**, neuf genres, écrites par des règles dans le navigateur, sans IA. La Voix de chaque

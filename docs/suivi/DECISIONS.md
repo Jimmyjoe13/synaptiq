@@ -67,7 +67,7 @@ Ce document fige les choix structurants et invariants à ne pas casser lors des 
 - **Raison** : Une partie ne doit jamais modifier ce que les agents se rappellent (une lecture qui renforcerait un souvenir fausserait le classement). Le rendu doit tenir 60 images/s sur un GPU intégré.
 
 ## ADR-012 — La Sylve devient un jeu de rôle, toujours sans écriture ni IA
-- **Date** : 17/12/2026 (branche `feat/aventure`, étapes 1 et 2 sur 5, pas encore en production)
+- **Date** : 17/12/2026 (étapes 1 et 2 sur 5, en production depuis le même jour)
 - **Décision** :
   1. « Balade » ou « Aventure » se choisit à l'entrée. L'aventure est un paquet à part (`src/sylve/aventure/`), chargé seulement si on y joue ; la balade garde son comportement.
   2. Quêtes et créatures sont tirées des souvenirs par des règles, dans le navigateur : aucun appel à un modèle, aucun texte envoyé. Même cerveau, mêmes quêtes, mêmes nids.

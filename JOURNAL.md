@@ -16,9 +16,9 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ## 17/12/2026 — Sylve · mode Aventure, étapes 1 et 2 sur 5
 - **Objectif** : faire de l'exploration un jeu de rôle dont les quêtes et les créatures viennent des souvenirs du cerveau.
-- **Livré** (branche `feat/aventure`, ni poussée ni déployée) : choix balade ou aventure à l'entrée ; quêtes tirées des souvenirs par des règles, sans IA, carnet et recueil des lectures ; combat en temps réel (trois armes, esquive, verrouillage, quatre créatures, nids qui voilent un souvenir) ; défaite sans perte ; sons synthétisés ; partie exportable ; gestes au doigt. Trois défauts visibles en balade corrigés au passage (ADR-012).
-- **Validation** : 44 tests des règles, `tsc` et build propres, neuf genres de quêtes et seize cas de combat joués par un robot, 564 images sans pixel invalide, mémoire stable sur douze mondes, environ 1 ms de carte graphique par image en combat.
-- **Suite** : essai par Jimmy, feu vert de mise en ligne, puis étapes 3 (inventaire et atelier), 4 (compétences et gardiens) et 5 (finitions).
+- **Livré** (`493f651` à `0e36748`, fusionnés dans `main` et déployés le jour même, après feu vert de Jimmy) : choix balade ou aventure à l'entrée ; quêtes tirées des souvenirs par des règles, sans IA, carnet et recueil des lectures ; combat en temps réel (trois armes, esquive, verrouillage, quatre créatures, nids qui voilent un souvenir) ; défaite sans perte ; sons synthétisés ; partie exportable ; gestes au doigt. Trois défauts visibles en balade corrigés au passage (ADR-012).
+- **Validation** : 602 tests verts en CI (521 unitaires, 81 d'intégration), 44 tests des règles, `tsc` et build propres, neuf genres de quêtes et seize cas de combat joués par un robot, 564 images sans pixel invalide, mémoire stable sur douze mondes, environ 1 ms de carte graphique par image en combat. Version construite essayée avant la bascule, fichiers comparés par empreinte, puis parcours rejoué en production sur ordinateur et au doigt (simulé) : quête, carnet, combat, export, retour en balade, aucune réponse en erreur.
+- **Suite** : prochaine session, à la demande de Jimmy : un lore, un bestiaire plus large, des quêtes plus riches, de l'équipement à ramasser. Puis étapes 4 (compétences et gardiens) et 5 (finitions). Toujours à faire : essai sur un vrai téléphone et une vraie manette.
 
 ## 15/12/2026 — Observatoire · refonte graphique et Sylve Synaptique
 - **Objectif** : améliorer nettement le rendu 3D et ajouter un mode exploration libre avec un personnage personnalisable.

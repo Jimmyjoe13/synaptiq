@@ -1,6 +1,6 @@
 # État du projet SynaptiQ
 
-> **Date de référence** : 17/12/2026 · **Version moteur** : `v0.5.0` · **Branche** : `main`, poussée ; Observatoire déployé depuis `9018059` · mode Aventure en cours sur `feat/aventure`
+> **Date de référence** : 17/12/2026 · **Version moteur** : `v0.5.0` · **Branche** : `main`, poussée ; Observatoire déployé depuis `0e36748`, mode Aventure compris
 
 ---
 
@@ -13,7 +13,7 @@
 | **Worker & Sommeil** | [`apps/worker`](../../apps/worker/README.md) | `v0.5.0` · Redis Streams + DLQ, `sommeil.py` nocturne | ✅ Production | [`apps/worker/README.md`](../../apps/worker/README.md) |
 | **Relay Outbox** | [`apps/relay`](../../apps/relay) | `v0.5.0` · publication transactionnelle outbox → Redis | ✅ Production | [`EXPLOITATION.md`](EXPLOITATION.md) |
 | **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ⚠️ Correctif local en attente | [`docs/mcp-server.md`](../mcp-server.md) |
-| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Refonte graphique, Sylve Synaptique, BFF durci (`9018059`) | ✅ Production | [`apps/observatory/README.md`](../../apps/observatory/README.md) |
+| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Refonte graphique, Sylve Synaptique (balade et aventure), BFF durci (`0e36748`) | ✅ Production | [`apps/observatory/README.md`](../../apps/observatory/README.md) |
 | **SDK Python & TS** | [`packages/`](../../packages) | `synaptiq-sdk` · `@synaptiq/sdk` | ✅ Maintenu | [`docs/agent-integration.md`](../agent-integration.md) |
 
 ---
@@ -21,8 +21,9 @@
 ## 2. Repères qualité et volumétrie observés
 
 - **Tests automatisés (v0.5.0, au 23/11/2026)** : 589 tests verts (508 unitaires + 81 intégration), couverture `packages/core` 95 % (seuil CI 90 %), `mypy` et `ruff` propres.
-- **Suite complète (CI de `main`, au 15/12/2026)** : 602 tests verts (521 unitaires + 81 intégration).
-- **Observatoire (prod, au 15/12/2026)** : 58 à 60 images/s en plein écran 1080p sur GPU intégré, constellation et dix zones de la Sylve ; 0 erreur console. Volumétrie : **4 391 souvenirs · 10 cerveaux · 5 251 synapses**.
+- **Suite complète (CI de `main`, au 17/12/2026)** : 602 tests verts (521 unitaires + 81 intégration). S'y ajoutent 44 tests des règles du jeu, lancés à la main (`npm test` dans `apps/observatory`), pas encore dans la CI.
+- **Observatoire (prod, au 17/12/2026)** : parcours rejoué en balade et en aventure, sur ordinateur et au doigt (simulé), aucune réponse en erreur ; 60 images/s après un combat et au doigt, 45 dans la clairière juste après le chargement, PC chargé. Volumétrie : **4 424 souvenirs · 10 cerveaux · 5 260 synapses**.
+- **Observatoire (au 15/12/2026)** : 58 à 60 images/s en plein écran 1080p sur GPU intégré, constellation et dix zones de la Sylve.
 - **Observatoire des Cerveaux, version précédente (au 03/12/2026)** :
   - Validé Playwright desktop `1440×900` + mobile `390×844`, **0 erreur console**, zones saturées mesurées entre `0,0015 %` et `0,0164 %` (`< 0,1 %`), `0` chevauchement d'étiquettes 3D.
   - Volumétrie observée sur la prod : **~3 971 souvenirs · 8 cerveaux · ~4 934 synapses**.
@@ -36,6 +37,6 @@
 | **P0** | Garde-fou MCP `DELETE /mcp/` | Modifications locales non commitées dans `apps/mcp/server.py` et `tests/unit/test_mcp_server.py` | Lancer les tests ciblés puis committer séparément |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
-| **P1** | Sylve, mode Aventure | Étapes 1 (quêtes, carnet) et 2 (combat) faites sur `feat/aventure`, pas en production | Essai par Jimmy, puis feu vert de mise en ligne |
+| **P1** | Sylve, mode Aventure | Étapes 1 (quêtes, carnet) et 2 (combat) en production depuis le 17/12/2026 | Prochaine session : lore, bestiaire, quêtes, équipement à ramasser ([`ROADMAP.md`](ROADMAP.md)) |
 | **P1** | Observatoire sur vrai matériel | Téléphone et manette testés en simulation seulement | Essai réel |
 | **P1** | Benchmark LOCOMO complet | 10 conversations (~1 990 questions) non exécuté | Exécuter `make bench` avec endpoint LLM joignable |

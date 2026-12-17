@@ -22,7 +22,7 @@ Point d'entrée unique pour naviguer dans la documentation du workspace **Synapt
 | :--- | :--- | :--- |
 | [ETAT_PROJET.md](suivi/ETAT_PROJET.md) | Tableau de bord vivant des composants, métriques et chantiers ouverts | Début de session ou fin de livraison |
 | [ROADMAP.md](suivi/ROADMAP.md) | Feuille de route priorisée (`P0` / `P1` / `P2` et jalons livrés) | Arbitrage de priorités |
-| [DECISIONS.md](suivi/DECISIONS.md) | Registre des décisions d'architecture (`ADR-001` → `ADR-010`) | Avant de toucher un invariant cœur |
+| [DECISIONS.md](suivi/DECISIONS.md) | Registre des décisions d'architecture (`ADR-001` → `ADR-012`) | Avant de toucher un invariant cœur |
 | [EXPLOITATION.md](suivi/EXPLOITATION.md) | Runbook dev/prod, santé, déploiement, sommeil nocturne et dépannage | Déploiement ou diagnostic incident |
 
 ---
@@ -36,7 +36,7 @@ Point d'entrée unique pour naviguer dans la documentation du workspace **Synapt
 | [mcp-server.md](mcp-server.md) | Installation, transports (`stdio` / `streamable-http`) et outils du serveur MCP |
 | [apps/api/README.md](../apps/api/README.md) | API FastAPI `/v1/*`, authentification Bearer/scopes et observabilité |
 | [apps/worker/README.md](../apps/worker/README.md) | Worker de consolidation Redis Streams, embeddings et sommeil nocturne (`sommeil.py`) |
-| [apps/observatory/README.md](../apps/observatory/README.md) | Observatoire des Cerveaux (frontend 3D lecture seule : constellation de cerveaux et Sylve Synaptique, le mode exploration) |
+| [apps/observatory/README.md](../apps/observatory/README.md) | Observatoire des Cerveaux (frontend 3D lecture seule : constellation de cerveaux et Sylve Synaptique, le monde à explorer en balade ou en aventure) |
 | [benchmarks/README.md](../benchmarks/README.md) | Protocole LOCOMO, rappel hybride et comparaison avec recherche statique |
 | [benchmarks/EXPLAIN_retrieval.md](../benchmarks/EXPLAIN_retrieval.md) | Plans d'exécution `EXPLAIN ANALYZE` PostgreSQL/HNSW |
 

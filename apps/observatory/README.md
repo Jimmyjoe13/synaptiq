@@ -7,7 +7,8 @@ Frontend **lecture seule** des cerveaux SynaptiQ (Three.js + Vite + TypeScript),
 - **la Sylve Synaptique** : on entre à pied dans un cerveau, devenu une forêt bioluminescente de
   nuit. Chaque plante est un souvenir, chaque filament une intrication, chaque portail un autre agent.
 
-Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**.
+Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**, mode Aventure (quêtes et combat)
+le **17/12/2026**.
 
 ## Accès
 
@@ -110,6 +111,21 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | `creatures.ts` · `creatures-formes.ts` | comportement et rendu des quatre espèces, signaux au sol |
 | `voix.ts` · `reperes.ts` · `interface.ts` · `accueil.ts` | personnage qui confie les quêtes, colonnes de lumière, interface, écran d'entrée |
 | `sons.ts` | tous les sons, synthétisés avec Web Audio |
+
+#### Enrichir l'aventure
+
+Ajouter le nom dans `types.ts`, puis lancer `npx tsc --noEmit` : le compilateur cite l'essentiel de ce qui manque, pas tout.
+
+| Ajout | Le compilateur réclame | À faire sans son aide |
+| :--- | :--- | :--- |
+| Créature (`Espece`) | `regles.ts`, `nids.ts` (nombre, lieu de vie), `creatures.ts` (réglages, signal au sol), `creatures-formes.ts` (corps, mouvement, couleurs), `quetes.ts` (nom, niveau, récit, expérience) | `ESPECES_LISTE` et l'attaque dans `creatures.ts`, l'ordre de pose dans `nids.ts`, les détails de matière (`#if ESP`) |
+| Arme (`TypeArme`) | `regles.ts`, `combat.ts` (gestes), `interface.ts` (icône) | son modèle dans `armes.glb`, nommé comme elle ; `combat.ts` ne connaît qu'une arme de contact, la lame (`type === 'lame'`), toutes les autres tirent |
+| Genre de quête (`GenreQuete`) | `quetes.ts` (niveau requis), `interface.ts` (nom, icône) | son générateur et sa place dans `proposer` |
+| Étape de quête (`Etape`, `Evenement`) | `partie.ts` (contrôle à la lecture), `quetes.ts` (`avancer`, `reperes`) | `compte`, et `reparer` si elle cite des souvenirs |
+| Donnée de partie (inventaire, équipement) | sa valeur par défaut dans `lirePartie`, qui garde lisibles les parties existantes | après un retour en arrière du site, l'ancienne version efface les champs qu'elle ne connaît pas |
+
+Un butin a déjà ses trois moments : `onMort` (créature vaincue, `combat.ts`), `libere` (nid vidé) et `terminer` (quête finie)
+dans `aventure.ts`.
 
 `scripts/prepare-personnages.mjs` refabrique les personnages, les animations (`combat.glb` n'est chargé qu'en aventure) et
 les armes ; son en-tête dit comment installer ses outils.
@@ -246,7 +262,7 @@ Si `Caddyfile.web` change, l'envoyer aussi (le `docker restart` le recharge). Si
 
 ## Tests
 
-**Mode Aventure, étapes 1 et 2 (17/12/2026)**, sur la branche, données réelles en lecture seule :
+**Mode Aventure, étapes 1 et 2 (17/12/2026)**, données réelles en lecture seule :
 - `npm test` : 44 tests des règles (quêtes, nids, équilibrage, sauvegarde) sur des données inventées ;
 - joueur automatique, au clavier et à la souris : les neuf genres de quêtes menés à leur terme, combats contre les
   quatre espèces avec les trois armes, esquive, défaite et retour au portail, export puis import de la partie ;
@@ -254,7 +270,9 @@ Si `Caddyfile.web` change, l'envoyer aussi (le `docker restart` le recharge). Si
 - coût mesuré en alternance : environ 1 ms de carte graphique et moins de 1 ms de processeur par image en combat ;
 - trois tours de quatre cerveaux avec combats et défaites : mémoire et ressources graphiques stables ;
 - 564 images inspectées pixel par pixel, dont 264 en plein combat : aucune valeur invalide ;
-- balade comparée à la version en ligne : mêmes requêtes, même aspect.
+- balade comparée à la version précédente, encore en ligne à ce moment-là : mêmes requêtes, même aspect ;
+- version construite, puis production, par l'interface seule : quête, carnet, voyage par la carte, combat, export, retour en
+  balade, lien direct ; sur ordinateur et au doigt (simulé), aucune réponse en erreur.
 
 **Refonte graphique et Sylve (15/12/2026)**, Chrome avec GPU intégré Radeon, sur batterie, données réelles
 (4 387 souvenirs, 10 cerveaux, 5 249 synapses) :

@@ -29,10 +29,14 @@
 - [ ] Exemples d'intégration prêts à l'emploi (LangGraph, MCP `stdio`).
 
 ### Observatoire des Cerveaux (`apps/observatory`)
-- [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (branche `feat/aventure`).
-- [ ] Aventure, étape 3 : inventaire, équipement, atelier de fabrication.
+- [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (en production depuis le 17/12/2026).
+- [ ] **Aventure, prochaine session** (demande du 17/12/2026, plan à valider avant de coder) :
+  - [ ] un lore ;
+  - [ ] un bestiaire plus large ;
+  - [ ] des quêtes plus riches ;
+  - [ ] de l'équipement à ramasser, avec l'inventaire et l'atelier (étape 3 du plan d'origine).
 - [ ] Aventure, étape 4 : compétences par famille de régions, un gardien par zone, final au centre.
-- [ ] Aventure, étape 5 : équilibrage, manette et tactile, documentation, relecture complète.
+- [ ] Aventure, étape 5 : équilibrage (niveaux gagnés trop vite, fièvre sans danger à distance), manette et tactile, documentation, relecture complète.
 - [ ] Lancer `npm test` de l'Observatoire dans la CI (les règles du jeu ne sont testées qu'à la main).
 - [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés).
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
@@ -44,6 +48,7 @@
 
 | Jalon | Date | Résumé | Détails |
 | :--- | :--- | :--- | :--- |
+| **Observatoire · Sylve, mode Aventure (étapes 1 et 2)** | 17/12/2026 | Quêtes tirées des souvenirs sans IA, carnet, combat, trois armes, quatre créatures, en production | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · Graphismes et Sylve** | 15/12/2026 | Cerveaux anatomiques, synapses courbes, mode exploration à pied, BFF durci, mesures sur GPU réel, en production | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · Chantier E** | 03/12/2026 | Presets célestes, zoom amas 3D, liens profonds, frise chronologique, mode cinéma | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | **Observatoire · Chantiers A–D** | 02/12/2026 | Refonte abyssale WCAG AA, gravité/orbites, mode 24 h, filtres, radar 2D, export PNG, thème Albâtre | [`CHANGELOG.md`](../../CHANGELOG.md) |
