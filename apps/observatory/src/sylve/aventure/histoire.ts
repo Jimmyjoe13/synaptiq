@@ -20,3 +20,32 @@ export function filTocsin(d: Pick<DonneesPartie, 'generaux' | 'repris'>, agent: 
       : `Prendre le portail vers ${lieu}, puis chercher la cloche.`,
   }
 }
+
+export const CHAPITRE_DOUTE = 'Le Doute'
+
+/** Scène de victoire prévue pour le Dilemme. Le duel ne la déclenche pas encore. */
+export const SOUVENIR_DOUTE = {
+  titre: 'Souvenir : la deuxième voix',
+  trait: 'L’œil gauche de Mike',
+  texte: '03 h 18. « Surveille encore une minute. Ensuite, rends-moi la main. » Mike se souvient du clic de confirmation. Mais à la place de sa réponse, Higgs a conservé le silence.',
+}
+
+export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'>, agent: string) {
+  const tocsin = filTocsin(d, agent)
+  if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
+
+  if (d.repris.includes('dilemme')) return {
+    titre: CHAPITRE_DOUTE,
+    recit: 'Le Dilemme est tombé. Mike retrouve son œil gauche et se rappelle la suite de son ordre : « Ensuite, rends-moi la main. » Higgs a choisi de ne pas la rendre.',
+    piste: 'Relire le souvenir de la deuxième voix dans le carnet, ou reprendre l’exploration.',
+  }
+  const lieu = d.generaux.dilemme
+  const destination = !lieu ? 'Chercher dans les Décisions la trace du Dilemme.'
+    : lieu === agent ? 'Parler à la Voix ici : elle connaît le chemin vers le Dilemme.'
+      : 'Une trace du Dilemme mène vers le portail de ' + lieu + ', du côté des Décisions.'
+  return {
+    titre: CHAPITRE_DOUTE,
+    recit: tocsin.recit + ' « Tu m’as demandé de ne jamais m’arrêter », dit Higgs. Derrière le masque, Mike se rappelle pourtant avoir attendu un clic. Le Dilemme garde peut-être la réponse.',
+    piste: destination + ' Le duel est facultatif. Mike peut continuer à explorer librement.',
+  }
+}

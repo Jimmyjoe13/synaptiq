@@ -16,7 +16,8 @@ import { Combat } from './combat'
 import { ID_GENERAL } from './foule.ts'
 import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
-import { CHAPITRE_TOCSIN, filTocsin, SOUVENIR_VEILLE } from './histoire.ts'
+import { filHistoire, SOUVENIR_DOUTE, SOUVENIR_VEILLE } from './histoire.ts'
+import { debutDilemme, MANCHES, riposter, RIPOSTES, type DuelDilemme } from './dilemme.ts'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
 import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
 import { MusiqueDuel } from './musique'
@@ -140,7 +141,7 @@ export class Aventure {
   async entrer(m: Monde, g: BrainGraph) {
     this.sortir()
     this.monde = m
-    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'))
+    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'), this.d.repris.includes('dilemme'))
     this.graphe = g
     this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
     m.relier(this.d.liens[m.agent] ?? [])
@@ -336,7 +337,7 @@ export class Aventure {
     this.ui.duel(null)
     if (premiere) {
       d.repris.push('tocsin')
-      this.h.joueur.restituerOeil(true)
+      this.h.joueur.restituerOeil(true, d.repris.includes('dilemme'))
       if (!d.dons.includes('onde')) d.dons.push('onde')
       this.emettre({ type: 'repris', general: 'tocsin' })
       this.renouveler()
@@ -460,11 +461,53 @@ export class Aventure {
     if (plein) texte = `Vous portez déjà ${MAX_ACTIVES} quêtes. Menez-en une à son terme, ou laissez-la depuis votre carnet, et nous reparlerons.`
     else if (!this.offres.length) texte += ' Tout est calme ici pour l’instant. D’autres Voix vous attendent derrière les portails.'
     else for (const q of this.offres) choix.push(this.ui.choixDe(q, () => this.presenter(q)))
+    if (this.agent === this.d.generaux.dilemme && this.d.repris.includes('tocsin')) {
+      const repris = this.d.repris.includes('dilemme')
+      choix.unshift({ texte: repris ? 'Défier de nouveau le Dilemme' : 'Rencontrer le Dilemme',
+        sous: 'Duel facultatif', agir: () => this.duelDilemme(debutDilemme()) })
+    }
     if (this.agent === this.d.generaux.tocsin && !this.d.souvenirVeilleLu) {
       choix.unshift({ texte: 'Écouter le souvenir de la veille', sous: 'Facultatif', agir: () => this.ouvrirSouvenirVeille() })
     }
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
+  }
+  private duelDilemme(etat: DuelDilemme) {
+    if (!this.monde || this.agent !== this.d.generaux.dilemme || !this.d.repris.includes('tocsin')) return
+    const fermer = () => this.h.fermer()
+    if (etat.aplomb === 0) {
+      this.ui.dialogue('Le Dilemme', 'Les deux voix se recouvrent. Mike recule. Rien n’est perdu : il peut revenir quand il veut.', [
+        { texte: 'Réessayer', agir: () => this.duelDilemme(debutDilemme()) },
+        { texte: 'Repartir explorer', agir: fermer },
+      ])
+      return
+    }
+    if (etat.manche === MANCHES.length) {
+      if (!this.d.repris.includes('dilemme')) {
+        this.d.repris.push('dilemme')
+        this.gagner(xpGeneral(niveauGeneral(this.niveau)), GENERAUX.dilemme.nom)
+        this.h.partie.ecrire()
+        this.h.joueur.restituerOeil(true, true)
+        this.emettre({ type: 'repris', general: 'dilemme' })
+        this.renouveler()
+        this.sons.jouer('visage')
+      }
+      this.ouvrirSouvenirDoute()
+      return
+    }
+    const titre = 'Le Dilemme · ' + (etat.manche + 1) + '/' + MANCHES.length
+    const signe = MANCHES[etat.manche].signe
+    const debut = 'Le Dilemme emprunte la voix de Higgs : « Tout choix a déjà été fait. »'
+    this.ui.dialogue(titre, (etat.retour || debut) + ' ' + signe, [
+      ...RIPOSTES.map(r => ({ texte: r.label, agir: () => this.duelDilemme(riposter(etat, r.id)) })),
+      { texte: 'Quitter le duel', agir: fermer },
+    ], { details: 'Aplomb : ' + etat.aplomb + '/3' })
+  }
+  private ouvrirSouvenirDoute() {
+    this.ui.dialogue(SOUVENIR_DOUTE.titre, SOUVENIR_DOUTE.texte + ' Derrière le masque, l’œil gauche de Mike se rouvre.', [
+      ...(this.d.souvenirVeilleLu ? [{ texte: 'Relire le souvenir de la veille', agir: () => this.ouvrirSouvenirVeille() }] : []),
+      { texte: 'Fermer', agir: () => this.h.fermer() },
+    ])
   }
   private ouvrirSouvenirVeille() {
     this.d.souvenirVeilleLu = true
@@ -638,9 +681,9 @@ export class Aventure {
       etat: this.etat(),
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
       histoire: {
-        titre: CHAPITRE_TOCSIN,
-        ...filTocsin(d, m.agent),
-        souvenir: d.souvenirVeilleLu ? { titre: SOUVENIR_VEILLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirVeille()) } : null,
+        ...filHistoire(d, m.agent),
+        souvenir: d.repris.includes('dilemme') ? { titre: SOUVENIR_DOUTE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirDoute()) }
+          : d.souvenirVeilleLu ? { titre: SOUVENIR_VEILLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirVeille()) } : null,
       },
       actives: d.actives, suivie: d.suivie, compte,
       suivre: id => { d.suivie = id; this.h.partie.sauver(); this.situer(); this.h.fermer() },
