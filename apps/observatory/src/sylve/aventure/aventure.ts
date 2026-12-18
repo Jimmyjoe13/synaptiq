@@ -13,16 +13,20 @@ import type { Progression } from '../progression'
 import type { Arene } from '../terrain'
 import { Butins } from './butins'
 import { Combat } from './combat'
-import { generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
+import { ID_GENERAL } from './foule.ts'
+import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
 import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
+import { MusiqueDuel } from './musique'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
-import { influxMax, niveauHeraut, TOCSIN, XP, xpHeraut } from './regles.ts'
+import { influxMax, niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
 import { Reperes } from './reperes'
+import { CATALOGUE_SCENES, Cinemas, type IdScene } from './scenes'
 import { Sons, type Son } from './sons'
-import type { Contexte, Evenement, Nid, Poste, Quete, QueteActive } from './types.ts'
+import { Tocsin } from './tocsin'
+import type { Adversaire, Contexte, Evenement, Nid, Poste, Quete, QueteActive } from './types.ts'
 import { Voix } from './voix'
 
 /** Ce que l'aventure peut demander au jeu. */
@@ -53,6 +57,7 @@ export interface Occasion { texte: string; agir: (() => void) | null } // null :
 
 const MAX_ACTIVES = 5
 const PORTEE_VOIX = 3.4 // mètres
+const PORTEE_CLOCHE = 3.6 // mètres
 const OR = '#ffd36a'
 const deAgent = (a: string) => (/^[aeiouyéèêàâîô]/i.test(a) ? `d’${a}` : `de ${a}`)
 const SALUTS = [
@@ -84,6 +89,11 @@ export class Aventure {
   private finie = false
   private zoneVue: string | null = null
   private sons = new Sons()
+  private musique = new MusiqueDuel()
+  private cinemas: Cinemas
+  private tocsin: Tocsin | null = null
+  private echecsTocsin = 0
+  private lancementTocsin = false
   readonly combat: Combat
   private fin = new AbortController()
 
@@ -91,7 +101,8 @@ export class Aventure {
     this.ui = new InterfaceAventure(h.hud, h.camera, () => this.carnet())
     this.reperes = new Reperes(h.u)
     this.butins = new Butins(h.u)
-    this.combat = new Combat(h, this.ui, this.sons, { gagner: (n, t) => this.gagner(n, t), emettre: e => this.emettre(e), libere: n => this.libere(n), defaite: () => {}, heraut: (p, x, z) => this.vaincre(p, x, z) })
+    this.cinemas = new Cinemas(h.hud, this.sons)
+    this.combat = new Combat(h, this.ui, this.sons, { gagner: (n, t) => this.gagner(n, t), emettre: e => this.emettre(e), libere: n => this.libere(n), defaite: de => this.surDefaite(de), heraut: (p, x, z) => this.vaincre(p, x, z) })
     this.ui.calme = () => this.combat.danger < 0.12
     this.regler()
     // le navigateur n'autorise le son qu'après un geste du joueur
@@ -115,7 +126,13 @@ export class Aventure {
     return generalDe(agent, this.d.generaux) === 'tocsin' ? TOCSIN.arene : null
   }
   /** Rayon du cercle de flammes autour du joueur, 0 quand il est libre d'aller où il veut. */
-  get enclos() { return 0 }
+  get enclos() { return this.tocsin?.enclos ?? 0 }
+  /** Général installé dans ce cerveau (s'il y en a un). */
+  get boss() { return this.tocsin }
+  /** Vrai pendant qu'une cinématique joue. */
+  get cinema() { return this.cinemas.actif }
+  cadrerCinema(cam: THREE.PerspectiveCamera) { return this.cinemas.cadrer(cam) }
+  passerCinema() { this.cinemas.passer() }
   private get suivie() { return this.d.actives.find(q => q.id === this.d.suivie) ?? null }
 
   /* ── mondes ── */
@@ -127,6 +144,7 @@ export class Aventure {
     m.relier(this.d.liens[m.agent] ?? [])
     this.voix = new Voix(this.h.u, m, new THREE.Color(this.h.couleur(m.agent)))
     m.scene.add(this.voix.groupe, this.reperes.groupe, this.butins.groupe)
+    if (generalDe(m.agent, this.d.generaux) === 'tocsin' && m.terrain.arene) this.installerTocsin(m)
     this.combat.entrer(m)
     this.zoneVue = null
     // une pièce restée dans un cerveau disparu revient d'elle-même
@@ -151,9 +169,16 @@ export class Aventure {
 
   /** Retire tout ce que l'aventure a posé dans le monde. */
   sortir() {
+    this.cinemas.arreter()
+    this.lancementTocsin = false
+    this.musique.arreter(0.4)
+    this.sons.fond(1)
+    this.tocsin?.dispose()
+    this.tocsin = null
     this.voix?.dispose()
     this.voix = null
     this.combat.sortir()
+    this.ui.duel(null)
     this.reperes.groupe.removeFromParent()
     this.butins.groupe.removeFromParent()
     this.lacherFil()
@@ -163,12 +188,32 @@ export class Aventure {
     this.monde = null
   }
 
-  /** Première arrivée : la Voix appelle le joueur. */
+  /** Joue une cinématique (ou la revoit depuis le carnet) et la marque comme vue. */
+  async jouerScene(id: IdScene, revoir = false) {
+    const m = this.monde
+    if (!m || this.finie) return
+    this.h.fermer()
+    this.ui.taire()
+    this.combat.calmer()
+    const j = this.h.joueur
+    await this.cinemas.jouer(id, { monde: m, joueur: { x: j.position.x, y: j.position.y, z: j.position.z, cap: j.cap }, tocsin: this.tocsin, revoir })
+    if (!this.d.scenes.includes(id)) {
+      this.d.scenes.push(id)
+      this.h.partie.sauver()
+    }
+  }
+
+  /** Première arrivée : prologue (une seule fois), puis la Voix appelle le joueur. */
   accueillir() {
     if (this.d.guideVu) return
     this.d.guideVu = true
     this.h.partie.sauver()
-    this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Qui va là ? Approchez du grand tronc, que je voie ce masque de plus près.')
+    const saluer = () => {
+      if (this.finie || !this.monde) return
+      this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Qui va là ? Approchez du grand tronc, que je voie ce masque de plus près.')
+    }
+    if (!this.d.scenes.includes('prologue')) void this.jouerScene('prologue').then(saluer)
+    else saluer()
   }
 
   /* ── expérience ── */
@@ -217,6 +262,93 @@ export class Aventure {
     const s = n.garde ? this.parId.get(n.garde) : undefined
     this.gagner(XP.nid, 'nid dissipé')
     if (s) this.h.hud.noter(s.eveille ? 'Un souvenir n’est plus voilé : vous pouvez le lire' : 'Une graine n’est plus voilée : vous pouvez la réveiller')
+  }
+
+  /* ── général : le Tocsin ── */
+  private installerTocsin(m: Monde) {
+    const t = new Tocsin(this.h.u, m, this.d.repris.includes('tocsin'))
+    t.onSon = (s, x, z, f, h) => this.combat.cote(s, x, z, f, h)
+    t.onSecousse = f => this.h.secouer(f)
+    t.onRupture = (x, y, z) => this.combat.rompre(x, y, z)
+    t.onBrulure = q => this.ui.degats(q.x, q.y + 0.4, q.z, q.degats, 'feu')
+    t.onParole = (nom, texte) => this.ui.parole(nom, texte)
+    t.onPhase = p => this.musique.intensite(p)
+    t.onPret = () => this.combat.fixer(ID_GENERAL)
+    t.onVictoire = () => this.vaincreTocsin()
+    m.scene.add(t.groupe)
+    this.tocsin = t
+  }
+  private presCloche(p: THREE.Vector3) {
+    const c = this.tocsin?.appelable ? this.tocsin.clocheDefi : null
+    return !!c && Math.hypot(c.x - p.x, c.z - p.z) < PORTEE_CLOCHE && Math.abs(c.y - p.y) < 3.5
+  }
+  /** Lance le duel contre le Tocsin (appelable depuis la cloche de défi ou un essai). */
+  defierTocsin(sansIntro = false) {
+    const t = this.tocsin, m = this.monde
+    if (!t || !m || !t.appelable || this.lancementTocsin) return false
+    const demarrer = (court: boolean) => {
+      if (this.finie || this.monde !== m || this.tocsin !== t) return false
+      this.combat.calmer()
+      const L = m.terrain.lave, a = m.terrain.entree, d = TOCSIN.arene.rayon + 3.2
+      const rx = L.x + Math.cos(a) * d, rz = L.z + Math.sin(a) * d
+      this.combat.retour = { x: rx, z: rz, cap: Math.atan2(L.x - rx, L.z - rz) }
+      // clémence progressive après plusieurs défaites dans cette session
+      this.combat.clemence = this.echecsTocsin >= 2 ? Math.max(0.65, 1 - 0.1 * (this.echecsTocsin - 1)) : 1
+      if (!t.lancer(this.niveau, court)) return false
+      this.combat.general = t
+      this.combat.fixer(ID_GENERAL)
+      this.sons.fond(0.12)
+      this.musique.demarrer(this.sons.pupitre, 1)
+      if (this.echecsTocsin >= 2) this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Vous connaissez son rythme, maintenant. Je retiens un peu de sa brûlure.')
+      return true
+    }
+    if (!sansIntro && !this.d.scenes.includes('tocsin_eveil')) {
+      this.lancementTocsin = true
+      void this.jouerScene('tocsin_eveil').then(() => { this.lancementTocsin = false; demarrer(true) })
+      return true
+    }
+    return demarrer(sansIntro)
+  }
+  private surDefaite(de: Adversaire) {
+    if (!this.tocsin || (de !== 'tocsin' && this.tocsin.appelable)) return
+    this.echecsTocsin++
+    this.musique.arreter(0.8)
+    this.sons.fond(1)
+    this.tocsin.abandonner(this.d.repris.includes('tocsin'))
+    this.combat.general = null
+    this.ui.duel(null)
+    if (this.echecsTocsin === 2) {
+      this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Sautez ses anneaux, parez l’éclat blanc de sa main, puis frappez tant qu’elle reste plantée.')
+    }
+  }
+  private vaincreTocsin() {
+    const d = this.d, premiere = !d.repris.includes('tocsin'), n = niveauGeneral(this.niveau)
+    this.echecsTocsin = 0
+    this.musique.arreter(1.8)
+    this.sons.fond(1)
+    this.combat.general = null
+    this.combat.retour = null
+    this.combat.clemence = 1
+    this.ui.duel(null)
+    if (premiere) {
+      d.repris.push('tocsin')
+      if (!d.dons.includes('onde')) d.dons.push('onde')
+      this.emettre({ type: 'repris', general: 'tocsin' })
+      this.renouveler()
+      this.h.partie.ecrire()
+      const celebrer = () => {
+        if (this.finie || !this.monde) return
+        this.ui.titre('Général repris à Higgs', GENERAUX.tocsin.nom, 'Premier éclat de votre visage retrouvé', OR, () => this.sons.jouer('visage'))
+        this.ui.titre('Don retrouvé', DONS.onde.nom, DONS.onde.effet, OR)
+        this.gagner(xpGeneral(n), GENERAUX.tocsin.nom)
+      }
+      if (!d.scenes.includes('tocsin_chute')) void this.jouerScene('tocsin_chute').then(celebrer)
+      else celebrer()
+    } else {
+      this.ui.titre('Revanche remportée', GENERAUX.tocsin.nom, 'La cloche retombe dans le silence', OR)
+      this.gagner(Math.round(xpGeneral(n) * 0.25), GENERAUX.tocsin.nom)
+      this.h.partie.ecrire()
+    }
   }
 
   /* ── hérauts et butin ── */
@@ -365,16 +497,18 @@ export class Aventure {
   /** La Voix est à portée, et mieux placée que cette plante : plus proche, ou davantage en face. */
   devance(s: Souvenir) {
     const v = this.voix, { position: p, cap } = this.h.joueur
-    if (this.butins.proche(p)) return true // une pièce légendaire passe avant tout le reste
+    if (this.butins.proche(p) || this.presCloche(p)) return true // butin et cloche de défi passent avant tout
     if (!v || v.distance(p) >= PORTEE_VOIX) return false
     const note = (x: number, z: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1; return d * 1.3 - 0.6 * (dx * Math.sin(cap) + dz * Math.cos(cap)) }
     return note(v.x, v.z) < note(s.x, s.z)
   }
   /** Ce que la touche « agir » fait ici, avant la lecture ordinaire. */
   occasion(s: Souvenir | null): Occasion | null {
-    const b = s ? null : this.butins.proche(this.h.joueur.position)
+    const p = this.h.joueur.position
+    const b = s ? null : this.butins.proche(p)
     if (b) return { texte: `Ramasser ${LEGENDAIRES[b.piece].nom}`, agir: () => { this.h.joueur.faire('PickUp', 1.4); this.ramasser(b) } }
-    if (!s && this.voix && this.voix.distance(this.h.joueur.position) < PORTEE_VOIX) return { texte: `Parler à la Voix ${deAgent(this.agent)}`, agir: () => this.parler() }
+    if (!s && this.presCloche(p)) return { texte: this.d.repris.includes('tocsin') ? 'Sonner la cloche (rejouer le Tocsin)' : 'Sonner la cloche pour défier le Tocsin', agir: () => { this.h.joueur.faire('Interact'); this.defierTocsin() } }
+    if (!s && this.voix && this.voix.distance(p) < PORTEE_VOIX) return { texte: `Parler à la Voix ${deAgent(this.agent)}`, agir: () => this.parler() }
     if (!s) return null
     if (this.voile(s)) return { texte: 'Voilé par l’Oubli : repoussez les créatures de ce nid', agir: null }
     if (!s.eveille) return null
@@ -457,7 +591,16 @@ export class Aventure {
         break
       }
       case 'heraut': { const h = this.combat.herauts.ou(r.id); if (h) l.push({ x: h.x, y: t.hauteur(h.x, h.z) + h.haut + 0.6, z: h.z }); break }
-      case 'arene': { const d = TOCSIN.arene.rayon - 1.7, x = t.lave.x + Math.cos(t.entree) * d, z = t.lave.z + Math.sin(t.entree) * d; l.push({ x, y: t.hauteur(x, z) + 3, z }); break }
+      case 'arene': {
+        if (this.tocsin) {
+          const c = this.tocsin.clocheDefi
+          l.push({ x: c.x, y: c.y + 3.1, z: c.z })
+        } else {
+          const d = TOCSIN.arene.rayon - 1.7, x = t.lave.x + Math.cos(t.entree) * d, z = t.lave.z + Math.sin(t.entree) * d
+          l.push({ x, y: t.hauteur(x, z) + 3, z })
+        }
+        break
+      }
     }
     // un lien à nouer se fait en deux temps : réveiller la graine, puis rejoindre l'autre souvenir
     const e = q?.etapes[q.etape]
@@ -490,7 +633,8 @@ export class Aventure {
       repondre: id => { const q = d.actives.find(a => a.id === id); if (q) this.epreuve(q) },
       lus: m.souvenirs.filter(s => s.lu),
       relire: s => this.h.lire(s),
-      repris: d.repris, scenes: [],
+      repris: d.repris,
+      scenes: CATALOGUE_SCENES.filter(s => d.scenes.includes(s.id)).map(s => ({ texte: s.bouton, revoir: () => { void this.jouerScene(s.id, true) } })),
       pieces: d.pieces,
       get equipement() { return d.equipement },
       equiper: p => { d.equipement = equiper(d.equipement, p); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
@@ -503,9 +647,14 @@ export class Aventure {
   maj(dt: number, occupe: boolean) {
     const m = this.monde
     if (!m || this.finie) return
-    const p = this.h.joueur.position, panneau = this.h.hud.panneau
-    this.combat.maj(dt, occupe || !!panneau)
-    this.sons.ambiance(this.zoneVue, this.combat.danger)
+    const p = this.h.joueur.position, panneau = this.h.hud.panneau, cine = this.cinemas.actif
+    if (cine) this.cinemas.maj(dt)
+    this.combat.maj(dt, occupe || !!panneau || cine)
+    if (this.tocsin) {
+      if (!occupe && !panneau && !cine) this.tocsin.maj(dt * this.combat.ralenti, this.combat.proie)
+      if (this.combat.general === this.tocsin) this.ui.duel(occupe || panneau || cine || this.combat.occupe ? null : this.tocsin.etatBarre())
+    }
+    this.sons.ambiance(this.zoneVue, cine ? 0 : this.combat.danger)
     this.ui.combat(this.combat.enCombat && !occupe)
     this.butins.maj(dt)
     this.voix?.maj(dt, p, panneau === 'dialogue' || panneau === 'epreuve' || this.ui.parle)
@@ -528,6 +677,8 @@ export class Aventure {
     this.finie = true
     this.fin.abort()
     this.sortir()
+    this.cinemas.dispose()
+    this.musique.dispose()
     this.combat.dispose()
     this.sons.dispose()
     this.reperes.dispose()

@@ -149,8 +149,8 @@ export class Jeu {
     // une capture qui arrive sous un panneau (reprise tardive) est rendue aussitôt, et reprise à la fermeture
     this.cmd.onVerrou = actif => {
       if (actif && this.hud.panneau) { this.cmd.liberer(); return }
-      // Échap rend d'abord la souris au navigateur : on en profite pour ouvrir la pause
-      if (!actif && !this.hud.panneau && !this.occupe && !this.fini) this.basculer('pause')
+      // Échap rend d'abord la souris au navigateur : on en profite pour ouvrir la pause (sauf pendant une cinématique)
+      if (!actif && !this.hud.panneau && !this.occupe && !this.aventure?.cinema && !this.fini) this.basculer('pause')
     }
     addEventListener('resize', () => this.redimensionner(), { signal: this.anneaux.signal })
     this.cmd.onNaviguer = s => this.hud.naviguer(s)
@@ -773,19 +773,21 @@ export class Jeu {
     u.uTemps.value += dt
     this.cmd.lire(dt)
 
-    if (!this.occupe) {
+    const cine = !!this.aventure?.cinema, bloque = this.occupe || cine
+    if (cine && (this.cmd.vient('retour') || this.cmd.vient('saut'))) this.aventure!.passerCinema()
+    if (!bloque) {
       if (this.cmd.vient('retour')) { if (this.hud.panneau === 'titre') { this.quitter(); return } if (this.hud.panneau) this.fermerPanneau(); else this.basculer('pause') }
       if (this.cmd.vient('carnet') && this.aventure) { if (this.hud.panneau === 'carnet') this.fermerPanneau(); else if (!this.hud.panneau) this.aventure.carnet() }
       if (this.cmd.vient('carte')) this.basculer('carte')
       if (this.cmd.vient('atelier')) this.basculer('atelier')
       if (this.hud.panneau === 'lecture' && this.cmd.vient('agir')) this.fermerPanneau()
     }
-    const allure = this.occupe ? 'repos' : this.bouger(dt)
+    const allure = bloque ? 'repos' : this.bouger(dt)
     u.uJoueur.value.copy(this.joueur.position)
     this.joueur.maj(dt, allure, this.v, this.auSol, (x, z) => m.terrain.hauteur(x, z))
-    this.cadrer(dt, allure)
+    if (!this.aventure?.cadrerCinema(this.camera)) this.cadrer(dt, allure)
     this.compagnon.maj(dt, u.uTemps.value, this.joueur.position, this.joueur.cap, (x, z) => m.terrain.hauteur(x, z))
-    if (!this.occupe) { this.interagir(dt); this.situer(dt) }
+    if (!bloque) { this.interagir(dt); this.situer(dt) }
     this.aventure?.maj(dt, this.occupe)
     this.pousses = this.pousses.filter(q => { q.t = Math.min(1, q.t + dt / 1.6); m.pousser(q.s, q.t); return q.t < 1 })
     this.etoiles.position.copy(this.camera.position)

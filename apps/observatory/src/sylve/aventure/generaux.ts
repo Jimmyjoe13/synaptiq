@@ -1,5 +1,6 @@
 /* Les neuf généraux de Higgs : qui ils sont, et dans quel cerveau chacun s'est installé.
    Module pur : la place se calcule sur les volumes par zone, sans hasard, puis se fixe dans la sauvegarde au début de la partie. */
+import { TOCSIN } from './regles.ts'
 import type { Don, General } from './types.ts'
 
 export interface FicheGeneral {
@@ -92,3 +93,17 @@ export function placerGeneraux(cerveaux: readonly CerveauPese[], deja: Places = 
 
 /** Général qui règne sur ce cerveau, prêt à combattre. */
 export const generalDe = (agent: string, places: Places): General | null => (Object.keys(places) as General[]).find(g => places[g] === agent && GENERAUX[g].pret) ?? null
+
+/** Phase du Tocsin (1, 2 ou 3) selon la part de vie restante. */
+export function phaseTocsin(partVie: number): 1 | 2 | 3 {
+  if (partVie <= TOCSIN.seuils[1]) return 3
+  if (partVie <= TOCSIN.seuils[0]) return 2
+  return 1
+}
+
+/** Multiplicateur de dégâts selon la partie du Tocsin touchée. */
+export function multZoneTocsin(partie: 'corps' | 'casque' | 'cloche' | 'main', ouverte: boolean, plantee: boolean) {
+  if (partie === 'main') return plantee ? TOCSIN.mult.mainPlantee : TOCSIN.mult.main
+  if (partie === 'cloche') return ouverte ? TOCSIN.mult.cloche : TOCSIN.mult.corps
+  return TOCSIN.mult[partie]
+}
