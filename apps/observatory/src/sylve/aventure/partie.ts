@@ -1,12 +1,17 @@
 /* Sauvegarde de l'aventure : uniquement dans ce navigateur, jamais écrite dans SynaptiQ (ADR-010).
    Module pur : le stockage lui est passé, ce qui permet de le tester et d'importer une partie. */
 import { nombre, objet, table, textes } from '../valider.ts'
-import { ARMES, niveauDe } from './regles.ts'
-import type { Etape, Mode, QueteActive, TypeArme } from './types.ts'
+import { DONS, GENERAUX, type Places } from './generaux.ts'
+import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
+import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
+import type { Don, Equipement, Etape, General, Legendaire, Mode, QueteActive, TypeArme } from './types.ts'
 
 const CLE = 'synaptiq-sylve-aventure:v1'
 const SIGNATURE = 'synaptiq-sylve'
 export interface Stockage { getItem(c: string): string | null; setItem(c: string, v: string): void }
+
+/** Pièce légendaire tombée et pas encore ramassée : elle attend le joueur à l'endroit du duel. */
+export interface ButinPose { piece: Legendaire; niveau: number; agent: string; x: number; z: number }
 
 export interface DonneesPartie {
   mode: Mode | null // dernier mode choisi
@@ -21,11 +26,24 @@ export interface DonneesPartie {
   arme: TypeArme
   vaincues: number
   chutes: number
+  seve: number // soins restants
+  generaux: Places // où vit chaque général, fixé au début de la partie
+  repris: General[] // généraux repris à Higgs, dans l'ordre ; chacun a rendu un éclat du visage
+  dons: Don[] // gestes rendus par les généraux
+  pieces: Pieces // pièces légendaires possédées, et leur niveau
+  equipement: Equipement // celles que l'on porte
+  butins: ButinPose[] // celles qui attendent encore au sol
+  herauts: Record<string, number> // hérauts vaincus il y a peu, et quand (ms) : ils reprennent leur poste plus tard
+  duels: number // hérauts vaincus en tout
+  scenes: string[] // cinématiques déjà vues : elles ne se relancent pas seules
   sons: { effets: number; ambiance: number }
 }
 
 const entier = (v: unknown, defaut = 0) => Math.floor(nombre(v, defaut, 0, 1e9))
 const texte = (v: unknown): v is string => typeof v === 'string'
+const connu = <K extends string>(t: Record<K, unknown>, v: unknown): v is K => texte(v) && Object.hasOwn(t, v)
+/** Liste sans doublon, réduite aux clés connues de la table. */
+const connus = <K extends string>(t: Record<K, unknown>, v: unknown) => [...new Set(textes(v).filter((x): x is K => connu(t, x)))]
 
 /** Ce que chaque type d'étape doit contenir pour être jouable. */
 const ETAPES: Record<Etape['type'], (e: Record<string, unknown>) => boolean> = {
@@ -39,6 +57,8 @@ const ETAPES: Record<Etape['type'], (e: Record<string, unknown>) => boolean> = {
   confier: e => texte(e.souvenir) && texte(e.agent) && texte(e.cible),
   question: e => texte(e.question) && textes(e.choix).length > 1 && entier(e.bon, 99) < textes(e.choix).length,
   vaincre: e => entier(e.besoin) > 0,
+  defier: e => texte(e.heraut),
+  reprendre: e => connu(GENERAUX, e.general) && texte(e.agent),
 }
 
 /** Une quête abîmée est écartée en entier : elle n'est pas dans `faites`, la Voix pourra la redonner. */
@@ -51,8 +71,21 @@ function quete(v: unknown): QueteActive | null {
   return { ...(q as unknown as QueteActive), comp: texte(q.comp) ? q.comp : null, xp: entier(q.xp), etape, faits: textes(q.faits), bonus: q.bonus !== false }
 }
 
+function lirePieces(v: unknown): Pieces {
+  return Object.fromEntries(Object.entries(objet(v)).filter(([p]) => connu(LEGENDAIRES, p)).map(([p, n]) => [p, Math.floor(nombre(n, 1, 1, PIECE_MAX))]))
+}
+/** On ne porte que ce que l'on possède, et chaque pièce à sa place. */
+function lireEquipement(v: unknown, pieces: Pieces): Equipement {
+  const e = objet(v)
+  const arme = (a: TypeArme): Legendaire | null => { const p = e[a]; return connu(LEGENDAIRES, p) && LEGENDAIRES[p].sorte === a && pieces[p] ? p : null }
+  return { lame: arme('lame'), baton: arme('baton'), arbalete: arme('arbalete'), reliques: connus(LEGENDAIRES, e.reliques).filter(p => LEGENDAIRES[p].sorte === 'relique' && pieces[p]).slice(0, NB_RELIQUES) }
+}
+function lireButins(v: unknown): ButinPose[] {
+  return (Array.isArray(v) ? v : []).map(objet).flatMap(b => (connu(LEGENDAIRES, b.piece) && texte(b.agent) && Number.isFinite(b.x) && Number.isFinite(b.z) ? [{ piece: b.piece, niveau: Math.floor(nombre(b.niveau, 1, 1, PIECE_MAX)), agent: b.agent, x: b.x as number, z: b.z as number }] : []))
+}
+
 export function lirePartie(brut: unknown): DonneesPartie {
-  const d = objet(brut), s = objet(d.sons), vues = new Set<string>()
+  const d = objet(brut), s = objet(d.sons), vues = new Set<string>(), pieces = lirePieces(d.pieces), maintenant = Date.now()
   const actives = (Array.isArray(d.actives) ? d.actives : []).map(quete).filter((q): q is QueteActive => !!q && !vues.has(q.id) && !!vues.add(q.id))
   return {
     mode: d.mode === 'balade' || d.mode === 'aventure' ? d.mode : null,
@@ -67,6 +100,17 @@ export function lirePartie(brut: unknown): DonneesPartie {
     arme: Object.hasOwn(ARMES, String(d.arme)) ? (d.arme as TypeArme) : 'lame',
     vaincues: entier(d.vaincues),
     chutes: entier(d.chutes),
+    seve: Math.floor(nombre(d.seve, SEVE.max, 0, SEVE.max + 1)), // la Gourde du Veilleur en ajoute une
+    generaux: Object.fromEntries(Object.entries(objet(d.generaux)).filter(([g, a]) => connu(GENERAUX, g) && texte(a))) as Places,
+    repris: connus(GENERAUX, d.repris),
+    dons: connus(DONS, d.dons),
+    pieces,
+    equipement: lireEquipement(d.equipement, pieces),
+    butins: lireButins(d.butins),
+    // un instant futur (horloge déréglée) ou trop ancien ne retient plus personne
+    herauts: Object.fromEntries(Object.entries(objet(d.herauts)).filter(([, t]) => typeof t === 'number' && t <= maintenant && maintenant - t < HERAUT.revient)) as Record<string, number>,
+    duels: entier(d.duels),
+    scenes: [...new Set(textes(d.scenes))],
     sons: { effets: nombre(s.effets, 0.6, 0, 1), ambiance: nombre(s.ambiance, 0.45, 0, 1) },
   }
 }

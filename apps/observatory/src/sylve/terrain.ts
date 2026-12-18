@@ -17,6 +17,9 @@ const RELIEF: Record<string, [number, number]> = {
   observations: [4, 4.5], archives: [3.6, 2], environnement: [1.4, 4.5], croyances: [7, 6],
 }
 
+/** Arène d'un général : un lac de lave, une terrasse où l'on se bat, un rebord ouvert vers le centre du monde. Distances en mètres. */
+export interface Arene { lac: number; rayon: number; bord: number; pente: number; sol: number }
+
 export interface Secteur { comp: string; debut: number; fin: number; milieu: number; ancre: THREE.Vector3 }
 
 /** Écart angulaire signé ramené dans [-π, π]. */
@@ -34,6 +37,13 @@ export class Terrain {
   readonly lueurs: THREE.DataTexture // lumière répandue au sol par les plantes
   readonly etendue: number
   readonly lave: { x: number; z: number; y: number; r: number }
+  /** Direction de l'entrée de l'arène, vue du centre de la lave. */
+  readonly entree: number = 0
+  /** Pouls de l'arène : les cercles gravés s'allument à chaque coup de cloche. */
+  readonly pouls = { value: 0 }
+  private uRive = { value: 0 } // avancée de la lave sur la terrasse
+  private braise: THREE.Vector4 // lumière du lac, voir commun.ts
+  private magma!: THREE.Mesh
   private pas: number
   private n: number
   private h: Float32Array
@@ -41,8 +51,9 @@ export class Terrain {
   private poids = new Float32Array(BIOMES.length)
   private jetables: { dispose(): void }[] = []
 
-  constructor(comptes: Record<string, number>, total: number, alea: Alea, u: UniformesMonde) {
+  constructor(comptes: Record<string, number>, total: number, alea: Alea, u: UniformesMonde, readonly arene: Arene | null = null) {
     this.rayon = total < 20 ? 64 : total < 100 ? 84 : total < 600 ? 118 : total < 1500 ? 152 : 188
+    if (arene) this.rayon = Math.max(118, this.rayon) // un petit monde grandit pour loger son général
     this.echelle = THREE.MathUtils.clamp(this.rayon / 188, 0.5, 1)
     const part = (c: string) => (comptes[c] ?? 0) / Math.max(1, total)
     this.rayonCentre = this.rayon * THREE.MathUtils.clamp(Math.sqrt(part(CENTRE)), 0.27, 0.4)
@@ -61,7 +72,9 @@ export class Terrain {
       a += large
     })
     const al = this.secteur('alertes').ancre
-    this.lave = { x: al.x, z: al.z, y: 2.3, r: 11 * this.echelle }
+    this.lave = { x: al.x, z: al.z, y: 2.3, r: arene?.lac ?? 11 * this.echelle }
+    this.entree = Math.atan2(-al.z, -al.x)
+    this.braise = u.uBraise.value.set(al.x, al.z, this.lave.y, arene?.lac ?? 0)
 
     // grille de hauteurs : la même sert au maillage et aux collisions
     this.etendue = this.rayon * 1.12
@@ -83,7 +96,7 @@ export class Terrain {
       const h = this.hauteur(x, z)
       const w = this.peser(x, z)
       const dLave = Math.hypot(x - this.lave.x, z - this.lave.z)
-      const herbe = lisse(NIVEAU_EAU, NIVEAU_EAU + 0.7, h) * (1 - 0.85 * w[BIOMES.indexOf('archives')]) * (1 - 0.7 * w[BIOMES.indexOf('alertes')]) * lisse(this.lave.r + 1, this.lave.r + 9, dLave)
+      const herbe = lisse(NIVEAU_EAU, NIVEAU_EAU + 0.7, h) * (1 - 0.85 * w[BIOMES.indexOf('archives')]) * (1 - 0.7 * w[BIOMES.indexOf('alertes')]) * (arene ? lisse(arene.bord - 3, arene.bord + 4, dLave) : lisse(this.lave.r + 1, this.lave.r + 9, dLave))
       d[k] = demi(h); d[k + 1] = demi(this.sillonSigne(x, z)); d[k + 2] = demi(herbe); d[k + 3] = demi(1)
       let r = 0, v = 0, b = 0
       w.forEach((p, q) => { r += couleurs[q].r * p; v += couleurs[q].g * p; b += couleurs[q].b * p })
@@ -104,6 +117,21 @@ export class Terrain {
   }
 
   secteur(comp: string) { return this.secteurs.find(s => s.comp === comp)! }
+
+  /** Rayon sans végétation ni créature autour de la lave. */
+  get vide() { return this.arene?.bord ?? this.lave.r }
+  /** Distance du centre de la lave à sa rive : elle avance quand le niveau monte. */
+  get rive() { return this.lave.r + this.uRive.value }
+  /** Change le niveau de la lave (arène seulement). */
+  monterLave(y: number) {
+    const a = this.arene
+    if (!a) return
+    this.lave.y = this.magma.position.y = y
+    this.uRive.value = Math.max(0, (y - a.sol) / a.pente)
+    this.braise.set(this.lave.x, this.lave.z, y, this.rive)
+  }
+  /** Altitude de la terrasse à `d` mètres du centre de la lave, lave comprise. */
+  solArene(d: number) { const a = this.arene!; return Math.max(this.lave.y, a.sol + a.pente * (d - a.lac)) }
 
   /** Distance au sillon le plus proche, sans unité : 0 au fond, ~0.5 sur la crête. */
   private sillon(x: number, z: number) { return Math.abs(this.sillonSigne(x, z)) }
@@ -171,8 +199,17 @@ export class Terrain {
     // caldeira des Alertes
     const k = this.echelle
     const dl = Math.hypot(x - this.lave.x, z - this.lave.z)
-    h += 9 * k * Math.exp(-(((dl - 18 * k) / (6 * k)) ** 2))
-    h = melange(1.2, h, lisse(8 * k, 16 * k, dl))
+    const A = this.arene
+    if (A && dl < A.bord) {
+      // arène : fond du lac, terrasse, puis rebord déchiqueté qui s'ouvre dans l'axe de l'entrée
+      const ecart = Math.abs(ecartAngle(Math.atan2(z - this.lave.z, x - this.lave.x), this.entree)), col = lisse(0.4, 0.15, ecart)
+      const crete = melange(1.5 + 1.2 * fbm2(x * 0.11 + this.graine, z * 0.11, 3), 0.3, col) * Math.exp(-(((dl - A.rayon - 4) / 2.6) ** 2))
+      const terrasse = melange(0.9, A.sol + A.pente * (dl - A.lac), lisse(A.lac - 2.4, A.lac, dl)) + crete
+      h = melange(terrasse, h, lisse(A.rayon + 3, A.bord, dl))
+    } else if (!A) {
+      h += 9 * k * Math.exp(-(((dl - 18 * k) / (6 * k)) ** 2))
+      h = melange(1.2, h, lisse(8 * k, 16 * k, dl))
+    }
     // promontoire des Croyances
     const c = this.secteur('croyances').ancre
     h = melange(12, h, lisse(8 * k, 24 * k, Math.hypot(x - c.x, z - c.z)))
@@ -255,14 +292,22 @@ export class Terrain {
   }
 
   private construire(u: UniformesMonde) {
+    const ar = this.arene
     const mat = new THREE.ShaderMaterial({
-      uniforms: { ...u, uCarte: { value: this.carte }, uTeintes: { value: this.teintes }, uLueurs: { value: this.lueurs }, uEtendue: { value: this.etendue } },
+      defines: ar ? { ARENE: '' } : {},
+      uniforms: {
+        ...u, uCarte: { value: this.carte }, uTeintes: { value: this.teintes }, uLueurs: { value: this.lueurs }, uEtendue: { value: this.etendue },
+        ...(ar ? { uArene: { value: new THREE.Vector4(this.lave.x, this.lave.z, ar.lac, ar.rayon) }, uGlas: this.pouls, uRive: this.uRive } : {}),
+      },
       vertexShader: /* glsl */`
         varying vec3 vMonde, vN;
         void main() { vMonde = position; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */`
         ${GLSL_MONDE}
         uniform sampler2D uCarte, uTeintes, uLueurs; uniform float uEtendue;
+        #ifdef ARENE
+          uniform vec4 uArene; uniform float uGlas, uRive;
+        #endif
         varying vec3 vMonde, vN;
         void main() {
           vec2 uv = (vMonde.xz + uEtendue) / (2.0 * uEtendue);
@@ -297,6 +342,31 @@ export class Terrain {
           c += (teinte * (veine * (0.16 + 1.3 * influx) + aura * (0.018 + 0.16 * influx)) + (teinte + 0.25) * coeur * (0.30 + 1.5 * influx)) * sec;
           // lumière des plantes et des pas
           c += texture2D(uLueurs, uv).rgb * (0.22 + 0.5 * grain) * max(0.2, n.y) * 0.45;
+          #ifdef ARENE
+            // dalle de basalte : braise au fond des fissures près de la lave, cercles gravés comme sur une cloche
+            vec2 da = vMonde.xz - uArene.xy; float ra = length(da), dalle = smoothstep(uArene.w + 4.0, uArene.w + 0.4, ra);
+            if (dalle > 0.001) {
+              float bordLave = exp(-max(0.0, ra - uArene.z - uRive) * 0.24), an = atan(da.y, da.x);
+              vec4 r1 = texture2D(uReplis, vMonde.xz * 0.036 + 0.2), r2 = texture2D(uReplis, vMonde.zx * 0.13);
+              float fissure = smoothstep(0.26, 0.03, r1.b), fine = smoothstep(0.30, 0.05, r2.b);
+              vec3 nb = normalize(vec3((r1.x - 0.5) * 0.9 + (r2.x - 0.5) * 0.6, 1.0, (r1.y - 0.5) * 0.9 + (r2.y - 0.5) * 0.6));
+              vec3 b = vec3(0.019, 0.021, 0.027) * (0.35 + 0.8 * r1.b + 0.5 * r2.b) * (mix(vec3(0.16, 0.22, 0.36), eclairer(nb), k.a));
+              b += vec3(0.60, 0.78, 1.0) * pow(max(0.0, dot(nb, normalize(uLune + vue))), 42.0) * 0.10 * k.a;
+              // gravure : trois doubles cercles, et des crans entre les deux derniers
+              float q = (ra - uArene.z) / (uArene.w - uArene.z), g = 0.0;
+              g = max(g, smoothstep(0.10, 0.05, abs(abs(ra - uArene.z - 5.2) - 0.22)));
+              g = max(g, smoothstep(0.10, 0.05, abs(abs(ra - uArene.w + 4.4) - 0.22)));
+              g = max(g, smoothstep(0.12, 0.05, abs(ra - uArene.w + 0.8)));
+              float cran = abs(fract(an * 7.6394) - 0.5) * ra * 0.8225, entre = step(uArene.w - 4.0, ra) * step(ra, uArene.w - 1.1);   // 48 crans
+              g = max(g, smoothstep(0.09, 0.04, cran) * entre * step(0.42, fract(an * 1.9099 + 0.13)));
+              g *= 0.35 + 0.65 * r2.b;
+              b *= 1.0 - 0.7 * max(g, fissure);
+              vec3 braise = vec3(1.20, 0.24, 0.035);
+              b += braise * fissure * (0.035 + 1.5 * bordLave * (0.75 + 0.25 * sin(uTemps * 1.3 + ra))) + braise * fine * bordLave * 0.35 * terre;
+              b += braise * g * (0.07 + 0.10 * bordLave + 1.1 * uGlas) + braise * bordLave * bordLave * 0.05 + braise * uGlas * 0.012;
+              c = mix(c, b, dalle);
+            }
+          #endif
           // autour du joueur, la lumière court au fond des fentes du cortex
           float fente = smoothstep(0.36, 0.08, fin.b) + 0.5 * smoothstep(0.32, 0.06, gros.b), pres = lueurJoueur(vMonde);
           c += teinte * pasLumineux(vMonde) * (0.45 + 0.6 * fente);
@@ -335,20 +405,60 @@ export class Terrain {
       m.matrixAutoUpdate = false
       this.groupe.add(m)
     }
-    this.groupe.add(this.nappe(u, this.rayon * 1.05, NIVEAU_EAU, 0, 0, false), this.nappe(u, this.lave.r * 1.6, this.lave.y, this.lave.x, this.lave.z, true))
+    this.magma = this.nappe(u, this.lave.r * 1.6, this.lave.y, this.lave.x, this.lave.z, true)
+    this.groupe.add(this.nappe(u, this.rayon * 1.05, NIVEAU_EAU, 0, 0, false), this.magma)
+  }
+
+  /** Lave d'une arène, en cercles : chaque sommet connaît l'altitude de la pierre sous lui. */
+  private pellicule(ar: Arene, x: number, z: number) {
+    const A = 96, rs = [0, ar.lac * 0.6, ar.lac - 2.4, ar.lac - 1.6, ar.lac - 0.8], p: number[] = [], s: number[] = [], ix: number[] = []
+    for (let r = ar.lac; r < ar.rayon - 4; r += 0.75) rs.push(r)
+    rs.forEach((r, j) => {
+      for (let i = 0; i <= A; i++) {
+        const a = (i / A) * Math.PI * 2, px = Math.cos(a) * r, pz = Math.sin(a) * r
+        p.push(px, 0, pz)
+        s.push(this.hauteur(x + px, z + pz))
+        if (j && i < A) { const q = j * (A + 1) + i, o = q - A - 1; ix.push(o, o + 1, q, o + 1, q + 1, q) }
+      }
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
+    g.setAttribute('aSol', new THREE.Float32BufferAttribute(s, 1))
+    g.setIndex(ix)
+    return g
   }
 
   /** Eau mémorielle (Épisodes, Environnement) ou magma (Alertes). */
   private nappe(u: UniformesMonde, r: number, y: number, x: number, z: number, magma: boolean) {
-    const g = new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2)
+    const ar = magma ? this.arene : null, g = ar ? this.pellicule(ar, x, z) : new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2)
     const mat = new THREE.ShaderMaterial({
       transparent: !magma,
-      uniforms: { ...u, uTeintes: { value: this.teintes }, uCarte: { value: this.carte }, uEtendue: { value: this.etendue } },
-      vertexShader: 'varying vec3 vMonde; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; gl_Position = projectionMatrix * viewMatrix * m; }',
+      defines: ar ? { ARENE: '' } : {},
+      uniforms: { ...u, uTeintes: { value: this.teintes }, uCarte: { value: this.carte }, uEtendue: { value: this.etendue }, uLac: { value: ar?.lac ?? 0 }, uRive: this.uRive, uGlas: this.pouls },
+      vertexShader: /* glsl */`
+        varying vec3 vMonde;
+        #ifdef ARENE
+          attribute float aSol; varying float vProf;
+        #endif
+        void main() {
+          vec4 m = modelMatrix * vec4(position, 1.0);
+          #ifdef ARENE
+            vProf = m.y - aSol; m.y = max(m.y, aSol + 0.07); // près de la rive, elle lèche la pierre
+          #endif
+          vMonde = m.xyz; gl_Position = projectionMatrix * viewMatrix * m;
+        }`,
       fragmentShader: magma ? /* glsl */`
         ${GLSL_MONDE}
         varying vec3 vMonde;
+        #ifdef ARENE
+          uniform float uLac, uRive, uGlas;
+        #endif
         void main() {
+          #ifdef ARENE
+            // la rive ondule et respire ; au-delà, la pierre
+            float bord = uLac + uRive + (bruitSol(vMonde.xz * 1.1) - 0.5) * 1.1 + (bruitSol(vMonde.zx * 4.0 + uTemps * 0.12) - 0.5) * 0.30 + 0.10 * sin(uTemps * 0.9 + vMonde.x * 0.6) - distance(vMonde.xz, uBraise.xy);
+            if (bord < 0.0) discard;
+          #endif
           // croûte sombre qui dérive, fissures incandescentes entre les plaques
           vec2 d = vec2(bruitSol(vMonde.xz * 0.25 + uTemps * 0.05), bruitSol(vMonde.xz * 0.25 - uTemps * 0.04 + 9.0)) - 0.5;
           float r = texture2D(uReplis, vMonde.xz * 0.021 + d * 0.030 + uTemps * vec2(0.0020, 0.0012)).b;
@@ -356,6 +466,9 @@ export class Terrain {
           float chaud = bruitSol(vMonde.xz * 0.13 + uTemps * 0.07);
           float f = smoothstep(0.50 + 0.30 * chaud, 0.06, r) * (0.55 + 0.75 * chaud) + smoothstep(0.42, 0.05, s) * 0.45 * chaud;
           vec3 c = vec3(0.050, 0.011, 0.008) * (0.35 + s) + vec3(1.15, 0.20, 0.025) * f + vec3(0.90, 0.62, 0.20) * f * f * f * 0.55;
+          #ifdef ARENE
+            c += vec3(1.30, 0.34, 0.05) * (exp(-bord * 5.0) * 1.1 + exp(-bord * 1.1) * 0.16) + vec3(0.9, 0.2, 0.03) * uGlas * (0.25 + f) * 0.5;
+          #endif
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }` : /* glsl */`
         ${GLSL_MONDE}

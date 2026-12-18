@@ -15,6 +15,8 @@ export type GenreQuete =
   | 'fil' // rejoindre un souvenir en glissant de lien en lien
   | 'nouvelles' // souvenirs arrivés ces derniers jours
   | 'chasse' // repousser les créatures de l'Oubli
+  | 'heraut' // défier un héraut de Higgs
+  | 'general' // reprendre un général de Higgs
 
 /** Une étape se termine quand son compte est atteint. `texte` est l'objectif affiché au joueur. */
 export type Etape = { texte: string } & (
@@ -28,6 +30,8 @@ export type Etape = { texte: string } & (
   | { type: 'confier'; souvenir: string; agent: string; cible: string } // dans le cerveau `agent`, agir sur `cible`
   | { type: 'question'; question: string; choix: string[]; bon: number } // épreuve : une mauvaise réponse retire seulement le bonus
   | { type: 'vaincre'; espece: Espece | null; comp: string | null; besoin: number }
+  | { type: 'defier'; heraut: string } // vaincre ce héraut (identifiant de son poste)
+  | { type: 'reprendre'; general: General; agent: string } // dans le cerveau `agent`, vaincre ce général
 )
 
 export interface Quete {
@@ -60,6 +64,8 @@ export type Evenement =
   | { type: 'confie'; cible: string }
   | { type: 'reponse'; choix: number }
   | { type: 'vaincu'; espece: Espece; comp: string; cle: string }
+  | { type: 'defait'; heraut: string }
+  | { type: 'repris'; general: General }
 
 export interface Avancee {
   etapeFinie: boolean
@@ -75,6 +81,8 @@ export type Repere =
   | { type: 'zone'; comp: string }
   | { type: 'portail'; agent: string }
   | { type: 'nids'; comp: string | null; espece: Espece | null }
+  | { type: 'heraut'; id: string }
+  | { type: 'arene' } // la cloche de défi, dans l'arène
 
 /** Tout ce que le générateur a le droit de savoir. */
 export interface Contexte {
@@ -86,6 +94,9 @@ export interface Contexte {
   eveilles: ReadonlySet<string>
   lus: ReadonlySet<string>
   nids: readonly Nid[] // créatures posées dans ce cerveau : une quête ne vise que celles qui existent
+  herauts: readonly Poste[] // hérauts debout en ce moment dans ce cerveau
+  generaux: Readonly<Partial<Record<General, string>>> // où vit chaque général
+  repris: readonly General[] // ceux que l'on a déjà repris à Higgs
   niveau: number
   maintenant: number // ms
 }
@@ -106,18 +117,100 @@ export interface Nid {
   garde: string | null // souvenir voilé tant que le nid n'est pas vidé
 }
 
+/* ── hérauts de Higgs : entre les créatures et les généraux, des guerriers qui portent un équipement légendaire ── */
+export type Heraut = 'bretteur' | 'bourreau' | 'chantre'
+/** Un héraut posté dans un monde. */
+export interface Poste { id: string; heraut: Heraut; nom: string; x: number; z: number; comp: string }
+
+/* ── généraux de Higgs : une faculté de Mike chacun, retournée contre lui ── */
+export type General = 'tocsin' | 'dilemme' | 'savant' | 'prophete' | 'maitre' | 'oeil' | 'boucle' | 'fossoyeur' | 'egareur'
+/** Ce qu'un général rend quand on le reprend : un geste de plus, pour toujours. */
+export type Don = 'onde'
+/** Tout ce qui peut frapper le joueur. */
+export type Adversaire = Espece | Heraut | General
+
+/** Un coup qui arrive sur le joueur. (x, z) : d'où il vient. */
+export interface CoupRecu {
+  degats: number
+  x: number
+  z: number
+  de: Adversaire
+  parable: boolean // un coup annoncé par un éclat blanc se pare ; les autres s'esquivent
+  lance?: number // projette en l'air, à cette vitesse (m/s)
+}
+/** Ce que le joueur a fait du coup : `rien` = il était déjà hors d'atteinte (chute, répit, panneau ouvert). */
+export type Reaction = 'rien' | 'esquive' | 'pare' | 'garde' | 'touche'
+
 /** Le joueur vu par les créatures. */
 export interface Proie {
   readonly x: number
   readonly y: number
   readonly z: number
   readonly intouchable: boolean // esquive, panneau ouvert ou retour au portail
-  blesser(degats: number, x: number, z: number, espece: Espece): void
+  recevoir(c: CoupRecu): Reaction
 }
 
+/** Altérations : chaque pouvoir pose la sienne. Deux altérations différentes sur le même ennemi se fondent en une fusion. */
+export type Element = 'brulure' | 'givre' | 'foudre'
+export type Fusion = 'thermique' | 'embrasement' | 'fracas'
+/** Ce que porte un coup du joueur, quelle que soit la façon dont il arrive. */
+export interface Choc {
+  degats: number
+  recul: number
+  etourdit: number
+  rupture: number
+  arme: TypeArme | null // null : ni lame, ni bâton, ni arbalète (onde, éclat…), donc sans faiblesse à exploiter
+  element: Element | null
+  grace?: boolean // coup de grâce : il ne se donne qu'une fois par chute
+}
 /** Coup porté en arc de cercle devant le joueur (demiAngle = π : tout autour). */
-export interface Coup { x: number; y: number; z: number; cap: number; portee: number; demiAngle: number; degats: number; recul: number; etourdit: number }
-export interface Touche { id: number; espece: Espece; x: number; y: number; z: number; degats: number; mort: boolean }
+export interface Coup extends Choc { x: number; y: number; z: number; cap: number; portee: number; demiAngle: number }
+export interface Touche {
+  id: number
+  espece: Adversaire
+  x: number
+  y: number
+  z: number
+  degats: number
+  mort: boolean
+  fort: boolean // point faible, ou ennemi à genoux
+  faible: boolean // l'arme est celle que cet ennemi craint
+  fusion: Fusion | null
+}
+/** Ce que le joueur vise. */
+export interface Visee {
+  id: number
+  espece: Adversaire
+  x: number
+  y: number
+  z: number
+  haut: number
+  rayon: number
+  vie: number
+  vieMax: number
+  rupture: number // 0 à 1, -1 si elle n'a pas de sens
+  achevable: boolean // à genoux, et le coup de grâce n'a pas encore été donné
+  element: Element | null
+  faible: TypeArme | null // arme qu'il craint
+}
+/** Ce que les armes du joueur peuvent atteindre : les créatures, les hérauts, et le général quand il y en a un. */
+export interface Cibles {
+  viser(x: number, z: number, cap: number, portee: number, demiAngle: number, oeil?: number | null): Visee | null
+  suivre(id: number): Visee | null
+  frapper(c: Coup): Touche[]
+  percuter(x: number, y: number, z: number, rayon: number, c: Choc, dejaVus?: Set<number>): Touche[]
+  /** Ennemi à genoux à portée d'un coup de grâce. */
+  achever(x: number, z: number, portee: number): Visee | null
+  /** Tout ce qui peut être touché à moins de `portee` mètres. Chaque objet est neuf : on peut le garder. */
+  autour(x: number, z: number, portee: number): Visee[]
+}
 
-/* ── armes ── */
+/* ── armes et pièces légendaires ── */
 export type TypeArme = 'lame' | 'baton' | 'arbalete'
+export type Legendaire =
+  | 'contretemps' | 'derniereVersion' // lames
+  | 'murmure' | 'longueNuit' // bâtons
+  | 'pointFinal' | 'centReponses' // arbalètes
+  | 'coeurFievre' | 'sablier' | 'pageArrachee' | 'filAriane' | 'masqueSansNom' | 'gourde' // reliques
+/** Ce que le joueur porte : une pièce par arme, deux reliques. */
+export interface Equipement { lame: Legendaire | null; baton: Legendaire | null; arbalete: Legendaire | null; reliques: Legendaire[] }

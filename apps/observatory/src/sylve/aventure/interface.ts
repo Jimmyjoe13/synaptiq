@@ -4,8 +4,11 @@ import * as THREE from 'three'
 import { REGIONS, regionColor } from '../../api'
 import { esc, svg, type Hud, type ReperePose } from '../hud'
 import type { Souvenir } from '../monde'
+import { DONS, GENERAUX, NB_GENERAUX } from './generaux.ts'
+import { FICHES, ORDRE_HERAUTS } from './herauts.ts'
+import { apport, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, porte, type Pieces } from './legendaires.ts'
 import { ARMES, ORDRE_ARMES } from './regles.ts'
-import type { GenreQuete, Quete, QueteActive, TypeArme } from './types.ts'
+import type { Element, Equipement, Fusion, General, GenreQuete, Legendaire, Quete, QueteActive, TypeArme, Visee } from './types.ts'
 
 const OR = '#ffd36a'
 const GENRES: Record<GenreQuete, [string, string]> = {
@@ -18,12 +21,23 @@ const GENRES: Record<GenreQuete, [string, string]> = {
   fil: ['Au fil des filaments', '<path d="M3.5 17c2-10 6.5-10 8.5 0M12 17c2-10 6.5-10 8.5 0"/>'],
   nouvelles: ['Souvenirs récents', '<path d="M12 3.5v5M12 15.5v5M3.5 12h5M15.5 12h5M6.5 6.5l2.5 2.5M15 15l2.5 2.5M17.5 6.5 15 9M9 15l-2.5 2.5"/>'],
   chasse: ['Chasse à l’Oubli', '<path d="M5 4.5 16.5 16M19 4.5 7.5 16M5.5 13.5l5 5M13.5 18.5l5-5M5 19.5l2.3-2.3M19 19.5l-2.3-2.3"/>'],
+  heraut: ['Défi d’un héraut', '<path d="M7 4.5c3.3 1.2 6.7 1.2 10 0v6.5c0 4-2 6.8-5 8.5-3-1.7-5-4.5-5-8.5Z M8.8 10.2l2 .8M15.2 10.2l-2 .8M12 5.3v13"/>'],
+  general: ['Général de Higgs', '<path d="M6 4.5c4 1.5 8 1.5 12 0v8c0 4-2.5 6.5-6 8-3.5-1.5-6-4-6-8Z M8.5 10.5c1-1 2-1 3 0M12.5 10.5c1-1 2-1 3 0M12 4v6l-1.5 3 2.5 2-1.5 5"/>'],
 }
+const GOUTTE = '<path d="M12 3.5c4 5 6 7.8 6 11a6 6 0 0 1-12 0c0-3.2 2-6 6-11Z"/>'
 const ARMES_IC: Record<TypeArme, string> = {
   lame: '<path d="M19.5 4.5 9 15M19.5 4.5l-1 4L10 17l-3-3 8.5-8.5ZM6 13l5 5M7.5 16.5 4 20"/>',
   baton: '<path d="M6 20 15 8"/><circle cx="17" cy="5.5" r="2.8"/><path d="M13 5c.5-2.5 3-3.8 5.5-3M20.5 8.5c-1 1.5-3 2-4.5 1.5"/>',
   arbalete: '<path d="M4.5 19.5 17 7M9 4.5c5 0 10.5 5.5 10.5 10.5M9 4.5 19.5 15M17 7l3-3M20 4l-2.8.3M20 4l-.3 2.8"/>',
 }
+/** Les neuf éclats du visage, dans l'ordre des généraux : ils s'emboîtent en un masque de 200 sur 260. */
+const ECLATS = [
+  'M100 12 L58 22 L40 62 L70 84 L98 70Z', 'M104 12 L102 70 L130 84 L160 60 L142 22Z', 'M38 66 L28 112 L52 128 L88 118 L68 88Z',
+  'M162 64 L172 112 L148 128 L112 118 L132 88Z', 'M100 75 L73 88 L92 120 L86 168 L100 176 L114 168 L108 120 L127 88Z', 'M28 117 L34 168 L62 190 L82 168 L88 122 L52 133Z',
+  'M172 117 L166 168 L138 190 L118 168 L112 122 L148 133Z', 'M36 174 L58 222 L96 248 L97 181 L84 173 L63 195Z', 'M164 174 L142 222 L104 248 L103 181 L116 173 L137 195Z',
+]
+/** Relique : un éclat serti. */
+const RELIQUE = '<path d="M12 3.5 17.5 9 12 20.5 6.5 9Z M6.5 9h11M12 3.5 9.7 9 12 20.5 14.3 9Z"/>'
 const pictoDe = (g: GenreQuete, t = 20) => svg(GENRES[g][1], t)
 const pluriel = (n: number, un: string, des = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? des : un}`
 const metres = (d: number) => (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`)
@@ -41,7 +55,17 @@ export interface Carnet {
   repondre(id: string): void
   lus: Souvenir[]
   relire(s: Souvenir): void
+  repris: readonly General[]
+  scenes: { texte: string; revoir(): void }[] // cinématiques déjà vues
+  pieces: Pieces
+  equipement: Equipement
+  equiper(p: Legendaire): void
 }
+type Onglet = 'quetes' | 'equipement' | 'visage' | 'recueil'
+/** Ce que montre la grande barre d'un duel : un général, ou un héraut. */
+export interface EtatDuel { nom: string; titre: string; vie: number; seuils: readonly number[]; rupture: number; genou: boolean; heraut?: boolean; faible?: TypeArme | null; element?: Element | null }
+/** Couleur d'un nombre de dégâts : ordinaire, point faible, arme crainte, brûlure, fusion. */
+export type GenreDegats = '' | 'fort' | 'faible' | 'feu' | 'fusion'
 
 export class InterfaceAventure {
   private racine = document.createElement('div')
@@ -64,19 +88,24 @@ export class InterfaceAventure {
     const r = this.racine
     r.className = 'sa'
     r.innerHTML = `
+      <div class="sa-frole"></div>
       <div class="sa-blesse"></div>
       <div class="sa-etat">
         <div class="sa-niveau"><strong data-niveau></strong><span data-vie></span></div>
         <div class="sa-barre vie" role="img" aria-label="Vie"><i></i><b></b></div>
         <div class="sa-barre influx" role="img" aria-label="Influx"><b></b></div>
+        <div class="sa-barre elan" role="img" aria-label="Élan"><b></b></div>
         <div class="sa-barre xp" role="img" aria-label="Expérience"><b></b></div>
+        <div class="sa-seve" role="img"><kbd></kbd><span></span></div>
         <div class="sa-gains" aria-live="off"></div>
       </div>
       <div class="sa-suivi" hidden><div data-titre></div><p data-but></p><span data-loin></span></div>
       <div class="sa-cap" hidden aria-hidden="true"><i></i><span></span></div>
       <div class="sa-mire" hidden aria-hidden="true"></div>
-      <div class="sa-ennemi" hidden><span></span><div class="sa-barre vie"><i></i><b></b></div></div>
-      <div class="sa-degats" aria-hidden="true">${'<b></b>'.repeat(12)}</div>
+      <div class="sa-ennemi" hidden><span></span><i class="sa-craint"></i><div class="sa-barre vie"><i></i><b></b></div><div class="sa-barre rupture" hidden><b></b></div></div>
+      <div class="sa-general" hidden><p><strong></strong><span></span></p><div class="sa-barre vie"><i></i><b></b></div><div class="sa-barre rupture"><b></b></div><i class="sa-craint"></i></div>
+      <div class="sa-degats" aria-hidden="true">${'<b></b>'.repeat(22)}</div>
+      <div class="sa-marque" aria-hidden="true"></div>
       <div class="sa-armes"><p><kbd></kbd><span></span></p>${ORDRE_ARMES.map((a, i) => `<div data-arme="${a}" title="${ARMES[a].nom}"><kbd>${i + 1}</kbd>${svg(ARMES_IC[a], 28)}</div>`).join('')}</div>
       <div class="sa-gestes" aria-hidden="true"><button type="button" data-a="armeSuivante">Arme</button><button type="button" data-a="pouvoir">Pouvoir</button><button type="button" data-a="esquive">Esquive</button><button type="button" data-a="attaque" class="grand">Frapper</button></div>
       <div class="sa-parole" aria-live="polite"><strong></strong><p></p></div>`
@@ -160,32 +189,123 @@ export class InterfaceAventure {
   }
 
   /* ── combat ── */
-  /** Vie d'une créature, au-dessus d'elle : celle que l'on vise, ou la dernière touchée. */
-  ennemi(v: { x: number; y: number; z: number; haut: number; vie: number; vieMax: number } | null, nom: string, verrou: boolean) {
+  private enMain: TypeArme = 'lame'
+  /** L'arme que cet ennemi craint ; elle brille quand on la tient. */
+  private craint(e: HTMLElement, a: TypeArme | null | undefined) {
+    const i = e.querySelector<HTMLElement>('.sa-craint')!
+    if (i.dataset.arme !== (a ?? '')) { i.dataset.arme = a ?? ''; i.innerHTML = a ? svg(ARMES_IC[a], 17) : '' }
+    i.classList.toggle('bonne', a === this.enMain)
+  }
+  /** Vie d'un ennemi, au-dessus de lui : celui que l'on vise, ou le dernier touché. Un adversaire en duel a déjà sa grande barre : il ne garde ici que sa marque. */
+  ennemi(v: Visee | null, nom: string, verrou: boolean, rang: '' | 'heraut' | 'general') {
     const e = this.q('.sa-ennemi'), p = v && this.p.set(v.x, v.y + v.haut + 0.5, v.z).project(this.cam)
     e.hidden = !p || p.z > 1
     if (!v || !p || e.hidden) return
     e.style.transform = `translate(${Math.round((p.x * 0.5 + 0.5) * innerWidth)}px, ${Math.round((0.5 - p.y * 0.5) * innerHeight)}px)`
-    const cle = nom + verrou + Math.ceil(v.vie)
+    const cle = [nom, verrou, rang, Math.ceil(v.vie), v.rupture.toFixed(2), v.element, v.faible, this.enMain].join()
     if (cle === this.cleEnnemi) return
     this.cleEnnemi = cle
-    e.classList.toggle('verrou', verrou)
+    e.className = `sa-ennemi ${rang}${verrou ? ' verrou' : ''}`
+    e.dataset.el = v.element ?? ''
+    this.craint(e, v.faible)
     e.querySelector('span')!.textContent = nom
     e.querySelector<HTMLElement>('.sa-barre')!.style.setProperty('--v', `${(v.vie / v.vieMax) * 100}%`)
+    const r = e.querySelector<HTMLElement>('.rupture')!
+    r.hidden = v.rupture < 0
+    r.style.setProperty('--v', `${Math.max(0, v.rupture) * 100}%`)
+  }
+  private cleGeneral = ''
+  /** Grande barre d'un duel, en haut de l'écran : vie, seuils de phase et jauge de rupture. null : pas de duel. */
+  duel(g: EtatDuel | null) {
+    const e = this.q('.sa-general')
+    this.hud.racine.classList.toggle('duel', !!g)
+    e.hidden = !g
+    if (!g) { this.cleGeneral = ''; return }
+    const cle = [g.nom, g.vie.toFixed(3), g.rupture.toFixed(2), g.genou, g.element, this.enMain].join()
+    if (cle === this.cleGeneral) return
+    this.cleGeneral = cle
+    e.querySelector('strong')!.textContent = g.nom
+    e.querySelector('span')!.textContent = g.titre
+    const vie = e.querySelector<HTMLElement>('.vie')!, rupture = e.querySelector<HTMLElement>('.rupture')!
+    vie.style.setProperty('--v', `${g.vie * 100}%`)
+    vie.style.setProperty('--s1', `${g.seuils[0] * 100}%`)
+    vie.style.setProperty('--s2', `${(g.seuils[1] ?? -1) * 100}%`)
+    rupture.style.setProperty('--v', `${g.rupture * 100}%`)
+    e.classList.toggle('genou', g.genou)
+    e.classList.toggle('heraut', !!g.heraut)
+    e.dataset.el = g.element ?? ''
+    this.craint(e, g.faible)
+  }
+  private cleSeve = ''
+  /** Soins restants. */
+  seve(n: number, max: number) {
+    const touche = this.hud.touche('glisser'), cle = `${n}/${max}${touche}`
+    if (cle === this.cleSeve) return
+    this.cleSeve = cle
+    const z = this.q('.sa-seve')
+    z.setAttribute('aria-label', `Sève : ${n} sur ${max}`)
+    z.querySelector('kbd')!.textContent = touche
+    const l = z.querySelector('span')!
+    if (l.children.length !== max) l.innerHTML = svg(GOUTTE, 22).repeat(max)
+    l.querySelectorAll('svg').forEach((s, i) => s.classList.toggle('pleine', i < n))
+  }
+  private cleElan = ''
+  /** Jauge d'élan : trois paliers, puis l'Éveil. */
+  elan(part: number, palier: number, eveil: boolean, visible: boolean) {
+    const cle = [Math.round(part * 100), palier, eveil, visible].join()
+    if (cle === this.cleElan) return
+    this.cleElan = cle
+    const b = this.q('.sa-barre.elan')
+    b.style.setProperty('--v', `${part * 100}%`)
+    b.dataset.palier = String(palier)
+    b.classList.toggle('eveil', eveil)
+    b.classList.toggle('visible', visible)
+    this.racine.classList.toggle('eveil', eveil)
+  }
+  sansElan() { this.q('.sa-barre.elan').animate([{ boxShadow: '0 0 0 2px #ffe2a0, 0 0 18px #ffb84d' }, { boxShadow: '0 0 0 1px rgba(160, 200, 240, .22)' }], { duration: 480 }) }
+  /** Mot bref au-dessus de l'action : relais, coup de grâce, Éveil. */
+  marquer(texte: string) {
+    const m = this.q('.sa-marque')
+    m.textContent = texte
+    m.animate([{ opacity: 0, transform: 'scale(1.5)' }, { opacity: 1, transform: 'none', offset: 0.14 }, { opacity: 1, transform: 'none', offset: 0.62 }, { opacity: 0, transform: 'translateY(-10px)' }], { duration: 1150, easing: 'ease-out' })
+  }
+  private enCombat = false
+  /** En combat, les boutons tactiles disent ce qu'ils font vraiment. */
+  combat(oui: boolean) {
+    if (oui === this.enCombat) return
+    this.enCombat = oui
+    this.hud.racine.classList.toggle('en-combat', oui)
+    for (const [a, calme, duel] of [['agir', 'Agir', 'Parer'], ['glisser', 'Glisser', 'Sève'], ['appel', 'Guide', 'Éveil']]) { const b = this.hud.racine.querySelector(`.sy-pouce [data-a="${a}"]`); if (b) b.textContent = oui ? duel : calme }
+  }
+  sansSeve() { this.q('.sa-seve').animate([{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'none' }], { duration: 320 }); this.hud.noter('Plus de sève : un portail ou le grand tronc vous en rendra') }
+  soin() { this.q('.sa-barre.vie').animate([{ boxShadow: '0 0 0 2px #a6ffce, 0 0 22px #4ee39a' }, { boxShadow: '0 0 0 1px rgba(160, 200, 240, .22)' }], { duration: 900 }) }
+  private frole0 = 0
+  /** Voile froid pendant le ralenti d'une esquive parfaite ; `pret` : le prochain coup portera plus fort. */
+  frole(v: number, pret: boolean) {
+    const k = Math.round(v * 20) / 20 + (pret ? 2 : 0)
+    if (k === this.frole0) return
+    this.frole0 = k
+    this.q('.sa-frole').style.opacity = String(Math.min(1, v * 1.35))
+    this.racine.classList.toggle('contre', pret)
   }
   /** Viseur des armes à distance ; il s'allume sur une créature. */
   mire(visible: boolean, sur: boolean) { const m = this.q('.sa-mire'); m.hidden = !visible; m.classList.toggle('sur', sur) }
-  degats(x: number, y: number, z: number, n: number, mort: boolean) {
+  degats(x: number, y: number, z: number, n: number, genre: GenreDegats = '') { this.flotter(String(n), genre, x, y, z, 58, genre === 'feu' ? 620 : 800, 36) }
+  /** Nom d'une fusion, au-dessus de l'ennemi qui la subit. */
+  fusion(x: number, y: number, z: number, nom: string, f: Fusion) { this.flotter(nom, `nom ${f}`, x, y, z, 84, 1300, 0) }
+  /** Texte qui monte et s'efface au-dessus d'un point du monde. */
+  private flotter(texte: string, genre: string, x: number, y: number, z: number, monte: number, duree: number, hasard: number) {
     const p = this.p.set(x, y, z).project(this.cam), l = this.q('.sa-degats').children
     if (p.z > 1) return
     const e = l[(this.iDegats = (this.iDegats + 1) % l.length)] as HTMLElement
-    const a = (p.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * 36, b = (0.5 - p.y * 0.5) * innerHeight, en = (dy: number, s: number) => `translate(${a}px, ${b - dy}px) translate(-50%, -50%) scale(${s})`
-    e.textContent = String(n)
-    e.className = mort ? 'mort' : ''
-    e.animate([{ opacity: 0, transform: en(0, 0.6) }, { opacity: 1, transform: en(24, 1.2), offset: 0.16 }, { opacity: 1, transform: en(38, 1), offset: 0.6 }, { opacity: 0, transform: en(58, 1) }], { duration: 800, easing: 'ease-out' })
+    const a = (p.x * 0.5 + 0.5) * innerWidth + (Math.random() - 0.5) * hasard, b = (0.5 - p.y * 0.5) * innerHeight, en = (k: number, s: number) => `translate(${a}px, ${b - k * monte}px) translate(-50%, -50%) scale(${s})`
+    e.textContent = texte
+    e.className = genre
+    e.animate([{ opacity: 0, transform: en(0, 0.6) }, { opacity: 1, transform: en(0.41, 1.2), offset: 0.16 }, { opacity: 1, transform: en(0.65, 1), offset: 0.6 }, { opacity: 0, transform: en(1, 1) }], { duration: duree, easing: 'ease-out' })
   }
   /** Arme en main, et pouvoir disponible ou non. */
   armes(type: TypeArme, pret: boolean, sortie: boolean) {
+    this.enMain = type
     const touche = this.hud.touche('pouvoir'), cle = [type, pret, sortie, touche].join()
     if (cle === this.cleArmes) return
     this.cleArmes = cle
@@ -261,14 +381,16 @@ export class InterfaceAventure {
   }
 
   /* ── carnet ── */
-  carnet(c: Carnet, onglet: 'quetes' | 'recueil' = 'quetes', choisie = c.suivie) {
+  carnet(c: Carnet, onglet: Onglet = 'quetes', choisie = c.suivie) {
     const p = this.hud.ouvrir('carnet', 'Carnet', `
-      <div class="sa-onglets" role="tablist">${([['quetes', 'Quêtes'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}">${n}</button>`).join('')}
+      <div class="sa-onglets" role="tablist">${([['quetes', 'Quêtes'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}">${n}</button>`).join('')}
         <span>${esc(c.resume)}</span></div>
       <div class="sa-pages" role="tabpanel"></div>`)
-    p.querySelectorAll<HTMLButtonElement>('[data-onglet]').forEach(b => b.addEventListener('click', () => { this.carnet(c, b.dataset.onglet as 'quetes', choisie); this.hud.racine.querySelector<HTMLElement>(`[data-onglet="${b.dataset.onglet}"]`)?.focus() }))
+    p.querySelectorAll<HTMLButtonElement>('[data-onglet]').forEach(b => b.addEventListener('click', () => { this.carnet(c, b.dataset.onglet as Onglet, choisie); this.hud.racine.querySelector<HTMLElement>(`[data-onglet="${b.dataset.onglet}"]`)?.focus() }))
     const z = p.querySelector<HTMLElement>('.sa-pages')!
     if (onglet === 'quetes') this.pageQuetes(z, c, choisie)
+    else if (onglet === 'equipement') this.pageEquipement(z, c)
+    else if (onglet === 'visage') this.pageVisage(z, c)
     else this.pageRecueil(z, c)
     z.querySelector<HTMLElement>('[data-premier]')?.focus({ preventScroll: true })
   }
@@ -287,6 +409,38 @@ export class InterfaceAventure {
     const ab = z.querySelector<HTMLButtonElement>('[data-abandon]')!
     // deux appuis : un clic de trop n'efface pas une quête avancée
     ab.addEventListener('click', () => { if (ab.dataset.sur) c.abandonner(q.id); else { ab.dataset.sur = '1'; ab.textContent = 'Confirmer l’abandon' } })
+  }
+
+  /** Pièces légendaires : ce que l'on porte à gauche, ce que l'on possède à droite. Une pièce inconnue dit seulement qui la porte. */
+  private pageEquipement(z: HTMLElement, c: Carnet) {
+    const e = c.equipement, n = Object.keys(c.pieces).length, pieces = Object.keys(LEGENDAIRES) as Legendaire[]
+    const titres = { lame: 'Lames', baton: 'Bâtons', arbalete: 'Arbalètes', relique: 'Reliques, deux à la fois' }
+    const place = (picto: string, lieu: string, p: Legendaire | null) => `<li class="${p ? 'plein' : ''}">${svg(picto, 26)}<span><small>${lieu}</small>${p ? `<strong>${esc(LEGENDAIRES[p].nom)}</strong><em>${apport(p, c.pieces[p] ?? 1)}</em>` : 'Rien de particulier'}</span></li>`
+    const fiche = (p: Legendaire) => {
+      const F = LEGENDAIRES[p], k = c.pieces[p]
+      if (!k) return `<li class="absente"><strong>Pièce inconnue</strong><span>Un ${FICHES[ORDRE_HERAUTS.find(h => BUTIN[h].includes(p))!].nom} de Higgs la porte</span></li>`
+      return `<li><button type="button" data-piece="${p}" aria-pressed="${porte(e, p)}"><strong>${esc(F.nom)}<i role="img" aria-label="niveau ${k} sur ${PIECE_MAX}">${Array.from({ length: PIECE_MAX }, (_, i) => `<b${i < k ? ' class="acquis"' : ''}></b>`).join('')}</i></strong><span>${esc(F.effet)}</span><em>${esc(F.memoire)}</em></button></li>`
+    }
+    z.innerHTML = `<div class="sa-porte"><ul>${ORDRE_ARMES.map(a => place(ARMES_IC[a], ARMES[a].nom, e[a])).join('')}${Array.from({ length: NB_RELIQUES }, (_, i) => place(RELIQUE, 'Relique', e.reliques[i] ?? null)).join('')}</ul>
+      <p>${n ? `${pluriel(n, 'pièce retrouvée', 'pièces retrouvées')} sur ${NB_LEGENDAIRES}. Une pièce déjà possédée gagne un niveau.` : 'Les hérauts de Higgs portent ce qu’il a pris à Mike. Cherchez leurs étendards : qui les bat leur reprend une pièce.'}</p></div>
+      <div class="sa-pieces">${([...ORDRE_ARMES, 'relique'] as const).map(s => `<section><h3>${titres[s]}</h3><ul>${pieces.filter(p => LEGENDAIRES[p].sorte === s).map(fiche).join('')}</ul></section>`).join('')}</div>`
+    z.querySelectorAll<HTMLButtonElement>('[data-piece]').forEach(b => b.addEventListener('click', () => {
+      const p = b.dataset.piece as Legendaire, haut = z.querySelector('.sa-pieces')!.scrollTop
+      c.equiper(p)
+      // la page se redessine sur place : même défilement, même sélection
+      this.pageEquipement(z, c)
+      z.querySelector('.sa-pieces')!.scrollTop = haut
+      z.querySelector<HTMLElement>(`[data-piece="${p}"]`)?.focus({ preventScroll: true })
+    }))
+  }
+
+  /** Le visage perdu : neuf éclats de masque, un par général. Ceux que l'on ne connaît pas encore restent dans l'ombre. */
+  private pageVisage(z: HTMLElement, c: Carnet) {
+    const l = Object.keys(GENERAUX) as General[], n = c.repris.length
+    z.innerHTML = `<div class="sa-visage"><svg viewBox="0 0 200 260" role="img" aria-label="${pluriel(n, 'éclat retrouvé', 'éclats retrouvés')} sur ${NB_GENERAUX}">${ECLATS.map((d, i) => `<path d="${d}" class="${c.repris.includes(l[i]) ? 'rendu' : ''}"/>`).join('')}</svg><p>${n ? `${pluriel(n, 'éclat')} sur ${NB_GENERAUX}. ${n < NB_GENERAUX ? 'Le reste est encore entre les mains de Higgs.' : 'Votre visage est entier.'}` : 'Higgs porte votre visage. Chacun de ses généraux en garde un éclat.'}</p></div>
+      <div class="sa-generaux"><ul>${l.map(g => { const G = GENERAUX[g], r = c.repris.includes(g); return `<li class="${r ? 'rendu' : ''}"><strong>${esc(r || G.pret ? G.nom : 'Inconnu')}</strong><span>${esc(r || G.pret ? G.titre : 'Personne n’en parle encore')}</span>${r && G.don ? `<em><b>${esc(DONS[G.don].nom)}</b> ${esc(DONS[G.don].effet)}.</em>` : ''}</li>` }).join('')}</ul>
+      ${c.scenes.length ? `<div class="sy-actions">${c.scenes.map((s, i) => `<button type="button" data-scene="${i}">${esc(s.texte)}</button>`).join('')}</div>` : ''}</div>`
+    z.querySelectorAll<HTMLButtonElement>('[data-scene]').forEach(b => b.addEventListener('click', () => c.scenes[+b.dataset.scene!].revoir()))
   }
 
   private pageRecueil(z: HTMLElement, c: Carnet) {
@@ -312,7 +466,8 @@ export class InterfaceAventure {
     this.fin.abort()
     clearTimeout(this.minTitre)
     clearTimeout(this.minParole)
-    this.hud.racine.classList.remove('aventure')
+    this.combat(false)
+    this.hud.racine.classList.remove('aventure', 'duel')
     this.bouton.remove()
     this.racine.remove()
   }

@@ -2,7 +2,7 @@
    Ces êtres sont de la mémoire effacée : une matière d'encre qui boit la lumière, des contours qui s'effilochent,
    un seul point de lumière par créature. Chaque espèce est un maillage instancié, animé dans le shader de sommets.
    Attributs par sommet : aLum (part lumineuse), aPiv (pivot de la pièce, ou position en travers d'un voile), aK (genre de pièce, poids le long du corps), aPh (phase).
-   Attributs par instance : iA = (phase, marche, préparation, éclair de coup), iB = (dissolution, attaque, pas, —). */
+   Attributs par instance : iA = (phase, marche, préparation, éclair de coup), iB = (dissolution, attaque, pas, altération). */
 import * as THREE from 'three'
 import { GLSL_MONDE, type UniformesMonde } from '../commun'
 import type { Espece } from './types.ts'
@@ -267,7 +267,7 @@ export const FORMES: Record<Espece, () => THREE.BufferGeometry> = { brumelle, mi
 export const FORME_VOILE = voile
 
 /* ── matières ── */
-const BRUIT = /* glsl */`
+export const BRUIT = /* glsl */`
   float hh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float vn(vec3 x) {
     vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -355,6 +355,16 @@ export const APPARENCES: Record<Espece, Apparence> = {
   fievre: { coul: new THREE.Color(1.0, 0.32, 0.04), bord: new THREE.Color(0.56, 0.19, 0.08), fray: 0.0, lis: 0.3, base: 0.022 },
 }
 
+/** Altérations, communes à tous les ennemis : braises qui montent, givre qui prend par le haut, arcs qui courent sur la peau. */
+export const GLSL_ALTERATION = /* glsl */`
+  vec3 alteration(vec3 c, float el, vec3 p, vec3 n, float fr) {
+    if (el < 0.5) return c;
+    if (el < 1.5) { float f = vn(p * 5.0 - vec3(0.0, uTemps * 2.6, 0.0)); return c + vec3(1.25, 0.34, 0.05) * (smoothstep(0.50, 0.82, f) * 0.95 + fr * 0.35); }
+    if (el < 2.5) { float g = smoothstep(0.30, 0.75, vn(p * 4.0) * 0.6 + 0.5 * n.y + 0.25); return mix(c, vec3(0.34, 0.56, 0.80) * (0.35 + 0.9 * fr) + vec3(0.5, 0.8, 1.0) * pow(vn(p * 19.0), 6.0) * 1.6, g * 0.85); }
+    float a = abs(vn(p * 3.2 + floor(uTemps * 17.0) * 3.7) - 0.5);
+    return c + vec3(0.75, 0.62, 1.30) * (smoothstep(0.035, 0.0, a) * 1.8 + fr * 0.25) * (0.5 + 0.5 * h21(vec2(floor(uTemps * 17.0), 3.0)));
+  }`
+
 export function matCreature(u: UniformesMonde, e: Espece) {
   const ap = APPARENCES[e]
   return new THREE.ShaderMaterial({
@@ -381,6 +391,7 @@ export function matCreature(u: UniformesMonde, e: Espece) {
     fragmentShader: /* glsl */`
       ${GLSL_MONDE}
       ${BRUIT}
+      ${GLSL_ALTERATION}
       uniform vec3 uCoul, uBord; uniform float uFray, uLis, uBase;
       varying vec3 vMonde, vN, vLoc; varying float vLum, vW, vLat, vP; varying vec4 vA, vB;
       void main() {
@@ -431,6 +442,7 @@ export function matCreature(u: UniformesMonde, e: Espece) {
           if (vW > 0.5) { float d = max(0.0, dot(n, v)), g = vn(vLoc * 9.0 + uTemps * 2.0); c = uCoul * (0.10 + 1.5 * d * d * d * g) + vec3(0.16, 0.04, 0.42) * fr; lum = 0.0; }
         #endif
         c += uCoul * lum + uCoul * bord * 4.0;
+        c = alteration(c, vB.w, vLoc, n, fr);
         // coup reçu : éclair blanc-bleu sur toute la matière
         c = mix(c, vec3(0.75, 0.9, 1.0) * (0.22 + 0.6 * fr), vA.w * vA.w * 0.75);
         gl_FragColor = vec4(brume(c, vMonde), 1.0);
@@ -458,6 +470,12 @@ export function matSignal(u: UniformesMonde) {
           float e = (u - uProg) * 12.0, tete = exp(-e * e) * (1.0 - 0.6 * w);
           a = 0.012 + 0.16 * lisere + plein * (0.03 + 0.05 * chev) + tete * 0.30 + uVerrou * (0.03 + 0.34 * lisere);
           a *= smoothstep(1.02, 0.86, w) * smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.93, u);
+        } else if (uType > 1.5) {
+          // secteur : x = distance (0 à 1), y = angle (-1 à 1)
+          float u = vUv.x, w = abs(vUv.y), bord = max(smoothstep(0.90, 0.985, w), smoothstep(0.92, 0.985, u));
+          float e = (u - uProg) * 11.0, front = exp(-e * e), strie = smoothstep(0.42, 0.5, abs(fract(vUv.y * 6.0 + uTemps * 0.5 * (1.0 - uVerrou)) - 0.5));
+          a = 0.02 + 0.30 * bord + step(u, uProg) * (0.05 + 0.05 * strie) + front * 0.26 + uVerrou * 0.12 * (1.0 - u) + 0.6 * (1.0 - uFlash) * step(0.001, uFlash) * (0.3 + 0.7 * u);
+          a *= smoothstep(0.0, 0.10, u) * smoothstep(1.0, 0.985, u) * smoothstep(1.0, 0.97, w);
         } else {
           float r = length(vUv);
           float anneau = smoothstep(0.82, 0.94, r) * smoothstep(1.02, 0.96, r);
@@ -520,6 +538,30 @@ export function matHalo(u: UniformesMonde) {
         gl_Position = projectionMatrix * viewMatrix * vec4(ap + (droite * position.x + haut * position.y) * s, 1.0);
       }`,
     fragmentShader: 'varying vec2 vUv; varying vec3 vC; void main() { float r2 = dot(vUv, vUv); if (r2 > 1.0) discard; float g = exp(-r2 * 7.0) * 0.55 + exp(-r2 * 40.0) * 0.9; gl_FragColor = vec4(vC * g, 1.0); }',
+  })
+}
+
+/** Éclat blanc qui annonce un coup parable : une étoile à quatre branches, toujours visible, qui s'ouvre puis s'éteint.
+    iA = (avancée de 0 à 1, taille en mètres, —, —). */
+export function matEclat() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute vec4 iA; varying vec2 vP; varying float vT;
+      void main() {
+        vP = position.xy; vT = iA.x;
+        vec4 c = viewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+        float a = 0.5 + iA.x * 0.9, s = iA.y * (0.55 + 0.75 * sin(min(1.0, iA.x * 1.7) * 1.5708)), co = cos(a), si = sin(a);
+        c.xy += mat2(co, si, -si, co) * position.xy * s * (1.0 + 0.03 * -c.z);   // garde une taille lisible de loin
+        gl_Position = projectionMatrix * c;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vP; varying float vT;
+      void main() {
+        float r2 = dot(vP, vP), reste = 1.0 - vT;
+        float branches = exp(-abs(vP.x * vP.y) * 90.0) * exp(-r2 * 2.6) * step(r2, 1.0);
+        gl_FragColor = vec4(vec3(0.95, 0.98, 1.0) * (branches * 1.9 + exp(-r2 * 26.0) * 2.6) * reste * reste * smoothstep(0.0, 0.12, vT), 1.0);
+      }`,
   })
 }
 

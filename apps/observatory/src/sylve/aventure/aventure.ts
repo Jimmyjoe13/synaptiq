@@ -10,14 +10,19 @@ import type { Explorateur } from '../explorateur'
 import type { Hud, Invite, Panneau, ReperePose } from '../hud'
 import type { Monde, Souvenir } from '../monde'
 import type { Progression } from '../progression'
+import type { Arene } from '../terrain'
+import { Butins } from './butins'
 import { Combat } from './combat'
+import { generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
+import { FICHES, nomHeraut } from './herauts.ts'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
-import type { Partie } from './partie.ts'
-import { accepter, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
-import { influxMax, vieMax, XP } from './regles.ts'
+import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
+import type { ButinPose, Partie } from './partie.ts'
+import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
+import { influxMax, niveauHeraut, TOCSIN, XP, xpHeraut } from './regles.ts'
 import { Reperes } from './reperes'
 import { Sons, type Son } from './sons'
-import type { Contexte, Evenement, Nid, Quete, QueteActive } from './types.ts'
+import type { Contexte, Evenement, Nid, Poste, Quete, QueteActive } from './types.ts'
 import { Voix } from './voix'
 
 /** Ce que l'aventure peut demander au jeu. */
@@ -30,14 +35,14 @@ export interface Hote {
   readonly partie: Partie
   readonly joueur: Explorateur
   readonly compagnon: Compagnon
-  readonly cerveaux: readonly { agent: string; total: number }[]
+  readonly cerveaux: readonly CerveauPese[]
   readonly lacet: number // direction de la caméra
   readonly tangage: number
   glisse(): boolean
   auSol(): boolean
   secouer(force: number): void
-  pousser(x: number, z: number): void // recul d'un coup reçu
-  reapparaitre(puis: () => void): Promise<void> // retour au dernier portail
+  pousser(x: number, z: number, y?: number): void // recul d'un coup reçu ; `y` projette en l'air
+  reapparaitre(puis: () => void, ou?: { x: number; z: number; cap: number } | null): Promise<void> // retour au dernier portail, ou ailleurs
   couleur(agent: string): string
   charger(agent: string): Promise<BrainGraph>
   panneau(ouvrir: () => void): void // bloque les commandes et rend la souris
@@ -51,16 +56,18 @@ const PORTEE_VOIX = 3.4 // mètres
 const OR = '#ffd36a'
 const deAgent = (a: string) => (/^[aeiouyéèêàâîô]/i.test(a) ? `d’${a}` : `de ${a}`)
 const SALUTS = [
-  'Vous revoilà. La Sylve respire mieux quand vous passez.',
-  'Je vous écoutais marcher entre les souvenirs.',
-  'L’Oubli n’a pas dormi. Moi non plus.',
-  'Chaque souvenir lu est une lueur de plus. Continuons.',
-  'Approchez. Il reste tant de choses à sauver.',
+  'Vous revoilà. Je reconnais votre pas : il hésite. Le sien, jamais.',
+  'Rien à signaler, sinon le silence. Avec lui, ce n’est jamais bon signe.',
+  'Une synapse est tombée cette nuit, loin d’ici. Je l’ai sentie passer.',
+  'Il est repassé. J’ai fait semblant de dormir.',
+  'Approchez. Tant que vous lisez, il ne peut pas tout prendre.',
+  'Vous ne dormez toujours pas, n’est-ce pas ? Ici non plus, personne ne dort.',
 ]
 
 export class Aventure {
   private ui: InterfaceAventure
   private reperes: Reperes
+  private butins: Butins
   private voix: Voix | null = null
   private monde: Monde | null = null
   private graphe!: BrainGraph
@@ -83,7 +90,8 @@ export class Aventure {
   constructor(private h: Hote) {
     this.ui = new InterfaceAventure(h.hud, h.camera, () => this.carnet())
     this.reperes = new Reperes(h.u)
-    this.combat = new Combat(h, this.ui, this.sons, { gagner: (n, t) => this.gagner(n, t), emettre: e => this.emettre(e), libere: n => this.libere(n) })
+    this.butins = new Butins(h.u)
+    this.combat = new Combat(h, this.ui, this.sons, { gagner: (n, t) => this.gagner(n, t), emettre: e => this.emettre(e), libere: n => this.libere(n), defaite: () => {}, heraut: (p, x, z) => this.vaincre(p, x, z) })
     this.ui.calme = () => this.combat.danger < 0.12
     this.regler()
     // le navigateur n'autorise le son qu'après un geste du joueur
@@ -101,6 +109,13 @@ export class Aventure {
   private get d() { return this.h.partie.d }
   private get niveau() { return this.h.partie.niveau.niveau }
   private get agent() { return this.monde!.agent }
+  /** Relief d'arène si un général prêt à combattre règne sur ce cerveau. Demandé par le jeu avant même de bâtir le monde. */
+  arene(agent: string): Arene | null {
+    this.d.generaux = placerGeneraux(this.h.cerveaux, this.d.generaux)
+    return generalDe(agent, this.d.generaux) === 'tocsin' ? TOCSIN.arene : null
+  }
+  /** Rayon du cercle de flammes autour du joueur, 0 quand il est libre d'aller où il veut. */
+  get enclos() { return 0 }
   private get suivie() { return this.d.actives.find(q => q.id === this.d.suivie) ?? null }
 
   /* ── mondes ── */
@@ -111,11 +126,15 @@ export class Aventure {
     this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
     m.relier(this.d.liens[m.agent] ?? [])
     this.voix = new Voix(this.h.u, m, new THREE.Color(this.h.couleur(m.agent)))
-    m.scene.add(this.voix.groupe, this.reperes.groupe)
+    m.scene.add(this.voix.groupe, this.reperes.groupe, this.butins.groupe)
     this.combat.entrer(m)
     this.zoneVue = null
+    // une pièce restée dans un cerveau disparu revient d'elle-même
+    for (const b of this.d.butins.filter(b => !this.h.cerveaux.some(c => c.agent === b.agent) && b.agent !== m.agent)) this.ramasser(b)
+    this.butins.poser(this.d.butins.filter(b => b.agent === m.agent), m)
     for (const q of [...this.d.actives]) {
-      const n = reparer(q, g, m.agent, this.combat.nids)
+      accorderGeneral(q, this.d.generaux, this.d.repris)
+      const n = reparer(q, g, m.agent, this.combat.nids, this.combat.herauts.postes)
       if (n) this.h.hud.noter(n)
       if (q.etape >= q.etapes.length) this.terminer(q) // plus rien à y faire : elle est tenue pour accomplie
     }
@@ -136,6 +155,7 @@ export class Aventure {
     this.voix = null
     this.combat.sortir()
     this.reperes.groupe.removeFromParent()
+    this.butins.groupe.removeFromParent()
     this.lacherFil()
     this.monde?.relier([])
     this.h.hud.reperes = []
@@ -148,7 +168,7 @@ export class Aventure {
     if (this.d.guideVu) return
     this.d.guideVu = true
     this.h.partie.sauver()
-    this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Vous m’entendez ? Je suis là, devant vous, au pied du grand tronc. Approchez.')
+    this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Qui va là ? Approchez du grand tronc, que je voie ce masque de plus près.')
   }
 
   /* ── expérience ── */
@@ -159,8 +179,9 @@ export class Aventure {
     this.ui.gain(`+${n} xp${texte ? ` · ${texte}` : ''}`)
     const niv = this.niveau
     if (niv > avant) {
+      this.combat.grandir()
       this.combat.reposer()
-      this.ui.titre('Vous progressez', `Niveau ${niv}`, `Vie ${vieMax(niv)} · Influx ${influxMax(niv)} · coups plus puissants`, OR, () => this.sons.jouer('niveau'))
+      this.ui.titre('Vous y voyez plus clair', `Niveau ${niv}`, `Vie ${this.combat.vieMax} · Influx ${influxMax(niv)} · coups plus puissants`, OR, () => this.sons.jouer('niveau'))
       const p = this.h.joueur.position
       this.h.joueur.trainee.eclat(p, 70, 1.4)
       for (let i = 0; i < 4; i++) setTimeout(() => this.h.joueur.poserPas(p.x, p.z, p.y), i * 130)
@@ -198,6 +219,39 @@ export class Aventure {
     if (s) this.h.hud.noter(s.eveille ? 'Un souvenir n’est plus voilé : vous pouvez le lire' : 'Une graine n’est plus voilée : vous pouvez la réveiller')
   }
 
+  /* ── hérauts et butin ── */
+  /** Un héraut est tombé : il lâche une pièce légendaire à l'endroit du duel. */
+  private vaincre(p: Poste, x: number, z: number) {
+    const d = this.d, m = this.monde!, n = niveauHeraut(this.niveau)
+    d.duels++
+    // ce qui attend déjà au sol compte comme possédé : deux duels ne laissent pas deux fois la même pièce
+    const b = lacher(p.heraut, { ...d.pieces, ...Object.fromEntries(d.butins.map(o => [o.piece, o.niveau])) })
+    if (b) {
+      d.butins.push({ piece: b.piece, niveau: b.niveau, agent: m.agent, x, z })
+      this.butins.poser(d.butins.filter(o => o.agent === m.agent), m, true)
+      this.combat.cote('butin', x, z)
+    }
+    this.ui.titre('Héraut vaincu', nomHeraut(p), FICHES[p.heraut].titre, '#ffd9d2')
+    this.gagner(xpHeraut(n) * (b ? 1 : 2), FICHES[p.heraut].nom) // plus rien à prendre : l'expérience compte double
+    this.emettre({ type: 'defait', heraut: p.id })
+    this.renouveler()
+    this.h.partie.ecrire() // un duel gagné ne se perd pas si l'onglet se ferme
+  }
+  private ramasser(b: ButinPose) {
+    const d = this.d, F = LEGENDAIRES[b.piece], avant = d.pieces[b.piece] ?? 0, s = F.sorte
+    d.butins = d.butins.filter(o => o !== b)
+    d.pieces[b.piece] = Math.max(avant, b.niveau)
+    // une place libre : la pièce se porte aussitôt
+    const libre = s === 'relique' ? d.equipement.reliques.length < NB_RELIQUES : !d.equipement[s]
+    if (!avant && libre) d.equipement = equiper(d.equipement, b.piece)
+    this.combat.ajuster()
+    this.butins.poser(d.butins.filter(o => o.agent === this.agent), this.monde!)
+    this.ui.titre(avant ? `Pièce renforcée : niveau ${d.pieces[b.piece]}` : 'Pièce légendaire', F.nom, F.effet, OR, () => this.sons.jouer('trouvaille'))
+    this.ui.parole(`La Voix ${deAgent(this.agent)}`, F.memoire)
+    if (!avant && !libre) this.h.hud.noter(`${F.nom} vous attend dans le carnet, onglet Équipement`)
+    this.h.partie.ecrire()
+  }
+
   /* ── quêtes ── */
   private emettre(e: Evenement) { for (const q of [...this.d.actives]) this.appliquer(q, e) }
   private appliquer(q: QueteActive, e: Evenement) {
@@ -227,7 +281,8 @@ export class Aventure {
     const m = this.monde!
     this.offres = proposer({
       agent: m.agent, graphe: this.graphe, autres: this.autres, faites: new Set(this.d.faites), actives: this.d.actives,
-      eveilles: this.h.prog.ensemble('eveilles', m.agent), lus: this.h.prog.ensemble('lus', m.agent), nids: this.combat.nids, niveau: this.niveau, maintenant: Date.now(),
+      eveilles: this.h.prog.ensemble('eveilles', m.agent), lus: this.h.prog.ensemble('lus', m.agent), nids: this.combat.nids, herauts: this.combat.herauts.debout,
+      generaux: this.d.generaux, repris: this.d.repris, niveau: this.niveau, maintenant: Date.now(),
     })
     this.voix?.appeler(this.offres.length > 0 && this.d.actives.length < MAX_ACTIVES)
     this.situer()
@@ -255,9 +310,9 @@ export class Aventure {
       d.rencontres.push(agent)
       this.h.partie.sauver()
       texte = d.rencontres.length === 1
-        ? `Vous voilà enfin. Je suis la Voix ${deAgent(agent)} : je parle pour les ${pluriel(n, 'souvenir')} qui poussent ici. L’Oubli gagne la Sylve. Il voile ce que plus personne ne relit, et des créatures naissent dans son ombre. Lisez, reliez, réveillez : chaque souvenir sauvé lui reprend du terrain.`
-        : n < 10 ? `Un visage neuf. Je suis la Voix ${deAgent(agent)}. Nous sommes peu de chose, ${pluriel(n, 'souvenir')} à peine, mais chacun compte et l’Oubli le sait.`
-        : `Un visage neuf. Je suis la Voix ${deAgent(agent)}, gardienne de ${pluriel(n, 'souvenir')}. L’Oubli rôde ici aussi : votre aide sera la bienvenue.`
+        ? `Il est passé hier. Il avait votre visage et votre voix. Alors pardonnez-moi si je vous mets à l’épreuve. Je suis la Voix ${deAgent(agent)}, je parle pour les ${pluriel(n, 'souvenir')} qui poussent ici. Higgs les alourdit et ils tombent ; l’Oubli recouvre ceux que plus personne ne relit. Lisez, reliez, réveillez : tout ce que vous sauvez, il ne l’a plus.`
+        : n < 10 ? `Un hameau, ${pluriel(n, 'souvenir')} à peine. Higgs ne s’est même pas arrêté. Je suis la Voix ${deAgent(agent)} : soufflez un peu, personne ne vous cherchera ici.`
+        : `Encore ce visage… Non. Un masque. C’est donc vous, le vrai. Je suis la Voix ${deAgent(agent)}, je veille sur ${pluriel(n, 'souvenir')}. Lui n’aurait pas attendu que je parle.`
     }
     if (this.offres.length) this.sons.jouer('queteProposee')
     this.h.panneau(() => this.accueilVoix(texte))
@@ -290,7 +345,7 @@ export class Aventure {
       texte: c, agir: () => {
         this.apres.push(() => this.appliquer(q, { type: 'reponse', choix: i }))
         this.sons.jouer(i === e.bon ? 'bonneReponse' : 'mauvaiseReponse')
-        this.ui.corriger(e.bon, i, i === e.bon ? 'C’est exact.' : 'Ce n’était pas cela. Le souvenir, lui, est sauf.', () => this.h.fermer())
+        this.ui.corriger(e.bon, i, i === e.bon ? 'C’est exact. Vous êtes bien vous.' : 'Ce n’était pas cela. Mais vous avez hésité, et lui n’hésite jamais.', () => this.h.fermer())
       },
     })), { panneau: 'epreuve', couleur: q.comp ? regionColor(q.comp) : OR }))
   }
@@ -310,12 +365,15 @@ export class Aventure {
   /** La Voix est à portée, et mieux placée que cette plante : plus proche, ou davantage en face. */
   devance(s: Souvenir) {
     const v = this.voix, { position: p, cap } = this.h.joueur
+    if (this.butins.proche(p)) return true // une pièce légendaire passe avant tout le reste
     if (!v || v.distance(p) >= PORTEE_VOIX) return false
     const note = (x: number, z: number) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1; return d * 1.3 - 0.6 * (dx * Math.sin(cap) + dz * Math.cos(cap)) }
     return note(v.x, v.z) < note(s.x, s.z)
   }
   /** Ce que la touche « agir » fait ici, avant la lecture ordinaire. */
   occasion(s: Souvenir | null): Occasion | null {
+    const b = s ? null : this.butins.proche(this.h.joueur.position)
+    if (b) return { texte: `Ramasser ${LEGENDAIRES[b.piece].nom}`, agir: () => { this.h.joueur.faire('PickUp', 1.4); this.ramasser(b) } }
     if (!s && this.voix && this.voix.distance(this.h.joueur.position) < PORTEE_VOIX) return { texte: `Parler à la Voix ${deAgent(this.agent)}`, agir: () => this.parler() }
     if (!s) return null
     if (this.voile(s)) return { texte: 'Voilé par l’Oubli : repoussez les créatures de ce nid', agir: null }
@@ -329,10 +387,17 @@ export class Aventure {
   }
   /** Souvenir caché par un nid encore habité. */
   voile(s: Souvenir) { return this.combat.voile(s.node.id) }
-  /** Rappel des commandes de combat, le temps des premières rencontres. */
+  /** Ce que les touches font en combat : d'abord ce qui presse, puis un rappel des gestes le temps des premières rencontres. */
   conseils(): Invite[] {
-    if (this.d.vaincues > 3 || this.combat.danger < 0.1) return []
-    return [{ action: 'attaque', texte: 'Frapper' }, { action: 'esquive', texte: 'Esquiver' }, { action: 'pouvoir', texte: 'Pouvoir' }, { action: 'viser', texte: 'Verrouiller' }]
+    const c = this.combat, l: Invite[] = [], n = this.d.vaincues
+    if (!c.enCombat) return l
+    if (c.achevable) l.push({ action: 'agir', texte: 'Achever' })
+    if (c.jauge.plein && !c.jauge.enEveil) l.push({ action: 'appel', texte: 'Éveil' })
+    if (c.vie < c.vieMax * 0.4 && this.d.seve > 0) l.push({ action: 'glisser', texte: 'Boire la sève' })
+    if (l.length) return l
+    if (n <= 3) return [{ action: 'attaque', texte: 'Frapper' }, { action: 'esquive', texte: 'Esquiver' }, { action: 'pouvoir', texte: 'Pouvoir' }, { action: 'viser', texte: 'Verrouiller' }]
+    if (n <= 12 || (c.duel && this.d.duels < 2)) return [{ action: 'agir', texte: 'Parer quand un éclat blanc brille' }, { action: 'esquive', texte: 'Esquiver le rouge' }]
+    return l
   }
   private nouer(de: string, vers: string) {
     const a = this.parId.get(de)!, b = this.parId.get(vers)!, l = (this.d.liens[this.agent] ??= [])
@@ -391,6 +456,8 @@ export class Aventure {
         if (!nids.length) porte(this.autres[0]?.agent) // cerveau trop petit pour abriter un nid : la chasse se fait ailleurs
         break
       }
+      case 'heraut': { const h = this.combat.herauts.ou(r.id); if (h) l.push({ x: h.x, y: t.hauteur(h.x, h.z) + h.haut + 0.6, z: h.z }); break }
+      case 'arene': { const d = TOCSIN.arene.rayon - 1.7, x = t.lave.x + Math.cos(t.entree) * d, z = t.lave.z + Math.sin(t.entree) * d; l.push({ x, y: t.hauteur(x, z) + 3, z }); break }
     }
     // un lien à nouer se fait en deux temps : réveiller la graine, puis rejoindre l'autre souvenir
     const e = q?.etapes[q.etape]
@@ -410,7 +477,7 @@ export class Aventure {
     const d = this.d, m = this.monde!
     this.h.panneau(() => this.ui.carnet({
       etat: this.etat(),
-      resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}`,
+      resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
       actives: d.actives, suivie: d.suivie, compte,
       suivre: id => { d.suivie = id; this.h.partie.sauver(); this.situer(); this.h.fermer() },
       abandonner: id => {
@@ -423,9 +490,13 @@ export class Aventure {
       repondre: id => { const q = d.actives.find(a => a.id === id); if (q) this.epreuve(q) },
       lus: m.souvenirs.filter(s => s.lu),
       relire: s => this.h.lire(s),
+      repris: d.repris, scenes: [],
+      pieces: d.pieces,
+      get equipement() { return d.equipement },
+      equiper: p => { d.equipement = equiper(d.equipement, p); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
     }))
   }
-  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: vieMax(n.niveau), influx: this.combat.influx, influxMax: influxMax(n.niveau) } }
+  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: this.combat.vieMax, influx: this.combat.influx, influxMax: influxMax(n.niveau) } }
 
   /* ── à chaque image ── */
   /** `occupe` : chargement ou transition, rien ne doit agir. */
@@ -435,7 +506,8 @@ export class Aventure {
     const p = this.h.joueur.position, panneau = this.h.hud.panneau
     this.combat.maj(dt, occupe || !!panneau)
     this.sons.ambiance(this.zoneVue, this.combat.danger)
-    this.h.hud.racine.classList.toggle('en-combat', this.combat.danger > 0.12)
+    this.ui.combat(this.combat.enCombat && !occupe)
+    this.butins.maj(dt)
     this.voix?.maj(dt, p, panneau === 'dialogue' || panneau === 'epreuve' || this.ui.parle)
     this.tirerFil()
     this.horloge += dt
@@ -459,6 +531,7 @@ export class Aventure {
     this.combat.dispose()
     this.sons.dispose()
     this.reperes.dispose()
+    this.butins.dispose()
     this.ui.dispose()
     this.h.partie.ecrire()
   }

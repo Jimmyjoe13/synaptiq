@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Cape } from './cape'
 import { GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
 import { CATALOGUE, type Apparence } from './progression'
-import { ARMES } from './aventure/regles'
+import { ARMES, GRACE } from './aventure/regles'
 import type { TypeArme } from './aventure/types.ts'
 
 /** Proportions : jambes et buste allongés, tête réduite, pour quitter l'allure « jouet ». */
@@ -17,7 +17,7 @@ export type Allure = 'repos' | 'marche' | 'course' | 'saut' | 'plane' | 'glisse'
 const CLIPS: Record<Allure, string> = { repos: 'Idle', marche: 'Walking_A', course: 'Running_A', saut: 'Jump_Idle', plane: 'Jump_Idle', glisse: 'Jump_Idle' }
 
 /** Gestes de combat (voir `geste`). */
-export type Geste = 'lame1' | 'lame2' | 'lame3' | 'tourbillon' | 'sort' | 'floraison' | 'tir' | 'trait' | 'recharge' | 'esquiveAvant' | 'esquiveArriere' | 'esquiveGauche' | 'esquiveDroite' | 'touche' | 'boire'
+export type Geste = 'lame1' | 'lame2' | 'lame3' | 'tourbillon' | 'sort' | 'floraison' | 'tir' | 'trait' | 'recharge' | 'esquiveAvant' | 'esquiveArriere' | 'esquiveGauche' | 'esquiveDroite' | 'touche' | 'boire' | 'parade' | 'plonge' | 'graceLame' | 'graceBaton' | 'graceArbalete' | 'eveil'
 
 /** Pour chaque geste : l'animation, l'instant (dans l'animation) où elle démarre (`debut`, pour sauter l'attente), celui où le coup porte (`pic`,
     mesuré au maximum de vitesse de la pointe), celui où le mouvement utile s'achève (`fin`), et si le corps entier joue même en marchant.
@@ -39,10 +39,22 @@ const GESTES: Record<Geste, SpecGeste> = {
   esquiveDroite: { clip: 'Dodge_Right', pic: 0, fin: 0.4, tout: true },
   touche: { clip: 'Hit_A', pic: 0, fin: 0.5 },
   boire: { clip: 'Use_Item', pic: 0, fin: 1.4 },
+  parade: { clip: 'Blocking', pic: 0, fin: 0.6 },
+  plonge: { clip: '2H_Melee_Attack_Chop', debut: 0.42, pic: 0.8, fin: 1.15, impact: () => 0.4 }, // l'arme reste haute, puis s'abat avec le corps
+  graceLame: { clip: '1H_Melee_Attack_Stab', debut: 0.12, pic: 0.68, fin: 1.5, tout: true, impact: () => GRACE.impact },
+  graceBaton: { clip: '2H_Melee_Attack_Chop', debut: 0.2, pic: 0.8, fin: 1.5, tout: true, impact: () => GRACE.impact },
+  graceArbalete: { clip: '2H_Ranged_Shoot', pic: 0.37, fin: 1, tout: true, impact: () => GRACE.impact },
+  eveil: { clip: 'Spellcast_Raise', debut: 0.1, pic: 0.5, fin: 1.3, impact: () => 0.2 },
 }
+/** Un corps qui n'est pas celui du joueur (les hérauts de Higgs) : sa taille, ses matières et son masque.
+    Les matières doivent offrir les uniformes `map`, `uEtoffe` et `uEclat`. */
+export interface OptionsCorps { echelle: number; corps: THREE.ShaderMaterial; masque: THREE.ShaderMaterial; visage: THREE.BufferGeometry; cacher?: RegExp } // `cacher` : pièces du modèle à ne pas montrer
+/** Animation jouée sur mesure : `pic` (dans l'animation) tombe `impact` secondes après le départ. */
+export interface Animation { duree: number; impact?: number; debut?: number; pic?: number; fin?: number; tout?: boolean; tenue?: boolean }
+
 /** Os des jambes : ils gardent la marche pendant que le haut du corps frappe. */
 const BAS = /^(hips|upperleg|lowerleg|foot|toes|root)/
-const LOCO = ['Idle', 'Walking_A', 'Running_A', 'Jump_Idle']
+const LOCO = ['Idle', '2H_Melee_Idle', 'Walking_A', 'Running_A', 'Jump_Idle']
 
 /** Geste en cours : ses deux versions (corps entier, haut du corps seul) et sa chronologie. */
 interface Jeu { plein: THREE.AnimationAction; haut: THREE.AnimationAction | null; e: number; duree: number; impact: number; debut: number; pic: number; fin: number; tout: boolean; tenue: boolean; supplante: number; env: number }
@@ -88,6 +100,7 @@ export class Explorateur {
   private gesteBalade: { nom: string; fin: number } | null = null
   private mat: THREE.ShaderMaterial
   private matMasque: THREE.ShaderMaterial
+  private matRigide: THREE.ShaderMaterial // jumelle de `mat` pour les pièces sans os
   private masque = new THREE.Group()
   private buste: THREE.Object3D | null = null
   private bassin: THREE.Object3D | null = null
@@ -120,12 +133,18 @@ export class Explorateur {
   private osBras: THREE.Object3D | null = null
   private osPoignet: THREE.Object3D | null = null
 
-  constructor(private u: UniformesMonde) {
-    this.cape = new Cape(u)
+  /** Pose d'attente en mode combat. */
+  repos = CLIPS.repos
+  /** Éveil du joueur : son corps s'illumine (0 à 1). */
+  readonly eveil = { value: 0 }
+
+  constructor(private u: UniformesMonde, private o: OptionsCorps | null = null) {
+    this.cape = new Cape(u, o?.echelle ?? 1, !!o)
     this.trainee = new Trainee(u)
     this.racine.rotation.order = 'YXZ'
-    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() } }
-    this.mat = new THREE.ShaderMaterial({
+    if (o) this.racine.scale.setScalar(o.echelle)
+    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uEveil: this.eveil }
+    this.mat = o?.corps ?? new THREE.ShaderMaterial({
       uniforms, side: THREE.DoubleSide,
       vertexShader: /* glsl */`
         #include <skinning_pars_vertex>
@@ -141,7 +160,7 @@ export class Explorateur {
         }`,
       fragmentShader: /* glsl */`
         ${GLSL_MONDE}
-        uniform sampler2D map; uniform vec3 uEtoffe, uEclat;
+        uniform sampler2D map; uniform vec3 uEtoffe, uEclat; uniform float uEveil;
         varying vec3 vMonde, vN; varying vec2 vUv;
         void main() {
           vec3 t = texture2D(map, vUv).rgb, v = normalize(cameraPosition - vMonde), n = normalize(vN);
@@ -151,11 +170,15 @@ export class Explorateur {
           vec3 c = mix(uEtoffe * (0.25 + 1.1 * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * 0.7);
           c = mix(c, uEtoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
           float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
-          c = c * (eclairer(n) + appoint(n, v)) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
+          c = c * (eclairer(n) + appoint(n, v) + lueurBraise(vMonde, n) * 1.5) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
+          // éveil : l'influx court sur tout le corps
+          if (uEveil > 0.0) c += uEclat * uEveil * (fr * 1.5 + 0.35 * smoothstep(0.72, 1.0, bruitSol(vMonde.xz * 3.0 + vMonde.y * vec2(2.3, 5.1) - uTemps * vec2(0.6, 2.4))));
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
     })
-    this.matMasque = new THREE.ShaderMaterial({
+    const { side, uniforms: communs, vertexShader, fragmentShader } = this.mat
+    this.matRigide = new THREE.ShaderMaterial({ side, uniforms: communs, vertexShader, fragmentShader }) // mêmes couleurs, même texture
+    this.matMasque = o?.masque ?? new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: { ...u, uEclat: uniforms.uEclat },
       vertexShader: 'attribute float aLum; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vLoc = position; vNl = normal; vN = mat3(modelMatrix) * normal; vLum = aLum; gl_Position = projectionMatrix * viewMatrix * m; }',
       fragmentShader: `${GLSL_MONDE} uniform vec3 uEclat; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl;
@@ -163,7 +186,7 @@ export class Explorateur {
           vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN), rien = vec3(0.0); if (dot(n, v) < 0.0) n = -n;
           // os patiné, gravé de fins replis
           float grave = repli(vLoc * 0.40 + 0.13, axes(normalize(vNl)), 0.0, rien).b;
-          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
+          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42 + lueurBraise(vMonde, n)) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
           gl_FragColor = vec4(brume(mix(os, uEclat * 1.15 + 0.06, vLum), vMonde), 1.0);
         }`,
     })
@@ -172,8 +195,9 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
-  async habiller(a: Apparence) {
-    const etoffe = couleurDe('etoffe', a.etoffe), eclat = couleurDe('eclat', a.eclat)
+  /** @param teintes couleurs hors catalogue (hérauts) */
+  async habiller(a: Apparence, teintes?: { etoffe: THREE.Color; eclat: THREE.Color }) {
+    const etoffe = teintes?.etoffe ?? couleurDe('etoffe', a.etoffe), eclat = teintes?.eclat ?? couleurDe('eclat', a.eclat)
     this.mat.uniforms.uEtoffe.value.copy(etoffe)
     this.mat.uniforms.uEclat.value.copy(eclat)
     this.u.uEclatJoueur.value.copy(eclat)
@@ -183,7 +207,7 @@ export class Explorateur {
       this.formeMasque = a.masque
       for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
       this.masque.clear()
-      this.masque.add(new THREE.Mesh(formerMasque(a.masque), this.matMasque))
+      this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(a.masque), this.matMasque))
     }
     this.voulue = a.silhouette
     if (a.silhouette === this.silhouette) return
@@ -200,11 +224,13 @@ export class Explorateur {
     const corps = gltf.scene
     corps.traverse(o => {
       const m = o as THREE.SkinnedMesh
-      if (!m.isSkinnedMesh) return
+      if (!m.isMesh) return
       const src = m.material as THREE.MeshStandardMaterial
       if (src.map) this.mat.uniforms.map.value = src.map
-      m.material = this.mat
+      // chapeau et casque sont des pièces rigides posées sur la tête : même matière, mais compilée sans os
+      m.material = m.isSkinnedMesh ? this.mat : this.matRigide
       m.frustumCulled = false
+      if (this.o?.cacher?.test(m.name)) m.visible = false
     })
     const os = (n: string) => corps.getObjectByName(n)
     for (const n of ['lowerlegl', 'lowerlegr', 'footl', 'footr']) { const o = os(n); if (o) o.position.y *= JAMBE }
@@ -336,12 +362,20 @@ export class Explorateur {
   }
 
   /** Joue un geste calé sur `duree` secondes : le coup porte à l'instant annoncé par les règles. */
-  geste(nom: Geste, duree: number) {
+  geste(nom: Geste, duree: number, impact?: number) {
     if (!this.combatPret || this.abattu) return
     const s = GESTES[nom], plein = this.actions.get(s.clip), haut = this.actions.get(s.clip + '#haut')
     if (!plein || !haut) return
-    this.lancer(plein, s.tout ? null : haut, duree, s.impact ? Math.min(s.impact(), duree * 0.9) : 0, s.debut ?? 0, s.pic, s.fin, !!s.tout)
+    this.lancer(plein, s.tout ? null : haut, duree, s.impact ? Math.min(impact ?? s.impact(), duree * 0.9) : 0, s.debut ?? 0, s.pic, s.fin, !!s.tout)
   }
+  /** Joue une animation sur mesure, sans passer par la table des gestes. */
+  animer(clip: string, o: Animation) {
+    const plein = this.actions.get(clip), haut = this.actions.get(clip + '#haut')
+    if (!this.combatPret || this.abattu || !plein) return
+    this.lancer(plein, o.tout ? null : haut ?? null, o.duree, o.impact ?? 0, o.debut ?? 0, o.pic ?? 0, o.fin ?? plein.getClip().duration, o.tout ?? !haut, o.tenue)
+  }
+  /** Arrête le geste en cours, même une pose tenue ou un corps à terre. */
+  relacher() { this.abattu = false; for (const j of this.jeux) if (!j.supplante) j.supplante = 1e-6 }
 
   /** Haut du corps en visée ; `tangage` > 0 : le regard monte. */
   viser(oui: boolean, tangage: number) { this.vise = oui; this.tangage = tangage }
@@ -398,12 +432,12 @@ export class Explorateur {
     }
 
     // marche, course, saut : une version complète et une version des jambes seules
-    const voulu = CLIPS[allure], U = Math.min(1, SF + SH + wa)
+    const voulu = allure === 'repos' ? this.repos : CLIPS[allure], U = Math.min(1, SF + SH + wa)
     for (const nom of LOCO) {
       const a = this.actions.get(nom), b = this.actions.get(nom + '#bas')
       if (!a || !b) continue
       const cible = nom === voulu
-      let w = this.poidsLoco.get(nom) ?? (nom === 'Idle' ? 1 : 0)
+      let w = this.poidsLoco.get(nom) ?? (nom === this.repos ? 1 : 0)
       if (cible) this.rythmeLoco.set(nom, rythme)
       if (cible && w < 0.003) this.phaseLoco.set(nom, 0)
       w += ((cible ? 1 : 0) - w) * (1 - Math.exp(-(allure === 'saut' ? 20 : 12) * dt))
@@ -457,7 +491,7 @@ export class Explorateur {
   maj(dt: number, allure: Allure, v: THREE.Vector3, auSol: boolean, sol: (x: number, z: number) => number) {
     this.temps += dt
     const vh = Math.hypot(v.x, v.z)
-    const rythme = allure === 'marche' ? vh / 3.1 : allure === 'course' ? vh / 7.2 : 1
+    const pas = this.o?.echelle ?? 1, rythme = allure === 'marche' ? vh / (3.1 * pas) : allure === 'course' ? vh / (7.2 * pas) : 1
     const garde = this.garde + ((this.armee && this.enGarde && allure !== 'plane' ? 1 : 0) - this.garde) * (1 - Math.exp(-5 * dt))
     this.garde = garde < 0.002 ? 0 : garde > 0.998 ? 1 : garde
     if (this.enGarde) this.posture = this.enGarde
@@ -504,7 +538,7 @@ export class Explorateur {
     for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
     this.mat.uniforms.map.value?.dispose()
     this.mat.dispose()
-    this.matMasque.dispose()
+    this.matMasque.dispose(); this.matRigide.dispose()
     this.cape.dispose()
     this.trainee.dispose()
   }

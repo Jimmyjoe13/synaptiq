@@ -17,6 +17,20 @@
 .sa-barre.vie i { background: rgba(255, 224, 214, .75); transition: width .7s .22s ease-out; } /* ce que le coup vient d'ôter */
 .sa-barre.influx { height: 7px; }
 .sa-barre.influx b { background: linear-gradient(#8af3ff, #22b8d4); }
+/* élan : trois paliers, puis l'Éveil */
+.sa-barre.elan { height: 6px; opacity: 0; transition: opacity .4s, box-shadow .3s; }
+.sa-barre.elan.visible { opacity: 1; }
+.sa-barre.elan b { background: linear-gradient(#c9b386, #8d774c); }
+.sa-barre.elan::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent calc(30% - 1px), rgba(3, 7, 15, .9) 0 calc(30% + 1px), transparent 0 calc(65% - 1px), rgba(3, 7, 15, .9) 0 calc(65% + 1px), transparent 0); }
+.sa-barre.elan[data-palier="1"] b { background: linear-gradient(#ffd88a, #e09a2e); }
+.sa-barre.elan[data-palier="2"] b { background: linear-gradient(#ffc46b, #ff7a2e); }
+.sa-barre.elan[data-palier="3"] { box-shadow: 0 0 0 1px #ffe2a0, 0 0 16px rgba(255, 170, 60, .75); animation: sa-plein .7s infinite alternate; }
+.sa-barre.elan[data-palier="3"] b { background: linear-gradient(#fff6dc, #ffc04a); }
+@keyframes sa-plein { to { box-shadow: 0 0 0 1px #fff, 0 0 26px rgba(255, 190, 90, .95); } }
+.sa-barre.elan.eveil { box-shadow: 0 0 0 1px #fff, 0 0 24px rgba(160, 235, 255, .95); animation: none; }
+.sa-barre.elan.eveil b { background: linear-gradient(#fff, #9beaff); }
+.sa.eveil::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(120, 225, 255, .22)); animation: sa-eveil 1s infinite alternate; }
+@keyframes sa-eveil { to { opacity: .55; } }
 .sa-barre.xp { height: 3px; box-shadow: none; }
 .sa-barre.xp b { background: var(--or); transition: width .6s ease-out; }
 .sa-etat.faible .sa-barre.vie { animation: sa-alerte .8s infinite alternate; }
@@ -29,6 +43,53 @@
 .sa-blesse { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 52%, rgba(190, 14, 40, .62)); }
 .sa-blesse.joue { animation: sa-coup .55s ease-out; }
 @keyframes sa-coup { 0% { opacity: var(--f, .6); } 100% { opacity: 0; } }
+
+/* sève : trois gorgées */
+.sa-seve { position: absolute; left: calc(100% + 14px); bottom: -2px; display: flex; align-items: center; gap: 3px; color: rgba(160, 200, 240, .34); }
+.sa-seve > span { display: flex; gap: 3px; }
+.sa-seve kbd { padding: 2px 8px; margin-right: 5px; border-radius: 6px; background: rgba(160, 200, 240, .16); font: 500 12px var(--font-mono); color: #eef4ff; opacity: 0; transition: opacity .25s; }
+.en-combat .sa-seve kbd { opacity: 1; }
+.sa-seve .pleine { color: #8af5bb; fill: rgba(90, 230, 150, .55); filter: drop-shadow(0 0 6px rgba(80, 230, 150, .55)); }
+
+/* esquive parfaite : le monde ralentit, un froid gagne les bords */
+.sa-frole { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(120, 200, 255, .05) 30%, rgba(90, 170, 255, .34) 100%); mix-blend-mode: screen; }
+.sa.contre .sa-mire { box-shadow: inset 0 0 0 2px #cfeaff, 0 0 18px rgba(130, 200, 255, .9); }
+.sa.contre .sa-armes .active { background: rgba(150, 215, 255, .2); box-shadow: inset 0 0 0 2px #bfe4ff, 0 0 22px rgba(130, 200, 255, .55); }
+
+/* duel : la grande barre d'un général ou d'un héraut */
+.sa-barre.rupture { height: 4px; background: rgba(3, 7, 15, .6); box-shadow: none; }
+.sa-barre.rupture b { background: linear-gradient(90deg, #e8b64a, #fff1c0); }
+.sa-ennemi .sa-barre.rupture { bottom: -7px; height: 3px; }
+.sa-barre[hidden] { display: none; }
+.sa-general { position: absolute; left: 50%; top: 26px; translate: -50% 0; width: min(620px, 52vw); text-align: center; text-shadow: 0 1px 10px rgba(0, 4, 12, .95), 0 0 3px rgba(0, 4, 12, .9); animation: sa-general .9s ease-out; }
+.sa-general[hidden] { display: none; }
+@keyframes sa-general { 0% { opacity: 0; transform: translateY(-14px); } }
+.sa-general p { margin-bottom: 8px; }
+.sa-general strong { display: block; font: 600 24px/1.1 var(--font-display); letter-spacing: .02em; color: #ffe3c2; }
+.sa-general span { font-size: 13px; color: #d7b9a4; }
+.sa-general .vie { height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 190, 150, .35), 0 0 22px rgba(255, 90, 30, .18); }
+.sa-general .vie b { border-radius: 2px; background: linear-gradient(#ff9b62, #d8391f); }
+.sa-general .vie::before, .sa-general .vie::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: 2px; left: var(--s1); background: rgba(3, 7, 15, .85); } /* début des phases suivantes */
+.sa-general .vie::after { left: var(--s2); }
+.sa-general .rupture { height: 5px; margin: 6px auto 0; width: 62%; }
+.sa-general.genou .rupture b { background: #fff; box-shadow: 0 0 14px #ffe9a8; }
+.sa-general.genou strong { color: #fff; text-shadow: 0 0 18px rgba(255, 220, 140, .9); }
+.duel .sa-suivi, .duel .sa-cap, .duel .sy-mini { display: none; }
+.duel .sa-ennemi:is(.general, .heraut) :is(.sa-barre, .sa-craint) { display: none; } /* tout est déjà dans la grande barre : il ne reste que la marque du verrou */
+.duel .sa-ennemi:is(.general, .heraut) span { font-size: 0; }
+.sa-general.heraut { width: min(440px, 46vw); }
+.sa-general.heraut strong { font-size: 20px; color: #fff; }
+.sa-general.heraut span { color: #c9d3e6; }
+.sa-general.heraut .vie { height: 9px; box-shadow: 0 0 0 1px rgba(230, 236, 255, .4), 0 0 18px rgba(255, 70, 80, .2); }
+.sa-general.heraut .vie b { background: linear-gradient(#ff7d86, #b3172e); }
+.sa-general.heraut .vie::after { display: none; }
+/* arme crainte, altération en cours */
+.sa-craint { position: absolute; left: 52px; bottom: -6px; color: #8fa1bf; line-height: 0; filter: drop-shadow(0 0 3px #000a14); }
+.sa-craint.bonne { color: var(--or); filter: drop-shadow(0 0 6px rgba(255, 200, 90, .9)); }
+.sa-general .sa-craint { left: calc(100% + 12px); bottom: auto; top: 44px; }
+[data-el="brulure"] > .vie { box-shadow: 0 0 0 1.5px #ff9a4d, 0 0 14px rgba(255, 120, 40, .8); }
+[data-el="givre"] > .vie { box-shadow: 0 0 0 1.5px #9fe8ff, 0 0 14px rgba(110, 215, 255, .8); }
+[data-el="foudre"] > .vie { box-shadow: 0 0 0 1.5px #cbb2ff, 0 0 14px rgba(165, 120, 255, .85); }
 
 /* quête suivie */
 .sa-suivi { position: absolute; top: 84px; right: 20px; width: min(290px, 44vw); padding: 2px 14px 2px 0; border-right: 2px solid var(--or); text-align: right; text-shadow: 0 1px 10px rgba(0, 4, 12, .95); }
@@ -64,7 +125,15 @@
 .sa-ennemi span { position: absolute; left: 0; bottom: 10px; translate: -50% 0; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .sa-ennemi.verrou span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; rotate: 45deg; background: var(--vie); box-shadow: 0 0 10px rgba(255, 90, 110, .9); }
 .sa-degats b { position: absolute; left: 0; top: 0; opacity: 0; font: 700 22px var(--font-display); color: #fff; text-shadow: 0 0 3px #000a14, 0 1px 8px #000a14, 0 0 2px #000a14; }
-.sa-degats .mort { font-size: 30px; color: var(--or); }
+.sa-degats .fort { font-size: 30px; color: var(--or); }
+.sa-degats .faible { font-size: 26px; color: #bff3ff; }
+.sa-degats .feu { font-size: 17px; color: #ffab66; }
+.sa-degats .fusion { font-size: 28px; color: #f3c9ff; }
+.sa-degats .nom { font-size: 21px; letter-spacing: .02em; white-space: nowrap; }
+.sa-degats .thermique { color: #ffd7b8; }
+.sa-degats .embrasement { color: #ff9d5c; }
+.sa-degats .fracas { color: #cfc4ff; }
+.sa-marque { position: absolute; left: 0; right: 0; top: 27%; text-align: center; opacity: 0; font: 600 30px var(--font-display); letter-spacing: .02em; color: #fff3d2; text-shadow: 0 0 22px rgba(255, 190, 90, .75), 0 1px 10px #000a14; }
 .sa-armes { position: absolute; right: 20px; bottom: 24px; display: grid; grid-template-columns: repeat(3, 56px); gap: 8px; text-shadow: 0 1px 8px rgba(0, 4, 12, .9); }
 .sa-armes p { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 13px; color: var(--sy-doux); opacity: 0; transition: opacity .25s; }
 .sa-armes.sortie p { opacity: .6; }
@@ -132,6 +201,67 @@
 .sa-recueil ul { list-style: none; margin: 0 0 0 -10px; padding: 0; }
 #sylve-hud .sa-recueil li button { width: 100%; padding: 8px 10px; border-radius: 9px; text-align: left; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
+/* équipement : ce que l'on porte, ce que l'on possède */
+.sa-porte { width: 250px; flex: none; }
+.sa-porte ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.sa-porte li { display: flex; gap: 14px; align-items: center; color: var(--sy-doux); line-height: 1.35; }
+.sa-porte svg { flex: none; opacity: .6; }
+.sa-porte small, .sa-porte strong, .sa-porte em { display: block; }
+.sa-porte small { font-size: 12px; }
+.sa-porte strong { font-weight: 600; color: #eef4ff; }
+.sa-porte em { font-style: normal; font-size: 13px; color: var(--or); }
+.sa-porte .plein svg { opacity: 1; color: var(--or); filter: drop-shadow(0 0 7px rgba(255, 200, 90, .6)); }
+.sa-porte p { margin-top: 22px; font-size: 14px; line-height: 1.5; color: var(--sy-doux); text-wrap: pretty; }
+.sa-pieces { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: rgba(160, 200, 240, .3) transparent; }
+.sa-pieces h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--sy-doux); }
+.sa-pieces ul { list-style: none; margin: 0 0 16px -12px; padding: 0; display: grid; gap: 2px; }
+#sylve-hud .sa-pieces button, .sa-pieces .absente { display: block; width: 100%; padding: 9px 12px; border-radius: 10px; text-align: left; line-height: 1.42; }
+.sa-pieces strong { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; color: var(--or); }
+.sa-pieces strong i { display: flex; gap: 5px; }
+.sa-pieces strong b { width: 8px; height: 8px; rotate: 45deg; box-shadow: inset 0 0 0 1.2px rgba(255, 211, 106, .45); }
+.sa-pieces strong .acquis { background: var(--or); box-shadow: 0 0 7px rgba(255, 200, 90, .7); }
+.sa-pieces span { display: block; }
+.sa-pieces em { display: block; font-size: 13px; font-style: normal; color: var(--sy-doux); }
+#sylve-hud .sa-pieces [aria-pressed="true"] { background: rgba(255, 211, 106, .11); box-shadow: inset 0 0 0 1.5px rgba(255, 211, 106, .55); }
+.sa-pieces .absente { padding-block: 5px; color: rgba(160, 180, 210, .62); }
+.sa-pieces .absente strong { color: inherit; font-weight: 500; }
+.sa-pieces .absente span { font-size: 13px; }
+
+/* visage : les neuf éclats */
+.sa-visage { width: 250px; flex: none; text-align: center; }
+.sa-visage svg { width: 200px; height: auto; }
+.sa-visage path { fill: rgba(160, 200, 240, .05); stroke: rgba(160, 200, 240, .28); stroke-width: 1.2; stroke-linejoin: round; }
+.sa-visage .rendu { fill: #f2efe8; stroke: #fff; filter: drop-shadow(0 0 7px rgba(255, 240, 210, .55)); }
+.sa-visage p { margin-top: 10px; font-size: 14px; line-height: 1.5; color: var(--sy-doux); text-wrap: balance; }
+.sa-generaux { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: rgba(160, 200, 240, .3) transparent; }
+.sa-generaux ul { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 12px; }
+.sa-generaux li { line-height: 1.4; color: var(--sy-doux); }
+.sa-generaux strong { display: block; font-weight: 600; color: #a9bad6; }
+.sa-generaux .rendu strong { color: var(--or); }
+.sa-generaux em { display: block; margin-top: 3px; font-style: normal; color: #eef4ff; }
+.sa-generaux em b { color: var(--or); font-weight: 600; }
+
+/* cinématiques : bandes noires, sous-titres, et rien d'autre */
+.sy-cine { position: absolute; inset: 0; z-index: 3; visibility: hidden; }
+.sy-cine::before, .sy-cine::after { content: ""; position: absolute; left: 0; right: 0; height: 11.5vh; background: #000; transition: transform .7s cubic-bezier(.3, .7, .2, 1); }
+.sy-cine::before { top: 0; transform: translateY(-100%); }
+.sy-cine::after { bottom: 0; transform: translateY(100%); }
+.sy-cine > * { position: absolute; z-index: 1; }
+.cinema .sy-cine { visibility: visible; }
+.cinema .sy-cine::before, .cinema .sy-cine::after { transform: none; }
+.cinema > :not(.sy-cine) { visibility: hidden !important; } /* l'interface se retire tout entière */
+.cinema .sa > *, .cinema .sy-panneau { visibility: hidden !important; }
+.sy-cine p { left: 50%; bottom: calc(11.5vh + 20px); translate: -50% 0; width: min(820px, calc(100vw - 48px)); text-align: center; font-size: clamp(17px, 2.1vh + 4px, 23px); line-height: 1.5; text-wrap: balance; opacity: 0; transition: opacity .45s; text-shadow: 0 1px 12px #000a14, 0 0 4px #000a14; }
+.sy-cine p.visible { opacity: 1; }
+.sy-cine p.higgs { font-style: italic; color: #ffd9d2; }
+.sy-cine .noir { inset: 0; z-index: 0; background: #000; opacity: 0; }
+.sy-cine .titre { left: 0; right: 0; top: 50%; translate: 0 -50%; text-align: center; opacity: 0; }
+.sy-cine .titre strong { display: block; font: 600 clamp(44px, 11vw, 128px)/1 var(--font-display); letter-spacing: .16em; text-indent: .16em; color: #f4f1ea; text-shadow: 0 0 46px rgba(140, 200, 255, .55), 0 2px 18px rgba(0, 6, 16, .9); }
+.sy-cine .titre span { display: block; margin-top: 18px; font-size: clamp(14px, 1.6vw, 20px); color: #b9cbe6; text-shadow: 0 1px 10px #000a14; }
+.sy-cine .passer { right: 26px; bottom: calc(5.75vh - 11px); font-size: 13px; color: #b9c6dc; opacity: 0; transition: opacity .3s; }
+.sy-cine .passer.visible { opacity: 1; }
+.sy-cine .passer kbd { margin-right: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(160, 200, 240, .18); font: 500 12px var(--font-mono); color: #eef4ff; }
+
 /* tactile et petits écrans */
 .sa-gestes { display: none; }
 .tactile .sa-gestes { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 176px); display: grid; grid-template-columns: 70px 82px; gap: 10px; align-items: end; justify-items: end; }
@@ -140,7 +270,9 @@
 #sylve-hud .sa-gestes button:active { background: rgba(255, 90, 110, .4); }
 #sylve-hud.occupe .sa-gestes { visibility: hidden; }
 .tactile .sa-etat { left: 122px; top: 78px; bottom: auto; width: min(170px, 40vw); }
-.tactile .sa-gains { top: calc(100% + 6px); bottom: auto; }
+.tactile .sa-gains { top: calc(100% + 34px); bottom: auto; }
+.tactile .sa-seve { left: 0; top: calc(100% + 6px); bottom: auto; }
+.tactile .sa-seve kbd { display: none; }
 .tactile .sa-parole { bottom: 262px; }
 .aventure.tactile .sy-notes { top: 190px; }
 .aventure.tactile .sy-invites { left: 14px; right: 14px; }
@@ -159,6 +291,12 @@
   .aventure.tactile .sy-invites { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 352px); }
   .sa-pages { flex-direction: column; gap: 14px; }
   .sa-liste { width: auto; max-height: 34%; }
+  .sa-porte { width: auto; }
+  .sa-porte ul { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sa-porte p { display: none; }
+  .sa-visage { width: auto; display: flex; gap: 16px; align-items: center; text-align: left; }
+  .sa-visage svg { width: 84px; flex: none; }
+  .sa-general { width: calc(100vw - 32px); top: 64px; }
   .sa-onglets span { display: none; }
   .sy-dialogue, .sy-epreuve { bottom: 10px; max-height: 66dvh; }
 }
@@ -170,4 +308,4 @@
   .tactile .sa-gestes { right: calc(max(16px, env(safe-area-inset-right)) + 176px); bottom: max(26px, env(safe-area-inset-bottom)); }
   .aventure.tactile .sy-invites { left: 200px; right: 366px; }
 }
-@media (prefers-reduced-motion: reduce) { .sa-blesse.joue, .sa-etat.faible .sa-barre.vie, .sa-suivi.joue p { animation: none; } .sa-gains div { animation-timing-function: step-start; } }
+@media (prefers-reduced-motion: reduce) { .sa-blesse.joue, .sa-etat.faible .sa-barre.vie, .sa-suivi.joue p, .sa-barre.elan, .sa.eveil::before { animation: none; } .sa-gains div { animation-timing-function: step-start; } }

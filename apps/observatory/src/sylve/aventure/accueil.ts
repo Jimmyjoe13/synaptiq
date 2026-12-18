@@ -36,8 +36,8 @@ export function reglagesPause(partie: Partie, prog: Progression, mode: Mode, g: 
   const curseur = (k: 'effets' | 'ambiance', nom: string) => `<label>${nom} <input type="range" min="0" max="1" step="0.05" value="${partie.d.sons[k]}" data-son="${k}"></label>`
   return {
     aide: m => (mode === 'balade' ? [] : m
-      ? [['Croix gauche', 'ouvrir le carnet'], ['RB / RT', 'attaquer / pouvoir'], ['LB', 'esquiver'], ['LT', 'verrouiller une cible'], ['Croix droite', 'changer d’arme']]
-      : [['J', 'ouvrir le carnet'], ['Clic gauche / droit', 'attaquer / pouvoir'], [NOMS.esquive[0], 'esquiver'], ['R', 'verrouiller une cible'], ['1 2 3', 'changer d’arme']]),
+      ? [['Croix gauche', 'ouvrir le carnet'], ['RB / RT', 'attaquer / pouvoir'], ['LB', 'esquiver'], ['X en combat', 'parer, ou achever un ennemi à genoux'], ['B en combat', 'boire la sève'], ['Y en combat', 'éveil, quand l’élan est plein'], ['LT', 'verrouiller une cible'], ['Croix droite', 'changer d’arme ; juste après un coup, c’est un relais']]
+      : [['J', 'ouvrir le carnet'], ['Clic gauche / droit', 'attaquer / pouvoir'], [NOMS.esquive[0], 'esquiver'], ['E en combat', 'parer, ou achever un ennemi à genoux'], ['F en combat', 'boire la sève'], ['C en combat', 'éveil, quand l’élan est plein'], ['R', 'verrouiller une cible'], ['1 2 3', 'changer d’arme ; juste après un coup, c’est un relais']]),
     html: () => `${mode === 'aventure' ? `<div class="sy-regl">${curseur('effets', 'Effets sonores')}${curseur('ambiance', 'Ambiance')}</div>` : ''}
       <div class="sy-actions"><button type="button" data-mode>${mode === 'aventure' ? 'Passer en balade' : 'Passer à l’aventure'}</button>
       ${mode === 'aventure' ? '<button type="button" data-exporter>Exporter la partie</button><button type="button" data-importer>Importer une partie</button><input type="file" accept=".json,application/json" hidden>' : ''}</div><p class="sy-vide" data-message role="status"></p>`,

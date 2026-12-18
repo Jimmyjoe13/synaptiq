@@ -1,21 +1,29 @@
 /* Les créatures de l'Oubli : comportement, combat et rendu.
    Les chiffres (vie, dégâts, vitesses, portées, annonces) viennent de regles.ts ; les corps et les matières de creatures-formes.ts.
    Principe de lisibilité : chaque attaque s'annonce par un signal au sol qui se remplit, puis vise un point verrouillé
-   un peu avant la fin de l'annonce : le joueur voit d'où vient le coup et peut l'éviter en changeant de place à ce moment-là. */
+   un peu avant la fin de l'annonce : le joueur voit d'où vient le coup et peut l'éviter en changeant de place à ce moment-là.
+   Une seule règle à retenir : ce qui arrive en ligne se pare (un éclat blanc donne l'instant), ce qui tombe en cercle s'esquive. */
 import * as THREE from 'three'
 import type { UniformesMonde } from '../commun'
 import { NIVEAU_EAU } from '../terrain'
-import { APPARENCES, FORMES, FORME_VOILE, matCreature, matHalo, matOmbre, matOrbe, matSignal, matVoile } from './creatures-formes.ts'
-import { ESPECES, degatsCreature, vieCreature, VISEE, type RegleEspece } from './regles.ts'
-import type { Coup, Espece, Nid, Proie, Touche } from './types.ts'
-
-export interface Visee { id: number; espece: Espece; x: number; y: number; z: number; haut: number; vie: number; vieMax: number }
+import { APPARENCES, FORMES, FORME_VOILE, matCreature, matEclat, matHalo, matOmbre, matOrbe, matSignal, matVoile } from './creatures-formes.ts'
+import { alterer, consumer, guerir, indemne } from './alterations.ts'
+import { CORIACES, ESPECES, FAIBLESSE, GIVRE, PARADE, RUPTURE, degatsCreature, vieCreature, VISEE, type RegleEspece } from './regles.ts'
+import type { Groupe } from './foule.ts'
+import type { Choc, Coup, CoupRecu, Element, Espece, Nid, Proie, Reaction, Touche, Visee } from './types.ts'
 
 const PORTEE_SIM = 60 // au-delà, une créature n'existe plus
 const MAX_ACTIFS = 24
 const RETOUR_NID = 34 // le joueur plus loin que ça du nid : la créature rentre
 const RENAISSANCE = 360 // secondes avant qu'un nid vidé se repeuple
+const PREVIENT = 0.3 // l'éclat blanc d'un coup parable précède le contact de ce temps
+const DUREE_ECLAT = 0.24
+const RENVOI = 3 // un orbe renvoyé frappe bien plus fort que le mirage
 const ESPECES_LISTE: Espece[] = ['brumelle', 'mirage', 'ronce', 'fievre']
+/** Altération, telle que la lisent les matières. */
+export const NUM_ELEMENT: Record<Element, number> = { brulure: 1, givre: 2, foudre: 3 }
+const toucheVide = (): Touche => ({ id: 0, espece: 'brumelle', x: 0, y: 0, z: 0, degats: 0, mort: false, fort: false, faible: false, fusion: null })
+export const viseeVide = (): Visee => ({ id: 0, espece: 'brumelle', x: 0, y: 0, z: 0, haut: 0, rayon: 0, vie: 0, vieMax: 0, rupture: -1, achevable: false, element: null, faible: null })
 
 // états
 const REPOS = 0, CHASSE = 1, ANNONCE = 2, ATTAQUE = 3, PAUSE = 4, ETOURDI = 5, RETOUR = 6, MORT = 7, ABSENT = 8, TELEPORTE = 9
@@ -58,6 +66,10 @@ class Bete {
   actif = false; marque = 0; d2 = 0
   phase = 0; pas = 0; marche = 0; prep = 0; att = 0; eclair = 0; diss = 0
   etourdi = 0; cool = 0; tp = 0; ignore = 0; delai = 0
+  eclat = 0; luit = false // éclat blanc : temps restant, et déjà donné pour cette attaque
+  rupture = 0; repit = 0; genou = 0 // jauge des espèces coriaces, répit avant qu'elle baisse, temps restant à genoux
+  acheve = false // le coup de grâce a déjà été donné pour cette chute
+  alt = indemne()
   eveille = false
   orbite = 0; sens = 1; erre = 0; ex = 0; ez = 0
   dx = 0; dz = 1; cx = 0; cz = 0; lon = 0; verrou = false; coup = false
@@ -68,19 +80,29 @@ class Bete {
 }
 interface Voile { x: number; y: number; z: number; haut: number; diss: number }
 interface NidEtat { nid: Nid; bs: Bete[]; vide: boolean; delai: number; rappel: boolean; voile: Voile | null }
-class Orbe { actif = false; x = 0; y = 0; z = 0; vx = 0; vy = 0; vz = 0; t = 0; ph = 0 }
+class Orbe { actif = false; x = 0; y = 0; z = 0; vx = 0; vy = 0; vz = 0; t = 0; ph = 0; renvoye = false; de = -1; eclat = 0; luit = false }
 interface Signal { mesh: THREE.Mesh; pos: THREE.BufferAttribute; mat: THREE.ShaderMaterial; ligne: boolean; bete: Bete | null; opa: number }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const lisse01 = (v: number) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t) }
-const NB_LIGNES = 4, NB_CERCLES = 3, NB_ORBES = 8, NB_VOILES = 64
+const NB_LIGNES = 4, NB_CERCLES = 3, NB_ORBES = 8, NB_VOILES = 64, NB_ECLATS = 8
 const LIGNE_NX = 18, CERCLE_N = 12
 
-export class Creatures {
+export class Creatures implements Groupe {
+  readonly depuis = 0
+  readonly actif = true
   readonly groupe = new THREE.Group()
   onMort: (c: { espece: Espece; nid: Nid; x: number; y: number; z: number }) => void = () => {}
   onNid: (n: Nid) => void = () => {}
   onAnnonce: (e: Espece, x: number, y: number, z: number) => void = () => {}
+  /** Un coup parable arrive : l'éclat blanc vient de s'allumer. */
+  onEclat: (x: number, z: number) => void = () => {}
+  /** Un orbe renvoyé par une parade a touché. */
+  onRenvoi: (t: Touche[]) => void = () => {}
+  /** Une brûlure ronge une créature. */
+  onBrulure: (t: Touche) => void = () => {}
+  /** Une créature coriace tombe à genoux. */
+  onRupture: (x: number, y: number, z: number) => void = () => {}
   /** Un nid vidé qui se repeuple : le souvenir gardé est de nouveau voilé. */
   onRenaissance: (n: Nid) => void = () => {}
 
@@ -88,7 +110,8 @@ export class Creatures {
   private betes: Bete[] = []
   private actives: Bete[] = []
   private nActives = 0
-  private niveau = 1
+  niveau = 1
+  tenir = false // un duel est en cours : les créatures restent au nid
   private temps = 0
   private image = 0
   private nAtt = 0
@@ -103,6 +126,8 @@ export class Creatures {
   private halos: THREE.InstancedMesh
   private orbes: THREE.InstancedMesh
   private orbeA: THREE.InstancedBufferAttribute
+  private etoiles: THREE.InstancedMesh
+  private etoileA: THREE.InstancedBufferAttribute
   private voiles: THREE.InstancedMesh
   private voileA: THREE.InstancedBufferAttribute
   private signaux: Signal[] = []
@@ -112,12 +137,14 @@ export class Creatures {
   private tmp = new THREE.Vector3()
   private col = new THREE.Color()
   private mat4 = new THREE.Matrix4()
-  private touchesF: Touche[] = Array.from({ length: MAX_ACTIFS + 2 }, () => ({ id: 0, espece: 'brumelle' as Espece, x: 0, y: 0, z: 0, degats: 0, mort: false }))
-  private touchesP: Touche[] = Array.from({ length: MAX_ACTIFS + 2 }, () => ({ id: 0, espece: 'brumelle' as Espece, x: 0, y: 0, z: 0, degats: 0, mort: false }))
+  private touchesF: Touche[] = Array.from({ length: MAX_ACTIFS + 2 }, toucheVide)
+  private touchesP: Touche[] = Array.from({ length: MAX_ACTIFS + 2 }, toucheVide)
+  private toucheB = toucheVide()
+  private recu: CoupRecu = { degats: 0, x: 0, z: 0, de: 'brumelle', parable: true } // réutilisé
   private sortieF: Touche[] = []
   private sortieP: Touche[] = []
-  private vis1: Visee = { id: 0, espece: 'brumelle', x: 0, y: 0, z: 0, haut: 0, vie: 0, vieMax: 0 }
-  private vis2: Visee = { id: 0, espece: 'brumelle', x: 0, y: 0, z: 0, haut: 0, vie: 0, vieMax: 0 }
+  private vis1 = viseeVide()
+  private vis2 = viseeVide()
 
   constructor(private u: UniformesMonde, private sol: (x: number, z: number) => number, private contenir: (p: THREE.Vector3, r: number) => void) {
     for (let i = 0; i < MAX_ACTIFS; i++) this.actives.push(null as unknown as Bete)
@@ -149,6 +176,9 @@ export class Creatures {
     this.halos.instanceColor!.setUsage(THREE.DynamicDrawUsage)
     const ob = instance(new THREE.IcosahedronGeometry(0.34, 2), matOrbe(u), NB_ORBES, 'iA')
     this.orbes = ob.m; this.orbeA = ob.at[0]
+    const et = instance(new THREE.PlaneGeometry(2, 2), matEclat(), NB_ECLATS, 'iA')
+    this.etoiles = et.m; this.etoileA = et.at[0]
+    this.etoiles.renderOrder = 9
     const vo = instance(FORME_VOILE(), matVoile(u), NB_VOILES, 'iA')
     this.voiles = vo.m; this.voileA = vo.at[0]
     // signaux au sol : lignes et cercles, dont les sommets épousent le relief
@@ -211,6 +241,8 @@ export class Creatures {
     b.vieMax = vieCreature(b.esp, this.niveau); b.vie = b.vieMax
     b.etat = REPOS; b.t = 0; b.eveille = false; b.etourdi = 0; b.cool = 0.5; b.tp = 0; b.ignore = 0; b.delai = 0
     b.marche = 0; b.prep = 0; b.att = 0; b.eclair = 0; b.diss = apparition ? 1 : 0; b.erre = 0; b.ex = x; b.ez = z
+    b.eclat = 0; b.luit = false; b.rupture = 0; b.repit = 0; b.genou = 0; b.acheve = false
+    guerir(b.alt)
     b.nx = 0; b.ny = 1; b.nz = 0
     this.lacher(b)
   }
@@ -275,7 +307,7 @@ export class Creatures {
 
   private debutAnnonce(b: Bete, p: Proie) {
     const c = CFG[b.esp]
-    b.etat = ANNONCE; b.t = 0; b.verrou = false; b.coup = false; b.vx *= 0.3; b.vz *= 0.3
+    b.etat = ANNONCE; b.t = 0; b.verrou = false; b.coup = false; b.luit = false; b.vx *= 0.3; b.vz *= 0.3
     this.nAtt++
     const ligne = b.esp !== 'fievre', s = this.prendreSignal(ligne)
     b.signal = s
@@ -310,7 +342,7 @@ export class Creatures {
       if (o) {
         const ox = b.x + b.dx * 0.6, oy = b.hy + b.air + 1.15, oz = b.z + b.dz * 0.6
         const tx = b.cx, ty = p.y + 1.0, tz = b.cz, d = Math.hypot(tx - ox, ty - oy, tz - oz) + 1e-6, v = 7.5
-        o.actif = true; o.t = 0; o.ph = Math.random(); o.x = ox; o.y = oy; o.z = oz
+        o.actif = true; o.t = 0; o.ph = Math.random(); o.x = ox; o.y = oy; o.z = oz; o.renvoye = false; o.de = b.id; o.eclat = 0; o.luit = false
         o.vx = (tx - ox) / d * v; o.vy = (ty - oy) / d * v; o.vz = (tz - oz) / d * v
       }
     }
@@ -325,9 +357,17 @@ export class Creatures {
 
   private penser(b: Bete, dt: number, p: Proie) {
     const r = b.reg, c = CFG[b.esp]
+    // un ennemi givré vit au ralenti ; une brûlure le ronge pendant qu'il se bat
+    if (b.alt.el && b.etat !== MORT) {
+      const feu = consumer(b.alt, dt)
+      if (feu && this.ronger(b, feu)) return
+      if (b.alt.el === 'givre') dt *= GIVRE
+    }
     b.t += dt
     b.eclair = Math.max(0, b.eclair - dt * 4)
-    b.cool -= dt; b.tp -= dt; b.ignore -= dt; b.delai -= dt
+    b.cool -= dt; b.tp -= dt; b.ignore -= dt; b.delai -= dt; b.eclat = Math.max(0, b.eclat - dt)
+    // la jauge d'une créature coriace retombe si on la laisse souffler
+    if (b.rupture > 0 && !b.genou && (b.repit -= dt) < 0) b.rupture = Math.max(0, b.rupture - RUPTURE.baisse * dt)
     if (b.diss > 0 && b.etat !== MORT && b.etat !== TELEPORTE) b.diss = Math.max(0, b.diss - dt * 0.8)
     const dx = p.x - b.x, dz = p.z - b.z, D = Math.hypot(dx, dz), ns = b.nid, n = ns.nid
     const dNid = Math.hypot(p.x - n.x, p.z - n.z)
@@ -342,7 +382,7 @@ export class Creatures {
         this.aller(b, b.ex, b.ez, r.vitesse * 0.16, dt)
         this.integrer(b, dt, r.vitesse)
         this.altitude(b, c.vol * 0.85 + 0.12 * Math.sin(this.temps * 1.1 + b.phase * 6.28), dt)
-        if (b.ignore <= 0 && D < r.vue && Math.abs(p.y - b.hy) < 8) this.eveiller(ns)
+        if (!this.tenir && b.ignore <= 0 && D < r.vue && Math.abs(p.y - b.hy) < 8) this.eveiller(ns)
         break
       }
       case CHASSE: {
@@ -388,8 +428,10 @@ export class Creatures {
       case ETOURDI: {
         b.vx *= Math.exp(-5 * dt); b.vz *= Math.exp(-5 * dt)
         this.integrer(b, dt, r.vitesse)
-        this.altitude(b, c.vol, dt)
-        if (b.t >= b.etourdi) { b.etat = CHASSE; b.t = 0; b.cool = 0.3 }
+        // à genoux : le corps s'affaisse, bras au sol, jusqu'à ce qu'elle se relève
+        if (b.genou) { b.att = Math.min(0.3, b.att + dt * 5); b.prep = 0 }
+        this.altitude(b, b.genou && b.t < b.etourdi - 0.4 ? -0.55 : c.vol, dt, 7)
+        if (b.t >= b.etourdi) { b.etat = CHASSE; b.t = 0; b.cool = b.genou ? 0.9 : 0.3; if (b.genou) { b.genou = b.rupture = 0; b.acheve = false } }
         break
       }
       case RETOUR: {
@@ -467,8 +509,45 @@ export class Creatures {
     }
   }
 
+  /** Porte le coup d'une créature. Elle ne frappe qu'une fois par attaque, sauf si le joueur était hors d'atteinte. */
+  private porter(b: Bete, p: Proie, parable: boolean) {
+    const q = this.recu
+    q.degats = degatsCreature(b.esp, this.niveau); q.x = b.x; q.z = b.z; q.de = b.esp; q.parable = parable
+    const r = p.recevoir(q)
+    if (r !== 'rien') b.coup = true
+    if (r === 'pare') this.contrer(b, p)
+  }
+  /** Coup paré au bon moment : la créature est rejetée, sonnée, et sa jauge prend un grand coup. */
+  private contrer(b: Bete, p: Proie) {
+    const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz) + 1e-6, v = PARADE.recul * CFG[b.esp].recul * 2.2
+    b.kx = dx / d * v; b.kz = dz / d * v
+    b.vx = b.vz = 0
+    this.sonner(b, PARADE.etourdit)
+    this.user(b, PARADE.rupture)
+  }
+  private sonner(b: Bete, duree: number) {
+    if (b.etat === ANNONCE || b.etat === ATTAQUE) { this.lacher(b); b.cool = 0.5 }
+    b.etat = ETOURDI; b.t = 0; b.etourdi = duree
+  }
+  /** Remplit la jauge de rupture d'une espèce coriace. Pleine, la créature tombe à genoux. */
+  private user(b: Bete, n: number) {
+    const k = CORIACES[b.esp]
+    if (!k || b.genou || b.vie <= 0) return
+    b.rupture += n; b.repit = RUPTURE.repit
+    if (b.rupture < k.jauge) return
+    b.genou = k.duree
+    this.sonner(b, k.duree)
+    this.onRupture(b.x, b.hy + CFG[b.esp].haut * 0.6, b.z)
+  }
+  /** Allume l'éclat blanc quand le contact approche : c'est l'instant de parer. */
+  private prevenir(b: Bete, dans: number) {
+    if (b.luit || dans > PREVIENT) return
+    b.luit = true; b.eclat = DUREE_ECLAT
+    this.onEclat(b.x, b.z)
+  }
+
   private attaquer(b: Bete, p: Proie, dt: number) {
-    const r = b.reg, c = CFG[b.esp], degats = degatsCreature(b.esp, this.niveau)
+    const r = b.reg, c = CFG[b.esp]
     switch (b.esp) {
       case 'brumelle': {
         // pique en ligne droite sur le point verrouillé, à hauteur de poitrine
@@ -477,8 +556,9 @@ export class Creatures {
         this.integrer(b, 0.0001, r.vitesse)
         b.marche = 1.4
         this.altitude(b, Math.min(3, Math.max(0.5, p.y + 1.0 - b.hy)), dt, 9)
-        const ddx = b.x - p.x, ddy = b.hy + b.air + 0.1 - (p.y + 1.0), ddz = b.z - p.z
-        if (!b.coup && !p.intouchable && ddx * ddx + ddy * ddy + ddz * ddz < 1.0) { b.coup = true; p.blesser(degats, b.x, b.z, b.esp) }
+        const ddx = b.x - p.x, ddy = b.hy + b.air + 0.1 - (p.y + 1.0), ddz = b.z - p.z, d2 = ddx * ddx + ddy * ddy + ddz * ddz
+        if (!b.coup) { this.prevenir(b, (Math.sqrt(d2) - 1) / c.vitAtt); if (d2 < 1) this.porter(b, p, true) }
+        if (b.etat !== ATTAQUE) break // parée en plein vol
         if (b.t >= c.attaque) this.finAttaque(b)
         break
       }
@@ -488,7 +568,8 @@ export class Creatures {
         this.integrer(b, 0.0001, r.vitesse)
         b.marche = 1.4
         const ddx = b.x - p.x, ddz = b.z - p.z, m = r.rayon + 0.55
-        if (!b.coup && !p.intouchable && ddx * ddx + ddz * ddz < m * m && Math.abs(p.y - b.hy) < 1.6) { b.coup = true; p.blesser(degats, b.x, b.z, b.esp) }
+        if (!b.coup) { this.prevenir(b, (Math.hypot(ddx, ddz) - m) / c.vitAtt); if (ddx * ddx + ddz * ddz < m * m && Math.abs(p.y - b.hy) < 1.6) this.porter(b, p, true) }
+        if (b.etat !== ATTAQUE) break
         if (b.t >= c.attaque) this.finAttaque(b)
         break
       }
@@ -508,7 +589,7 @@ export class Creatures {
           const s = b.signal
           if (s) s.mat.uniforms.uFlash.value = 0.001
           const ddx = p.x - b.x, ddz = p.z - b.z, m = r.portee + 0.25
-          if (!p.intouchable && ddx * ddx + ddz * ddz < m * m && p.y - b.hy < 1.2) p.blesser(degats, b.x, b.z, b.esp)
+          if (ddx * ddx + ddz * ddz < m * m && p.y - b.hy < 1.2) this.porter(b, p, false) // un cercle ne se pare pas : il s'esquive
         }
         const s = b.signal
         if (s && b.coup) s.mat.uniforms.uFlash.value = Math.min(1, (b.t - c.impact) / 0.4)
@@ -547,22 +628,33 @@ export class Creatures {
   /* ── coups reçus ── */
   private vulnerable(b: Bete) { return b.actif && b.vie > 0 && b.etat !== MORT && b.etat !== ABSENT && b.diss < 0.5 }
 
-  private toucher(b: Bete, degats: number, ox: number, oz: number, recul: number, etourdit: number, cible: Touche) {
-    const c = CFG[b.esp]
+  private toucher(b: Bete, q: Choc, ox: number, oz: number, cible: Touche) {
+    const c = CFG[b.esp], fort = b.genou > 0, faible = !!q.arme && q.arme === b.reg.faible
+    const degats = Math.round(q.degats * (fort ? CORIACES[b.esp]!.fort : 1) * (faible ? FAIBLESSE.degats : 1))
     b.vie -= degats
     b.eclair = 1
-    const dx = b.x - ox, dz = b.z - oz, d = Math.hypot(dx, dz) + 1e-6, v = recul * c.recul * 6
+    const dx = b.x - ox, dz = b.z - oz, d = Math.hypot(dx, dz) + 1e-6, v = q.recul * c.recul * 6
     b.kx += dx / d * v; b.kz += dz / d * v
-    cible.id = b.id; cible.espece = b.esp; cible.x = b.x; cible.y = b.hy + b.air + c.haut * 0.5; cible.z = b.z; cible.degats = degats; cible.mort = b.vie <= 0
+    cible.fusion = q.element ? alterer(b.alt, q.element, degats) : null
+    cible.id = b.id; cible.espece = b.esp; cible.x = b.x; cible.y = b.hy + b.air + c.haut * 0.5; cible.z = b.z; cible.degats = degats; cible.mort = b.vie <= 0; cible.fort = fort; cible.faible = faible
     if (b.vie <= 0) { this.mourir(b); return }
     // un coup réveille tout le nid
     if (!b.eveille || b.etat === REPOS) this.eveiller(b.nid)
-    const et = etourdit * c.choc
-    if (et > 0.05 && b.etat !== RETOUR && b.etat !== TELEPORTE) {
-      // un coup qui étourdit interrompt aussi une attaque en préparation
-      if (b.etat === ANNONCE || b.etat === ATTAQUE) { this.lacher(b); b.cool = 0.5 }
-      b.etat = ETOURDI; b.t = 0; b.etourdi = et
-    }
+    // le coup de grâce ne se donne qu'une fois : la créature se relève juste après
+    if (q.grace && fort) { b.acheve = true; b.etourdi = Math.min(b.etourdi, b.t + 0.7) }
+    this.user(b, q.rupture * (faible ? FAIBLESSE.rupture : 1))
+    const et = q.etourdit * c.choc
+    // un coup qui étourdit interrompt aussi une attaque en préparation
+    if (et > 0.05 && !b.genou && b.etat !== RETOUR && b.etat !== TELEPORTE) this.sonner(b, et)
+  }
+
+  /** Dégâts d'une brûlure : ils ne réveillent rien et ne repoussent pas. Vrai si la créature en meurt. */
+  private ronger(b: Bete, degats: number) {
+    const t = this.toucheB, mort = (b.vie -= degats) <= 0
+    t.id = b.id; t.espece = b.esp; t.x = b.x; t.y = b.hy + b.air + CFG[b.esp].haut * 0.5; t.z = b.z; t.degats = degats; t.mort = mort
+    if (mort) this.mourir(b)
+    this.onBrulure(t)
+    return mort
   }
 
   frapper(c: Coup): Touche[] {
@@ -575,12 +667,12 @@ export class Creatures {
       const cy = b.hy + b.air + cf.haut * 0.5
       if (Math.abs(cy - (c.y + 1.0)) > cf.haut * 0.5 + 1.3) continue
       if (c.demiAngle < Math.PI - 0.01 && Math.abs(wrap(Math.atan2(dx, dz) - c.cap)) > c.demiAngle + Math.atan2(rr, Math.max(d, 0.01))) continue
-      this.toucher(b, c.degats, c.x, c.z, c.recul, c.etourdit, this.touchesF[out.length])
+      this.toucher(b, c, c.x, c.z, this.touchesF[out.length])
       out.push(this.touchesF[out.length])
     }
     // les orbes des mirages se brisent d'un coup
     for (const o of this.orbs) {
-      if (!o.actif) continue
+      if (!o.actif || o.renvoye) continue
       const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz)
       if (d > c.portee + 0.45 || Math.abs(o.y - (c.y + 1.0)) > 1.6) continue
       if (c.demiAngle < Math.PI - 0.01 && Math.abs(wrap(Math.atan2(dx, dz) - c.cap)) > c.demiAngle + Math.atan2(0.45, Math.max(d, 0.01))) continue
@@ -589,7 +681,7 @@ export class Creatures {
     return out
   }
 
-  percuter(x: number, y: number, z: number, rayon: number, degats: number, recul: number, etourdit: number, dejaVus?: Set<number>): Touche[] {
+  percuter(x: number, y: number, z: number, rayon: number, c: Choc, dejaVus?: Set<number>): Touche[] {
     const out = this.sortieP; out.length = 0
     for (let i = 0; i < this.nActives; i++) {
       const b = this.actives[i]
@@ -598,15 +690,18 @@ export class Creatures {
       const dy = Math.max(0, bas - y, y - (bas + cf.haut))
       if (Math.hypot(b.x - x, b.z - z, dy) > rr) continue
       dejaVus?.add(b.id)
-      this.toucher(b, degats, x, z, recul, etourdit, this.touchesP[out.length])
+      this.toucher(b, c, x, z, this.touchesP[out.length])
       out.push(this.touchesP[out.length])
     }
-    for (const o of this.orbs) if (o.actif && Math.hypot(o.x - x, o.y - y, o.z - z) < 0.45 + rayon) o.actif = false
+    for (const o of this.orbs) if (o.actif && !o.renvoye && Math.hypot(o.x - x, o.y - y, o.z - z) < 0.45 + rayon) o.actif = false
     return out
   }
 
   private visee(b: Bete, v: Visee): Visee {
-    v.id = b.id; v.espece = b.esp; v.x = b.x; v.y = b.hy + b.air; v.z = b.z; v.haut = CFG[b.esp].haut; v.vie = Math.max(0, b.vie); v.vieMax = b.vieMax
+    v.id = b.id; v.espece = b.esp; v.x = b.x; v.y = b.hy + b.air; v.z = b.z; v.haut = CFG[b.esp].haut; v.rayon = b.reg.rayon * b.taille; v.vie = Math.max(0, b.vie); v.vieMax = b.vieMax
+    v.achevable = b.genou > 0 && !b.acheve; v.element = b.alt.el; v.faible = b.reg.faible
+    const k = CORIACES[b.esp]
+    v.rupture = !k ? -1 : b.genou ? Math.max(0, 1 - b.t / b.genou) : b.rupture / k.jauge // à genoux, la jauge se vide : c'est le temps qui reste
     return v
   }
   /** Meilleure cible dans un cône : la plus proche de l'axe, à distance égale la plus près. Avec `oeil` (hauteur du regard),
@@ -635,6 +730,16 @@ export class Creatures {
   suivre(id: number): Visee | null {
     const b = this.betes[id]
     return b && this.vulnerable(b) ? this.visee(b, this.vis2) : null
+  }
+
+  achever(x: number, z: number, portee: number): Visee | null {
+    for (let i = 0; i < this.nActives; i++) { const b = this.actives[i]; if (b.genou > 0 && !b.acheve && this.vulnerable(b) && Math.hypot(b.x - x, b.z - z) < portee + b.reg.rayon * b.taille) return this.visee(b, this.vis1) }
+    return null
+  }
+  autour(x: number, z: number, portee: number): Visee[] {
+    const l: Visee[] = []
+    for (let i = 0; i < this.nActives; i++) { const b = this.actives[i]; if (this.vulnerable(b) && Math.hypot(b.x - x, b.z - z) < portee) l.push(this.visee(b, viseeVide())) }
+    return l
   }
 
   get danger() { return this._danger }
@@ -739,8 +844,27 @@ export class Creatures {
       o.t += dt
       o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt
       if (o.t > 3.5 || o.y < this.sol(o.x, o.z) + 0.15 || Math.hypot(o.x - p.x, o.z - p.z) > 40) { o.actif = false; continue }
-      const dx = o.x - p.x, dy = o.y - (p.y + 1.0), dz = o.z - p.z
-      if (!p.intouchable && dx * dx + dy * dy + dz * dz < 0.8) { o.actif = false; p.blesser(degatsCreature('mirage', this.niveau), o.x - o.vx * 0.2, o.z - o.vz * 0.2, 'mirage') }
+      o.eclat = Math.max(0, o.eclat - dt)
+      if (o.renvoye) {
+        // renvoyé par une parade : il cherche le mirage qui l'a lancé, et frappe tout ce qu'il croise
+        const b = this.betes[o.de], v = 17
+        if (b && this.vulnerable(b)) {
+          const bx = b.x - o.x, by = b.hy + b.air + CFG[b.esp].haut * 0.6 - o.y, bz = b.z - o.z, bd = Math.hypot(bx, by, bz) + 1e-6, k = Math.min(1, 9 * dt)
+          o.vx += (bx / bd * v - o.vx) * k; o.vy += (by / bd * v - o.vy) * k; o.vz += (bz / bd * v - o.vz) * k
+        }
+        const t = this.percuter(o.x, o.y, o.z, 0.5, { degats: degatsCreature('mirage', this.niveau) * RENVOI, recul: 3, etourdit: 1.4, rupture: PARADE.rupture, arme: null, element: null })
+        if (t.length) { o.actif = false; this.onRenvoi(t) }
+        continue
+      }
+      const dx = o.x - p.x, dy = o.y - (p.y + 1.0), dz = o.z - p.z, d2 = dx * dx + dy * dy + dz * dz
+      // l'éclat ne prévient que d'un orbe qui vient vers le joueur
+      if (!o.luit && dx * o.vx + dz * o.vz < 0 && (Math.sqrt(d2) - 0.9) / 7.5 < PREVIENT) { o.luit = true; o.eclat = DUREE_ECLAT; this.onEclat(o.x, o.z) }
+      if (d2 < 0.8) {
+        const q = this.recu
+        q.degats = degatsCreature('mirage', this.niveau); q.x = o.x - o.vx * 0.2; q.z = o.z - o.vz * 0.2; q.de = 'mirage'; q.parable = true
+        const r: Reaction = p.recevoir(q)
+        if (r === 'pare') { o.renvoye = true; o.t = 0; o.vx *= -2.2; o.vy *= -2.2; o.vz *= -2.2 } else if (r !== 'rien' && r !== 'esquive') o.actif = false
+      }
     }
   }
 
@@ -810,7 +934,7 @@ export class Creatures {
       m[o + 12] = b.x; m[o + 13] = vy; m[o + 14] = b.z; m[o + 15] = 1
       const a = cp.iA.array as Float32Array, bb = cp.iB.array as Float32Array
       a[j * 4] = b.phase; a[j * 4 + 1] = b.marche; a[j * 4 + 2] = b.prep; a[j * 4 + 3] = b.eclair
-      bb[j * 4] = b.diss; bb[j * 4 + 1] = b.att; bb[j * 4 + 2] = b.pas; bb[j * 4 + 3] = 0
+      bb[j * 4] = b.diss; bb[j * 4 + 1] = b.att; bb[j * 4 + 2] = b.pas; bb[j * 4 + 3] = b.alt.el ? NUM_ELEMENT[b.alt.el] : 0
       // tache sombre au sol, posée sur la pente
       const q = k++, z = q * 16, sz = b.reg.rayon * 2.6 * s * (1 + b.air * 0.25), vis = (1 - b.diss) / (1 + b.air * 0.7)
       const ny = b.ny, nx = b.nx, nz = b.nz
@@ -852,6 +976,20 @@ export class Creatures {
     }
     this.orbes.count = no
     this.halos.count = nh
+    // éclats blancs : sur l'œil de la créature qui frappe, ou sur l'orbe qui arrive
+    let ne = 0
+    const etM = this.etoiles.instanceMatrix.array as Float32Array, etA = this.etoileA.array as Float32Array
+    const luire = (x: number, y: number, z: number, reste: number, taille: number) => {
+      if (ne >= NB_ECLATS) return
+      const z0 = ne * 16
+      etM.fill(0, z0, z0 + 16); etM[z0] = etM[z0 + 5] = etM[z0 + 10] = etM[z0 + 15] = 1; etM[z0 + 12] = x; etM[z0 + 13] = y; etM[z0 + 14] = z
+      etA[ne * 4] = 1 - reste / DUREE_ECLAT; etA[ne * 4 + 1] = taille
+      ne++
+    }
+    for (let i = 0; i < n; i++) { const b = this.actives[i]; if (b.eclat > 0) luire(b.ax, b.ay, b.az, b.eclat, b.esp === 'ronce' ? 1.5 : 1.1) }
+    for (const o of this.orbs) if (o.actif && o.eclat > 0) luire(o.x, o.y, o.z, o.eclat, 1.2)
+    this.etoiles.count = ne
+    if (ne) this.etoiles.instanceMatrix.needsUpdate = this.etoileA.needsUpdate = true
     for (const e of ESPECES_LISTE) { const cp = this.corps[e]; cp.mesh.instanceMatrix.needsUpdate = true; cp.iA.needsUpdate = true; cp.iB.needsUpdate = true }
     this.ombres.instanceMatrix.needsUpdate = true; this.ombreA.needsUpdate = true
     this.halos.instanceMatrix.needsUpdate = true; this.halos.instanceColor!.needsUpdate = true
@@ -879,7 +1017,7 @@ export class Creatures {
 
   dispose() {
     for (const j of this.jetables) j.dispose()
-    for (const m of [...ESPECES_LISTE.map(e => this.corps[e].mesh), this.ombres, this.halos, this.orbes, this.voiles]) m.dispose()
+    for (const m of [...ESPECES_LISTE.map(e => this.corps[e].mesh), this.ombres, this.halos, this.orbes, this.etoiles, this.voiles]) m.dispose()
     this.groupe.clear()
   }
 }

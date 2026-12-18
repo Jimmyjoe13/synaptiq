@@ -1,4 +1,4 @@
-/* Sons du mode Aventure : tout est synthétisé avec Web Audio, aucun fichier audio.
+/* Sons du mode Aventure : tout est synthétisé avec Web Audio. Seule la voix off des cinématiques vient de fichiers (voir `dire`).
    Une forêt qui luit la nuit, posée sur un cerveau : timbres feutrés et cristallins, une seule gamme (ré dorien,
    pentatonique ré mi sol la si pour les sons d'exploration) pour que rien ne jure. Les créatures sont faites d'oubli :
    souffles, gonflements inversés, graves qui s'étouffent.
@@ -11,6 +11,9 @@ export type Son =
   | 'lire' | 'reveil' | 'lien' | 'glisse' | 'zone' | 'portail' | 'saut' | 'atterrir'
   | 'queteProposee' | 'queteAcceptee' | 'etape' | 'queteFinie' | 'niveau' | 'bonneReponse' | 'mauvaiseReponse' | 'objet'
   | 'ouvrir' | 'fermer' | 'choix' | 'refus'
+  | 'eclat' | 'parade' | 'garde' | 'frole' | 'contre' | 'boire' | 'seve' | 'onde' | 'rupture'
+  | 'relais' | 'arme' | 'grace' | 'eveil' | 'fusion' | 'foudre' | 'butin' | 'trouvaille'
+  | 'glas' | 'glasFele' | 'grince' | 'marteau' | 'balai' | 'geyser' | 'lave' | 'bronze' | 'brise' | 'flammes' | 'rale' | 'genou' | 'defi' | 'visage' | 'apaise'
 
 /** force 0 à 1 (défaut 1) ; hauteur : décalage en degrés de la gamme (entier, 0 par défaut) ; cote -1 à 1 ; loin 0 à 1. */
 export interface OptionsSon { force?: number; hauteur?: number; cote?: number; loin?: number }
@@ -119,6 +122,23 @@ class Voix {
     this.ton('sine', f, t0, dur, amp, 0.004, { bout })
     this.ton('sine', f * 2, t0, dur * 0.5, amp * 0.28 * b, 0.003, { bout, det: 3 })
     this.ton('sine', f * 4, t0, dur * 0.28, amp * 0.1 * b, 0.003, { bout, det: 3 })
+  }
+
+  /** Cloche de bronze : ses partiels ne sont pas harmoniques, et sa tierce est mineure (ré, fa, la), comme sur une vraie cloche d'église.
+      `fele` : une fêlure fait battre les partiels et y ajoute un grésillement. */
+  airain(f: number, t0: number, dur: number, amp: number, fele = false) {
+    const P: [number, number, number][] = [[0.5, 0.5, 1], [1, 0.55, 0.72], [1.2, 0.42, 0.6], [1.5, 0.24, 0.4], [2, 0.62, 0.5], [2.51, 0.2, 0.26], [3.01, 0.24, 0.24], [4.1, 0.2, 0.15], [5.43, 0.12, 0.1], [6.79, 0.08, 0.07]]
+    for (const [r, a, d] of P) {
+      this.ton('sine', f * r, t0, dur * d, amp * a * (r > 2 ? this.bri : 1), 0.003, { det: 4 })
+      if (fele && r <= 2) this.ton('sine', f * r * 1.023, t0, dur * d * 0.6, amp * a * 0.8, 0.003)
+    }
+    this.air(t0, 0.09, 2600 * this.bri, 1100, 0.9, amp * 0.55, 0.002) // le choc du battant
+    if (fele) this.ton('sawtooth', f * 2.03, t0, dur * 0.22, amp * 0.16, 0.002, { bout: this.filtre('bandpass', f * 7, 2.5) })
+  }
+
+  /** Métal frappé : partiels de barre, secs et brillants. */
+  metal(f: number, t0: number, dur: number, amp: number) {
+    for (const [r, a, d] of [[1, 0.5, 1], [2.76, 0.42, 0.7], [5.4, 0.3, 0.45], [8.93, 0.16, 0.25]]) this.ton('sine', f * r * this.ecart, t0, dur * d, amp * a, 0.002)
   }
 }
 
@@ -288,6 +308,174 @@ const SONS: Record<Son, Def> = {
     v.ton('sine', note(-4), 0, 0.17, 0.45, 0.005)
     v.ton('sine', note(-4), 0.12, 0.17, 0.45, 0.005)
   } },
+
+  /* — gestes de duel : chacun doit se reconnaître sans regarder — */
+  eclat: { n: 0.16, p: 0.95, rev: 0.3, ecart: 0.08, f: (v) => {
+    v.ton('sine', note(20), 0, 0.34, 0.5, 0.002) // très haut : il perce tout le reste, c'est lui qui donne l'instant de la parade
+    v.ton('sine', note(23), 0.02, 0.26, 0.26, 0.002)
+    v.air(0, 0.1, 5200, 8200, 2, 0.16, 0.004)
+  } },
+  parade: { n: 0.3, p: 1, rev: 0.45, f: (v) => {
+    v.metal(note(10), 0, 0.9, 0.7)
+    v.metal(note(13), 0.012, 0.6, 0.34)
+    v.air(0, 0.06, 5200, 2400, 0.8, 0.7, 0.001)
+    v.ton('sine', note(0), 0, 0.26, 0.9, 0.002, { vers: note(-5), tg: 0.1 })
+    v.ton('sine', note(15), 0.03, 0.9, 0.16, 0.02)
+  } },
+  garde: { n: 0.42, p: 0.7, rev: 0.12, f: (v) => {
+    v.air(0, 0.12, 900, 320, 0.8, 0.6, 0.003)
+    v.ton('triangle', note(-1), 0, 0.16, 0.5, 0.003, { vers: note(-4), tg: 0.08, bout: v.filtre('lowpass', 900) })
+  } },
+  frole: { n: 0.26, p: 1, rev: 0.7, ecart: 0.3, f: (v) => {
+    v.air(0, 0.75, 5200, 260, 1.1, 0.5, 0.03) // tout descend : le monde ralentit
+    v.ton('sine', note(10), 0, 1, 0.4, 0.01, { vers: note(0), tg: 0.7 })
+    ;[10, 12, 15].forEach((d, i) => v.ton('sine', note(d), 0.1 + i * 0.05, 0.9, 0.12, 0.25))
+  } },
+  contre: { n: 0.5, p: 0.9, rev: 0.3, f: (v) => {
+    v.ton('sine', note(2), 0, 0.3, 1, 0.002, { vers: note(-7), tg: 0.16 })
+    v.air(0, 0.22, 3600 * v.bri, 500, 0.8, 0.8, 0.002)
+    v.cloche(note(10), 0.01, 0.5, 0.24)
+  } },
+  boire: { n: 0.4, p: 0.5, rev: 0.1, f: (v) => {
+    v.ton('sine', 620, 0.02, 0.07, 0.4, 0.002, { vers: 980, tg: 0.05 }) // le bouchon
+    ;[0.3, 0.46, 0.61].forEach((t, i) => v.ton('sine', 190 + i * 22, t, 0.12, 0.5, 0.02, { vers: 300 + i * 30, tg: 0.1 }))
+  } },
+  seve: { n: 0.2, p: 0.85, rev: 0.5, f: (v) => {
+    ;[0, 3, 5, 7].forEach((d, i) => v.ton('sine', note(d), i * 0.05, 1.1, 0.3, 0.18))
+    v.cloche(note(10), 0.16, 0.9, 0.2)
+    v.air(0, 0.7, 400, 2600 * v.bri, 0.8, 0.2, 0.3)
+  } },
+  onde: { n: 0.62, p: 0.95, rev: 0.4, f: (v) => {
+    v.ton('sine', 104, 0, 0.85, 1, 0.002, { vers: 31, tg: 0.4 })
+    v.air(0, 0.5, 1500, 130, 0.6, 0.9, 0.002, 'lowpass')
+    v.air(0.03, 0.6, 700, 3800 * v.bri, 0.8, 0.2, 0.1)
+    v.cloche(note(5), 0.02, 0.9, 0.16)
+  } },
+  rupture: { n: 0.46, p: 1, rev: 0.55, f: (v) => {
+    ;[0, 0.03, 0.075].forEach(t => v.air(t, 0.07, 4200, 900, 1, 0.6, 0.001)) // ça craque
+    v.airain(note(0), 0.06, 2.6, 0.42)
+    v.ton('sine', note(-2), 0.05, 0.8, 0.8, 0.003, { vers: note(-9), tg: 0.5 })
+  } },
+
+  relais: { n: 0.3, p: 0.85, rev: 0.25, f: (v) => {
+    v.air(0, 0.18, 800, 4600 * v.bri, 1, 0.7, 0.03) // l'arme change de main…
+    v.metal(note(12), 0.05, 0.45, 0.4)
+    v.ton('sine', note(0), 0.04, 0.24, 0.7, 0.002, { vers: note(5), tg: 0.12 }) // …et repart aussitôt
+  } },
+  arme: { n: 0.26, p: 0.8, rev: 0.4, f: (v) => {
+    v.air(0, 0.5, 400, 3600 * v.bri, 0.9, 0.6, 0.42) // tout se retient avant le coup
+    v.metal(note(13), 0.02, 0.6, 0.22)
+    v.ton('sine', note(-5), 0, 0.52, 0.4, 0.4)
+  } },
+  grace: { n: 0.5, p: 1, rev: 0.6, f: (v) => {
+    v.ton('sine', 132, 0, 0.8, 1, 0.002, { vers: 30, tg: 0.34 })
+    v.air(0, 0.36, 4200, 260, 0.7, 1, 0.002)
+    v.metal(note(8), 0.004, 1.3, 0.5)
+    ;[10, 12, 15].forEach((d, i) => v.cloche(note(d), 0.06 + i * 0.05, 1.2, 0.2))
+  } },
+  eveil: { n: 0.34, p: 1, rev: 0.65, ecart: 0.5, f: (v) => {
+    v.air(0, 0.5, 260, 6200 * v.bri, 0.8, 0.5, 0.4)
+    v.ton('sine', 55, 0.36, 0.9, 1, 0.004, { vers: 34, tg: 0.5 })
+    v.air(0.38, 0.7, 2800, 300, 0.7, 0.8, 0.003)
+    ;[0, 5, 7, 10, 12].forEach((d, i) => v.ton('sine', note(d), 0.3 + i * 0.04, 1.9, 0.26, 0.12))
+    ;[15, 17, 20].forEach((d, i) => v.cloche(note(d), 0.42 + i * 0.09, 1.2, 0.16))
+  } },
+  fusion: { n: 0.4, p: 0.95, rev: 0.5, f: (v, p) => {
+    v.ton('sine', 96 * p.fr, 0, 0.6, 1, 0.002, { vers: 36 * p.fr, tg: 0.3 })
+    for (let i = 0; i < 4; i++) v.air(i * 0.04 + Math.random() * 0.02, 0.08, alea(2600, 6000) * p.fr, alea(700, 1500), 1.2, 0.6 - i * 0.1, 0.001)
+    v.air(0.04, 0.6, 1800 * p.fr, 240, 0.7, 0.6, 0.02)
+    v.cloche(note(8 + p.h), 0.02, 0.8, 0.26)
+  } },
+  foudre: { n: 0.26, p: 0.8, rev: 0.35, f: (v) => {
+    for (let i = 0; i < 5; i++) v.air(i * 0.028 + Math.random() * 0.02, 0.045, alea(3200, 7600), alea(1200, 2400), 1.4, 0.8 - i * 0.12, 0.001)
+    v.ton('sawtooth', 110 * v.ecart, 0, 0.2, 0.3, 0.002, { vers: 62, tg: 0.16, bout: v.filtre('bandpass', 1500, 1.6) })
+  } },
+
+  /* — butin légendaire : ce que Higgs avait pris revient — */
+  butin: { n: 0.28, p: 1, rev: 0.75, ecart: 0.5, f: (v) => {
+    v.air(0, 0.9, 6400, 500, 0.9, 0.22, 0.05)
+    ;[15, 12, 10, 7, 5].forEach((d, i) => v.cloche(note(d), i * 0.09, 1.3, 0.26)) // ça descend du ciel…
+    v.airain(note(5), 0.46, 2.4, 0.2) // …et se pose
+  } },
+  trouvaille: { n: 0.27, p: 1, rev: 0.7, ecart: 0.6, f: (v) => {
+    ;[0, 5, 7].forEach((d, i) => v.ton('triangle', note(d), i * 0.04, 2.6, 0.26, 0.25, { bout: v.filtre('lowpass', 900) }))
+    ;[5, 7, 8, 10, 12, 15, 17].forEach((d, i) => v.cloche(note(d), 0.05 + i * 0.1, 1.6, 0.3 - i * 0.02))
+    v.metal(note(15), 0.72, 1.6, 0.12)
+    v.air(0.2, 1.8, 1400, 7200, 0.8, 0.12, 0.8)
+  } },
+
+  /* — le Tocsin : du bronze, de la pierre et du feu — */
+  glas: { n: 0.56, p: 1, rev: 0.65, ecart: 0.1, f: (v, p) => {
+    v.airain(note(0 + p.h), 0, 4.6, 0.62)
+    v.ton('sine', note(-5), 0, 0.5, 0.7, 0.002, { vers: note(-9), tg: 0.3 })
+  } },
+  glasFele: { n: 0.52, p: 1, rev: 0.5, ecart: 0.08, f: (v, p) => {
+    v.airain(note(0 + p.h), 0, 2.8, 0.6, true)
+    v.ton('sine', note(-5), 0, 0.5, 0.7, 0.002, { vers: note(-9), tg: 0.3 })
+  } },
+  grince: { n: 0.2, p: 0.7, rev: 0.45, f: (v) => {
+    const f = 150 * v.ecart
+    v.ton('sawtooth', f, 0, 0.8, 0.3, 0.3, { vers: f * 1.5, tg: 0.75, bout: v.filtre('bandpass', 900, 5) })
+    v.ton('sawtooth', f * 1.51, 0.04, 0.72, 0.2, 0.3, { vers: f * 2.1, tg: 0.7, bout: v.filtre('bandpass', 1500, 6) })
+    v.air(0, 0.8, 200, 700, 0.8, 0.3, 0.5, 'lowpass')
+  } },
+  marteau: { n: 0.74, p: 1, rev: 0.35, f: (v) => {
+    v.ton('sine', 128, 0, 0.7, 1, 0.002, { vers: 34, tg: 0.26 })
+    v.air(0, 0.4, 2200, 140, 0.6, 1, 0.002, 'lowpass')
+    v.metal(196, 0.004, 0.5, 0.4)
+    ;[0.12, 0.19, 0.31, 0.4].forEach(t => v.air(t + Math.random() * 0.04, 0.05, 1900, 700, 1.4, 0.24, 0.002)) // les éclats retombent
+  } },
+  balai: { n: 0.5, p: 0.9, rev: 0.25, f: (v) => {
+    v.air(0, 0.62, 260, 1500, 0.7, 0.9, 0.22)
+    v.air(0.1, 0.5, 900, 3200 * v.bri, 0.9, 0.35, 0.2)
+    v.ton('sine', 70, 0, 0.6, 0.6, 0.2, { vers: 118, tg: 0.4 })
+  } },
+  geyser: { n: 0.5, p: 0.85, rev: 0.35, f: (v) => {
+    v.air(0, 0.9, 260, 2600, 0.6, 0.9, 0.03)
+    v.ton('sine', 62, 0, 0.6, 0.9, 0.004, { vers: 130, tg: 0.3 })
+    v.air(0.2, 0.9, 5200, 2400, 0.7, 0.18, 0.1)
+  } },
+  lave: { n: 0.5, p: 1, rev: 0.5, f: (v) => {
+    v.air(0, 3.4, 90, 420, 0.6, 1, 1.4, 'lowpass')
+    v.ton('sine', 44, 0, 3.4, 0.8, 1.2, { vers: 66, tg: 3 })
+    for (let i = 0; i < 9; i++) v.ton('sine', alea(90, 190), 0.5 + i * 0.28 + Math.random() * 0.1, 0.12, 0.34, 0.02, { vers: alea(220, 340), tg: 0.1 }) // bulles
+  } },
+  bronze: { n: 0.2, p: 0.5, rev: 0.4, ecart: 0.05, f: (v, p) => {
+    v.metal(note(5 + p.h), 0, 0.7, 0.7)
+    v.air(0, 0.04, 4200, 2000, 1, 0.5, 0.001)
+  } },
+  brise: { n: 0.5, p: 1, rev: 0.55, f: (v) => {
+    for (let i = 0; i < 7; i++) v.air(i * 0.035 + Math.random() * 0.02, 0.06, alea(2600, 5200), alea(700, 1400), 1.2, 0.6 - i * 0.05, 0.001)
+    v.airain(note(0) * 1.06, 0.05, 2.4, 0.5, true)
+    v.ton('sine', 90, 0.05, 0.9, 0.8, 0.003, { vers: 36, tg: 0.5 })
+  } },
+  flammes: { n: 0.44, p: 0.9, rev: 0.35, f: (v) => {
+    v.air(0, 1.7, 240, 1500, 0.6, 1, 0.25)
+    v.air(0.1, 1.6, 2600, 900, 0.7, 0.3, 0.4)
+    v.ton('sine', 58, 0, 1.2, 0.5, 0.2)
+  } },
+  rale: { n: 0.4, p: 1, rev: 0.6, f: (v) => {
+    const gorge = v.filtre('bandpass', 420, 1.3), f = 58 * v.ecart
+    for (const [r, a] of [[1, 0.6], [1.013, 0.5], [1.498, 0.3], [2.01, 0.3]]) v.ton('sawtooth', f * r, 0, 1.9, a, 0.35, { vers: f * r * 0.72, tg: 1.8, bout: gorge })
+    v.air(0, 1.8, 300, 160, 0.8, 0.7, 0.4)
+    v.ton('sine', note(-5), 0.1, 1.8, 0.4, 0.3)
+  } },
+  genou: { n: 0.66, p: 1, rev: 0.5, f: (v) => {
+    v.ton('sine', 110, 0, 1.1, 1, 0.003, { vers: 28, tg: 0.5 })
+    v.air(0, 0.8, 1800, 110, 0.6, 1, 0.003, 'lowpass')
+    ;[0.02, 0.16, 0.3].forEach((t, i) => v.metal(170 - i * 24, t, 0.8 - i * 0.15, 0.4 - i * 0.08))
+    v.airain(note(0), 0.1, 2.6, 0.3)
+  } },
+  defi: { n: 0.34, p: 1, rev: 0.6, f: (v) => { v.airain(note(5), 0, 2.6, 0.6) } },
+  visage: { n: 0.24, p: 1, rev: 0.75, ecart: 0.8, f: (v) => {
+    ;[5, 7, 10, 12, 15, 17, 20].forEach((d, i) => v.cloche(note(d), i * 0.11, 1.9, 0.3 - i * 0.02))
+    ;[0, 5, 7, 8].forEach((d, i) => v.ton('sine', note(d), 0.3 + i * 0.1, 3, 0.24, 0.9))
+    v.air(0.1, 2.4, 900, 6500, 0.7, 0.12, 1)
+  } },
+  apaise: { n: 0.4, p: 1, rev: 0.8, ecart: 1, f: (v) => {
+    v.airain(note(0), 0, 7, 0.6)
+    ;[5, 7, 10].forEach((d, i) => v.ton('sine', note(d), 0.6 + i * 0.5, 4.5, 0.16, 1.4)) // la note d'alarme devient un accord
+  } },
 }
 
 /* ═══ ambiance : une nappe par zone, de rares touches, une pulsation quand le danger monte ═══ */
@@ -357,6 +545,8 @@ export class Sons {
   private maitre!: GainNode
   private fixes: AudioNode[] = []
   private amb: Ambiance | null = null
+  private effacee = 1 // part de la nappe que laisse un duel ou une cinématique
+  private parole: { src: AudioBufferSourceNode; g: GainNode } | null = null // voix off en cours
 
   /** `contexte` : pour les mesures hors ligne ; en jeu, on n'en passe pas. */
   constructor(contexte?: BaseAudioContext) {
@@ -406,6 +596,55 @@ export class Sons {
       if (t - A.dernier < 0.12) return
       this.pas(A, t)
     } catch { /* idem */ }
+  }
+
+  /** Efface la nappe pendant un duel ou une cinématique : 1 = entière, 0 = muette. */
+  fond(v: number) {
+    if (v === this.effacee) return
+    this.effacee = v
+    if (this.amb && this.ctx) this.amb.sortie.gain.setTargetAtTime(NIV_AMBIANCE * v, this.ctx.currentTime, 0.6)
+  }
+
+  /** Pour la musique des duels : le contexte et les deux entrées de la table, ou null tant que le son dort. Suit le curseur « Ambiance ». */
+  get pupitre() { return this.ctx && this.actif() && this.bruit ? { ctx: this.ctx, sortie: this.busAmb, envoi: this.entreeAmb, bruit: this.bruit } : null }
+
+  /** Voix off d'une cinématique. Rend sa durée en secondes, 0 si le son dort ou si le fichier manque : les sous-titres suffisent alors.
+      `higgs` : la même voix, plus basse et doublée. C'est celle de Mike, il ne s'en cache pas. */
+  async dire(url: string, o: { higgs?: boolean; depart?: number } = {}): Promise<number> {
+    const c = this.ctx
+    if (!c || !this.actif() || this.volFx <= 0) return 0
+    try {
+      const r = await fetch(url)
+      if (!r.ok || !/audio|octet/.test(r.headers.get('content-type') ?? '')) return 0
+      const b = await c.decodeAudioData(await r.arrayBuffer())
+      if (this.ctx !== c || !this.actif()) return 0
+      this.taire()
+      const g = c.createGain(), v = this.volFx
+      g.gain.value = Math.min(1, v * v * 2.1)
+      const e = c.createGain(); e.gain.value = o.higgs ? 0.28 : 0.1 // un peu de pièce autour de la voix
+      g.connect(this.maitre); g.connect(e); e.connect(this.entreeFx)
+      const src = c.createBufferSource()
+      src.buffer = b
+      src.connect(g)
+      if (o.higgs) {
+        src.playbackRate.value = 0.94
+        const ret = c.createDelay(0.1), gr = c.createGain(), lp = c.createBiquadFilter()
+        ret.delayTime.value = 0.034; gr.gain.value = 0.55; lp.type = 'lowpass'; lp.frequency.value = 1400
+        src.connect(ret); ret.connect(lp); lp.connect(gr); gr.connect(g)
+      }
+      src.start(0, o.depart ?? 0)
+      this.parole = { src, g }
+      src.onended = () => { g.disconnect(); e.disconnect(); if (this.parole?.src === src) this.parole = null }
+      return b.duration / (o.higgs ? 0.94 : 1)
+    } catch { return 0 }
+  }
+  /** Coupe la voix off en cours. */
+  taire() {
+    const p = this.parole, c = this.ctx
+    this.parole = null
+    if (!p || !c) return
+    p.g.gain.setTargetAtTime(0, c.currentTime, 0.05)
+    try { p.src.stop(c.currentTime + 0.3) } catch { /* déjà finie */ }
   }
 
   suspendre(oui: boolean) {
@@ -545,7 +784,7 @@ export class Sons {
     const n = <T extends AudioNode>(x: T) => { noeuds.push(x); return x }
     const s = <T extends AudioScheduledSourceNode>(x: T) => { x.start(); sources.push(x); return n(x) }
     const sortie = n(c.createGain()); sortie.gain.value = 0
-    sortie.gain.setTargetAtTime(NIV_AMBIANCE, t, 1.5) // entrée en fondu : pas de clic à l'ouverture
+    sortie.gain.setTargetAtTime(NIV_AMBIANCE * this.effacee, t, 1.5) // entrée en fondu : pas de clic à l'ouverture
     sortie.connect(this.busAmb)
     const envoi = n(c.createGain()); envoi.gain.value = 0.3
     sortie.connect(envoi); envoi.connect(this.entreeAmb)

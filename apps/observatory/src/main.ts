@@ -1154,7 +1154,7 @@ async function entrerSylve(agent: string, souvenir: string | null = null, mode: 
       agent,
       souvenir,
       mode, // absent : l'écran d'entrée propose balade ou aventure
-      cerveaux: overview.brains.map(b => ({ agent: b.agent_id, total: b.total })),
+      cerveaux: overview.brains.map(b => ({ agent: b.agent_id, total: b.total, zones: b.compartments })),
       couleur: a => {
         // teinte de la région la plus fournie, comme dans la constellation
         const c = Object.entries(overview!.brains.find(b => b.agent_id === a)?.compartments ?? {}).sort((x, y) => y[1] - x[1])[0]

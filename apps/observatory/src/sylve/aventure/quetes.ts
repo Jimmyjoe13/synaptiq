@@ -1,7 +1,10 @@
 /* Quêtes de l'Aventure : tirées des souvenirs réels du cerveau visité, par des règles, sans IA.
    Module pur (aucun DOM, aucun hasard) : mêmes données, mêmes offres. Les calculs coûteux sont gardés par graphe (WeakMap). */
 import type { BrainGraph } from '../../api'
-import type { Avancee, Contexte, Espece, Etape, Evenement, GenreQuete, Nid, Quete, QueteActive, Repere } from './types.ts'
+import { GENERAUX } from './generaux.ts'
+import { FICHES } from './herauts.ts'
+import { TOCSIN } from './regles.ts'
+import type { Avancee, Contexte, Espece, Etape, Evenement, General, GenreQuete, Heraut, Nid, Poste, Quete, QueteActive, Repere } from './types.ts'
 
 /* ═══════════════ outils de texte ═══════════════ */
 
@@ -389,7 +392,7 @@ const famille = (id: string) => id.split('#')[0]
 const borne = (xp: number) => Math.max(60, Math.min(260, Math.round(xp)))
 const cerveau = (agent: string) => `le cerveau ${de(agent)}`
 // niveau 1 : les gestes simples ; les autres genres s'ouvrent ensuite
-const NIVEAU_GENRE: Record<GenreQuete, number> = { eveil: 1, graines: 1, nouvelles: 1, chasse: 1, projet: 2, rattacher: 2, ordre: 2, messager: 3, fil: 3 }
+const NIVEAU_GENRE: Record<GenreQuete, number> = { eveil: 1, graines: 1, nouvelles: 1, chasse: 1, projet: 2, rattacher: 2, ordre: 2, messager: 3, fil: 3, heraut: 2, general: 1 }
 const NIVEAU_ESPECE: Record<Espece, number> = { brumelle: 1, mirage: 2, ronce: 3, fievre: 4 }
 
 type Brouillon = { id: string; genre: GenreQuete; titre: string; recit: string; merci: string; comp: string | null; etapes: Etape[]; xp: number }
@@ -838,6 +841,71 @@ function chasses(P: Prep, c: Contexte): Offre[] {
   })
 }
 
+/* ── défi : un héraut de Higgs tient une place dans ce cerveau. Il y revient quelques heures après sa chute : la Voix peut redemander. ── */
+const RECITS_HERAUT: Record<Heraut, (nom: string, ou: string) => (() => string)[]> = {
+  bretteur: (nom, ou) => [
+    () => `${nom} s’est planté ${ou}. C’est votre besoin d’avoir le dernier mot ; Higgs lui a donné une lame. Ses coups brillent un instant avant de porter : c’est là qu’il faut parer.`,
+    () => `Vous rejouiez chaque dispute jusqu’à la gagner. Higgs en a fait ${nom}, qui vous attend ${ou}. Laissez-le parler, parez, puis répondez.`,
+  ],
+  bourreau: (nom, ou) => [
+    () => `${nom} tranche ce qui ne sert plus, sans jamais faire de copie. On l’a vu ${ou}. Il est lent : quittez le cercle rouge, puis revenez frapper tant que son fer est planté.`,
+    () => `Combien de pages avez-vous jetées trop vite ? ${nom} est né de ces soirs-là. Vous le trouverez ${ou}. Ne restez jamais sous sa hache.`,
+  ],
+  chantre: (nom, ou) => [
+    () => `« Demain, promis. » Vous connaissez la chanson, vous l’avez écrite. ${nom} la chante ${ou}. Sautez ses refrains, et parez ses notes : elles lui reviendront.`,
+    () => `Tout ce que vous avez remis à plus tard a trouvé une voix : ${nom}, ${ou}. Il disparaît dès qu’on le serre de près. Ne lui en laissez pas le temps.`,
+  ],
+}
+function defis(c: Contexte): Offre[] {
+  if (!c.faites.has('eveil:gestes')) return []
+  return c.herauts.map(p => {
+    const fam = `heraut:${enc(c.agent)}:${p.heraut}`
+    let v = 0
+    while (c.faites.has(`${fam}#${v}`)) v++ // revenu à son poste, il se défie de nouveau
+    const id = `${fam}#${v}`, z = zoneDe(p.comp), ou = ZONES[z].dans
+    const merci = variante([
+      () => 'Un messager de moins entre vous et lui. Ce qu’il portait vous revient.',
+      () => 'Higgs vient de perdre une oreille ici. Il en enverra une autre, mais pas ce soir.',
+      () => `Plus un mot ${ou}. Je n’en espérais pas tant.`,
+    ], id + 'merci')
+    const etapes: Etape[] = [{ type: 'defier', texte: `Vaincre ${p.nom}, ${FICHES[p.heraut].nom} de Higgs, ${ou}`, heraut: p.id }]
+    return { q: monter(c, { id, genre: 'heraut', titre: `Défier ${p.nom}`, recit: variante(RECITS_HERAUT[p.heraut](p.nom, ou), id), merci, comp: z, etapes, xp: 160 }), fam, poids: 96 - 12 * Math.min(v, 4) }
+  })
+}
+
+/* ── général : reprendre à Higgs une faculté de Mike. Aucun niveau n'est exigé : le monde est ouvert, la Voix prévient seulement. ── */
+const PRUDENCE = `Rien ne vous retient d’y aller dès maintenant ; vous en reviendrez plus sûrement à partir du niveau ${TOCSIN.niveauMin}.`
+/** Ce que la Voix dit de chaque général prêt. `cv` : le cerveau où il s'est installé. */
+const RECITS_GENERAL: Partial<Record<General, { objectif: string; recit: (cv: string) => (() => string)[]; merci: (() => string)[] }>> = {
+  tocsin: {
+    objectif: 'Faire taire le Tocsin, dans la caldeira des Alertes',
+    recit: cv => [
+      () => `Une cloche sonne sans s’arrêter dans ${cv}. C’était votre vigilance ; Higgs lui a appris à ne plus se taire. Reprenez-la-lui. ${PRUDENCE}`,
+      () => `Vous sursautez pour un rien, ces temps-ci ? Ce n’est pas vous, c’est le Tocsin. Higgs l’a planté dans la lave, au fond des Alertes, dans ${cv}. ${PRUDENCE}`,
+      () => `Vous aviez un sens du danger très sûr. Higgs en a fait une armure vide autour d’une cloche, qui crie au feu jour et nuit dans ${cv}. Faites-la taire. ${PRUDENCE}`,
+      () => `Tant que le Tocsin sonne, personne ne dort dans ${cv}, et Higgs avance. Descendez dans la caldeira et reprenez ce qu’il vous a volé. ${PRUDENCE}`,
+    ],
+    merci: [
+      () => 'Écoutez : plus rien. C’est la première nuit silencieuse depuis longtemps.',
+      () => 'La cloche s’est tue, et votre prudence vous est revenue. Vous entendrez les vrais dangers, maintenant.',
+      () => 'Un éclat de votre visage, déjà. Vous commencez à vous ressembler.',
+      () => 'Il n’était pas votre ennemi. Il était à vous, et Higgs voudrait que vous l’oubliiez.',
+    ],
+  },
+}
+function generaux(c: Contexte): Offre[] {
+  if (!c.faites.has('eveil:gestes')) return [] // d'abord les gestes : on n'envoie personne au Tocsin les mains vides
+  const sortie: Offre[] = []
+  for (const g of Object.keys(RECITS_GENERAL) as General[]) {
+    const hote = c.generaux[g], R = RECITS_GENERAL[g]!, id = `general:${g}`
+    if (!hote || c.repris.includes(g) || c.faites.has(id)) continue
+    const etapes: Etape[] = [{ type: 'reprendre', texte: R.objectif, general: g, agent: hote }, { type: 'parler', texte: 'Rapporter l’éclat à une Voix' }]
+    const cle = id + c.agent // chaque Voix le raconte à sa façon
+    sortie.push({ q: monter(c, { id, genre: 'general', titre: GENERAUX[g].nom, recit: variante(R.recit(cerveau(hote)), cle), merci: variante(R.merci, cle + 'merci'), comp: GENERAUX[g].zone, etapes, xp: 260 }), fam: id, poids: hote === c.agent ? 2e5 : 1e5 })
+  }
+  return sortie
+}
+
 /* ═══════════════ interface publique ═══════════════ */
 
 /** Les offres du moment : 6 au plus, la plus intéressante d'abord, genres variés. Déterministe. */
@@ -846,9 +914,12 @@ export function proposer(c: Contexte): Quete[] {
   const bloque = (o: Offre) => c.faites.has(o.q.id) || c.actives.some(a => a.id === o.q.id || famille(a.id) === o.fam)
   const eveil = offreEveil(P, c)
   const sortie: Quete[] = eveil ? [eveil.q] : []
+  // le fil de Higgs vient juste après l'éveil ; celui du cerveau visité d'abord
+  const general = generaux(c).filter(o => !bloque(o)).sort((a, b) => b.poids - a.poids || cmp(a.q.id, b.q.id))[0]
+  if (general) sortie.push(general.q)
   const gens: [GenreQuete, () => Offre[]][] = [
     ['nouvelles', () => nouvelles(P, c)], ['projet', () => projets(P, c)], ['messager', () => messagers(P, c)], ['rattacher', () => rattacher(P, c)],
-    ['fil', () => fils(P, c)], ['ordre', () => ordre(P, c)], ['graines', () => graines(P, c)], ['chasse', () => chasses(P, c)],
+    ['fil', () => fils(P, c)], ['ordre', () => ordre(P, c)], ['graines', () => graines(P, c)], ['chasse', () => chasses(P, c)], ['heraut', () => defis(c)],
   ]
   const parGenre = gens.filter(([g]) => c.niveau >= NIVEAU_GENRE[g]).map(([, f]) => f().filter(o => !bloque(o)).sort((a, b) => b.poids - a.poids || cmp(a.q.id, b.q.id)))
   // un par genre d'abord (les plus intéressants en tête), puis les seconds choix
@@ -862,8 +933,11 @@ export function accepter(q: Quete): QueteActive {
   return { ...structuredClone(q), etape: 0, faits: [], bonus: true }
 }
 
-/** Dans quel cerveau se joue l'étape ? null : n'importe lequel (gestes, épreuves). */
-const lieu = (q: Quete, e: Etape): string | null => (q.id === 'eveil:gestes' || e.type === 'question' ? null : e.type === 'confier' ? e.agent : q.agent)
+/** Dans quel cerveau se joue l'étape ? null : n'importe lequel (gestes, épreuves, éclat à rapporter). */
+function lieu(q: Quete, e: Etape): string | null {
+  if (e.type === 'confier' || e.type === 'reprendre') return e.agent
+  return q.id === 'eveil:gestes' || q.genre === 'general' || e.type === 'question' ? null : q.agent
+}
 
 export function compte(q: QueteActive): { fait: number; total: number } {
   const e = q.etapes[q.etape]
@@ -935,6 +1009,8 @@ export function avancer(q: QueteActive, e: Evenement, agent: string): Avancee | 
       q.faits.push(e.cle)
       return q.faits.length >= et.besoin ? conclure(q, null) : { ...encore }
     }
+    case 'defier': return e.type === 'defait' && e.heraut === et.heraut ? conclure(q, null) : null
+    case 'reprendre': return e.type === 'repris' && e.general === et.general ? conclure(q, null) : null
   }
 }
 
@@ -954,7 +1030,18 @@ export function reperes(q: QueteActive, agent: string): Repere[] {
     case 'confier': return [{ type: 'souvenir', id: e.cible }]
     case 'question': return []
     case 'vaincre': return [{ type: 'nids', comp: e.comp, espece: e.espece }]
+    case 'defier': return [{ type: 'heraut', id: e.heraut }]
+    case 'reprendre': return [{ type: 'arene' }]
   }
+}
+
+/** Remet les quêtes de général en accord avec la partie : un cerveau a pu disparaître, un général être repris sans quête. */
+export function accorderGeneral(q: QueteActive, places: Contexte['generaux'], repris: readonly General[]) {
+  const e = q.etapes[q.etape]
+  if (e?.type !== 'reprendre') return
+  const hote = places[e.general]
+  if (hote) e.agent = hote
+  if (repris.includes(e.general)) conclure(q, null)
 }
 
 /* ═══════════════ réparation ═══════════════ */
@@ -968,7 +1055,7 @@ function substitut(P: Prep, pris: Set<string>, ancres: string[], seulIsole = fal
 
 /** Adapte l'étape en cours et les suivantes aux souvenirs encore présents dans `g` (le cerveau `agent`). Ne bloque jamais le joueur.
     Si plus aucune étape ne reste, `q.etape` atteint `q.etapes.length` : la quête est à conclure par l'appelant. */
-export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: readonly Nid[]): string | null {
+export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: readonly Nid[], postes: readonly Poste[] = []): string | null {
   const P = prep(g)
   let remplace = false, retire = false, deplace = false, courantGarde = false
   const gardees: Etape[] = q.etapes.slice(0, q.etape), restantes: Etape[] = []
@@ -1041,6 +1128,15 @@ export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: read
         const comp = e.comp && vit(null, e.comp) ? e.comp : null
         deplace = true
         garder({ ...e, espece: null, comp, texte: `Repousser ${nb(e.besoin, true)} ${e.besoin > 1 ? 'créatures' : 'créature'} ${comp ? `dans ${laZone(comp)}` : 'de l’Oubli'}` })
+        return
+      }
+      case 'defier': {
+        // le cerveau a changé et plus personne ne tient ce poste : un autre héraut fera l'affaire
+        if (postes.some(p => p.id === e.heraut)) { garder(e); return }
+        const p = postes[0]
+        if (!p) { retire = true; return }
+        deplace = true
+        garder({ ...e, heraut: p.id, texte: `Vaincre ${p.nom}, ${FICHES[p.heraut].nom} de Higgs, ${ZONES[zoneDe(p.comp)].dans}` })
         return
       }
       default: garder(e)

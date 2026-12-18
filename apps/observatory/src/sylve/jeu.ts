@@ -22,7 +22,7 @@ export interface OptionsSylve {
   agent: string
   souvenir?: string | null
   mode?: Mode | null // absent : l'écran d'entrée demande
-  cerveaux: { agent: string; total: number }[]
+  cerveaux: { agent: string; total: number; zones: Record<string, number> }[] // zones : souvenirs par compartiment
   couleur(agent: string): string
   charger(agent: string): Promise<BrainGraph>
   quitter(agent: string, souvenir?: string): void
@@ -204,8 +204,8 @@ export class Jeu {
         glisse: () => !!this.glissade,
         auSol: () => this.auSol,
         secouer: f => { this.secousse = Math.max(this.secousse, f) },
-        pousser: (x, z) => { this.v.x += x; this.v.z += z },
-        reapparaitre: f => this.reapparaitre(f),
+        pousser: (x, z, y) => { this.v.x += x; this.v.z += z; if (y) { this.v.y = Math.max(this.v.y, y); this.auSol = this.saut = false } },
+        reapparaitre: (f, ou) => this.reapparaitre(f, ou),
       })
       try { await a.charger() } catch (e) { a.dispose(); throw e }
       if (this.fini) { a.dispose(); return }
@@ -228,6 +228,7 @@ export class Jeu {
       await this.installer(m)
       const { x, z } = this.joueur.position
       if (recharger) { await this.habiller(); await this.entrer(this.monde!.agent, {}) }
+      else if (this.aventure?.arene(this.monde!.agent)) await this.entrer(this.monde!.agent, { place: { x, z, cap: this.joueur.cap } }) // un général vit ici : son arène fait partie du relief
       else if (this.aventure) await this.aventure.entrer(this.monde!, this.graphe!)
       else if (!premiere) await this.entrer(this.monde!.agent, { place: { x, z, cap: this.joueur.cap } }) // monde refait : la Voix n'y laisse aucune trace
       await this.renderer.compileAsync(this.monde!.scene, this.camera)
@@ -263,7 +264,7 @@ export class Jeu {
     this.monde?.scene.remove(...this.joueur.objets, this.compagnon.groupe, this.etoiles)
     this.monde?.dispose()
     const voisins: Voisin[] = this.o.cerveaux.filter(c => c.agent !== agent).map(c => ({ ...c, couleur: this.o.couleur(c.agent) }))
-    const m = new Monde(agent, graphe, voisins, this.u, this.prog.ensemble('eveilles', agent), this.prog.ensemble('lus', agent), this.densite)
+    const m = new Monde(agent, graphe, voisins, this.u, this.prog.ensemble('eveilles', agent), this.prog.ensemble('lus', agent), this.densite, this.aventure?.arene(agent))
     this.monde = m
     this.graphe = graphe
     this.o.agent = agent
@@ -348,8 +349,8 @@ export class Jeu {
     }
   }
 
-  /** Défaite : le corps tombe, un voile passe, et l'on se relève près du dernier portail. */
-  private async reapparaitre(puis: () => void) {
+  /** Défaite : le corps tombe, un voile passe, et l'on se relève près du dernier portail, ou là où le combat le demande. */
+  private async reapparaitre(puis: () => void, ou: Place | null = null) {
     const a = this.aventure, attendre = (ms: number) => new Promise(r => setTimeout(r, ms))
     this.cmd.bloque = true
     this.cmd.vider()
@@ -360,7 +361,8 @@ export class Jeu {
     this.hud.voile('L’Oubli vous a fait perdre le fil')
     await attendre(650)
     if (this.fini || this.aventure !== a) return
-    this.poser(this.refuge.x, this.refuge.z, this.refuge.cap)
+    const l = ou ?? this.refuge
+    this.poser(l.x, l.z, l.cap)
     puis()
     await attendre(250)
     if (this.fini) return
@@ -378,7 +380,7 @@ export class Jeu {
     if (this.fini) return
     if (comp === 'reflexes') this.poserAuCentre()
     else {
-      const a = m.terrain.secteur(comp).ancre, r = Math.hypot(a.x, a.z), recul = comp === 'alertes' ? m.terrain.lave.r + 7 : 7
+      const a = m.terrain.secteur(comp).ancre, r = Math.hypot(a.x, a.z), recul = comp === 'alertes' ? m.terrain.vide + 7 : 7
       this.poser(a.x * (1 - recul / r), a.z * (1 - recul / r), Math.atan2(a.x, a.z))
     }
     this.occupe = false
@@ -496,6 +498,8 @@ export class Jeu {
     this.cibleLien = -1
     // panneau ouvert : rien n'agit derrière (le panneau de lecture se ferme par E ou X, géré dans image)
     if (this.hud.panneau || this.aventure?.combat.occupe) { this.reveil = 0; this.hud.bulle(null); this.hud.inviter([]); return }
+    // en combat, « agir » pare et « glisser » soigne : plus rien ne se lit ni ne se réveille
+    if (this.aventure?.combat.enCombat) { this.reveil = 0; this.hud.bulle(null); this.hud.inviter(this.aventure.conseils()); return }
     const perso = vole ? null : this.aventure?.occasion(s)
     if (perso) {
       invites.push({ action: perso.agir && 'agir', texte: perso.texte })
@@ -605,22 +609,25 @@ export class Jeu {
       this.aventure?.son('saut')
       this.joueur.trainee.eclat(p, 10, 0.4)
     }
-    this.plane = !this.auSol && c.tient('saut') && this.v.y < 1.2 && this.depuisSol > 0.18
+    this.plane = !this.auSol && c.tient('saut') && this.v.y < 1.2 && this.depuisSol > 0.18 && !e?.chute
     this.v.y -= PESANTEUR * dt * (this.v.y > 0 && !c.tient('saut') && this.saut ? 1.7 : 1) // saut court si on relâche
     if (this.plane) this.v.y = Math.max(this.v.y, -2.3)
-    // colonne d'air chaud au-dessus de la caldeira
-    const dl = Math.hypot(p.x - t.lave.x, p.z - t.lave.z)
-    if (dl < t.lave.r * 1.5 && this.plane && p.y < 42) this.v.y += (9 - this.v.y) * Math.min(1, dt * 2.4)
+    if (e?.chute) this.v.y = -e.chute // l'Onde : on retombe droit
+    // colonne d'air chaud au-dessus de la caldeira, sauf quand un général s'y bat
+    const dl = Math.hypot(p.x - t.lave.x, p.z - t.lave.z), enclos = this.aventure?.enclos ?? 0
+    if (dl < t.lave.r * 1.5 && this.plane && p.y < 42 && !enclos) this.v.y += (9 - this.v.y) * Math.min(1, dt * 2.4)
     else if (this.plane && p.y < sol + 1.2 && vh > 6) this.v.y = Math.max(this.v.y, -1.2) // effet de sol
     this.v.y = Math.max(this.v.y, -38)
 
     const avantY = p.y
     p.addScaledVector(this.v, dt)
     m.contenir(p, 0.36)
+    if (enclos) { const d = Math.hypot(p.x - t.lave.x, p.z - t.lave.z); if (d > enclos) { p.x = t.lave.x + ((p.x - t.lave.x) * enclos) / d; p.z = t.lave.z + ((p.z - t.lave.z) * enclos) / d } } // le cercle de flammes ne s'ouvre pas
     let h = Math.max(t.hauteur(p.x, p.z), NIVEAU_EAU - 0.55)
-    if (dl < t.lave.r && p.y < t.lave.y + 0.15) {
-      // le magma ne blesse pas : il renvoie en l'air
-      this.v.y = 16
+    if (dl < t.rive && p.y < t.lave.y + 0.15) {
+      // le magma renvoie en l'air ; face à un général, vers la rive (et le combat y ajoute une brûlure)
+      this.v.y = enclos ? 11 : 16
+      if (enclos) { const f = 9 / Math.max(dl, 0.5); this.v.x = (p.x - t.lave.x) * f; this.v.z = (p.z - t.lave.z) * f }
       p.y = t.lave.y + 0.2
       this.auSol = false
       this.saut = false
@@ -666,7 +673,8 @@ export class Jeu {
     this.distVoulue = borner(this.distVoulue + c.zoom * 0.6, 2.6, 11)
     const vh = Math.hypot(this.v.x, this.v.z)
     const atelier = this.hud.panneau === 'atelier', titre = this.hud.panneau === 'titre'
-    const face = this.aventure?.face ?? null, cible = this.aventure?.combat.cible ?? null
+    const face = this.aventure?.face ?? null, combat = this.aventure?.combat, cible = combat?.cible ?? null
+    const serre = combat?.serre ?? 0 // coup de grâce : la caméra se resserre et passe de côté
     this.u.uAppoint.value += ((atelier ? 1 : 0) - this.u.uAppoint.value) * Math.min(1, dt * 5)
     const versCap = (cap: number, vit: number) => { this.lacet += Math.atan2(Math.sin(cap - this.lacet), Math.cos(cap - this.lacet)) * (1 - Math.exp(-vit * dt)) }
     if (atelier) {
@@ -684,16 +692,16 @@ export class Jeu {
     } else if (cible) {
       // cible verrouillée : elle reste en face, la caméra prend un peu de hauteur quand elle est proche
       const loin = Math.hypot(cible.x - p.x, cible.z - p.z)
-      versCap(Math.atan2(cible.x - p.x, cible.z - p.z), 7)
-      this.tangage += (0.16 + 0.2 * lisse(9, 2, loin) - this.tangage) * Math.min(1, dt * 4)
+      versCap(Math.atan2(cible.x - p.x, cible.z - p.z) + 0.6 * serre, 7)
+      this.tangage += ((0.16 + 0.2 * lisse(9, 2, loin)) * (1 - 0.6 * serre) - this.tangage) * Math.min(1, dt * 4)
     } else if (this.sansRegard > 1.3 && vh > 1.5) {
       // sans souris, la caméra revient se placer dans le dos
       const e = Math.cos(this.joueur.cap - this.lacet)
       if (e > -0.5) versCap(this.joueur.cap, this.glissade ? 2.2 : 0.9)
       if (allure === 'plane') this.tangage += (0.34 - this.tangage) * dt * 0.8
     }
-    const voulue = atelier ? 3.9 : titre ? 6.2 : face ? 3.7 : this.distVoulue + (allure === 'plane' || allure === 'glisse' ? 2 : 0) + vh * 0.06
-    this.dist += (voulue - this.dist) * (1 - Math.exp(-4 * dt))
+    const voulue = atelier ? 3.9 : titre ? 6.2 : face ? 3.7 : (this.distVoulue + (allure === 'plane' || allure === 'glisse' ? 2 : 0) + vh * 0.06 + (combat?.champ ?? 0)) * (1 - 0.42 * serre)
+    this.dist += (voulue - this.dist) * (1 - Math.exp(-(serre ? 9 : 4) * dt))
 
     // le point visé suit sans à-coups, plus souplement en hauteur
     const kh = 1 - Math.exp(-(this.glissade ? 14 : 18) * dt), kv = 1 - Math.exp(-(this.auSol ? 8 : 13) * dt)
@@ -725,8 +733,8 @@ export class Jeu {
     const monte = !large && cote ? innerHeight * 0.27 : face ? innerHeight * 0.15 : 0
     if (decale || monte) cam.setViewOffset(innerWidth, innerHeight, decale, monte, innerWidth, innerHeight)
     else if (cam.view?.enabled) cam.clearViewOffset()
-    const champ = (innerWidth < innerHeight ? 72 : 58) + (allure === 'plane' || allure === 'glisse' ? 9 : lisse(5, 9, vh) * 5)
-    if (Math.abs(cam.fov - champ) > 0.05) { cam.fov += (champ - cam.fov) * (1 - Math.exp(-3 * dt)); cam.updateProjectionMatrix() }
+    const champ = (innerWidth < innerHeight ? 72 : 58) + (allure === 'plane' || allure === 'glisse' ? 9 : lisse(5, 9, vh) * 5) - 9 * serre
+    if (Math.abs(cam.fov - champ) > 0.05) { cam.fov += (champ - cam.fov) * (1 - Math.exp(-(serre ? 9 : 3) * dt)); cam.updateProjectionMatrix() }
     cam.updateMatrixWorld()
   }
 

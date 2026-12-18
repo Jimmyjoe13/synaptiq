@@ -19,6 +19,7 @@ export interface UniformesMonde extends Record<string, THREE.IUniform> {
   uReplis: THREE.IUniform<THREE.DataTexture> // relief fin et bruit, voir matieres.ts
   uCiel: THREE.IUniform<THREE.CubeTexture | null> // ciel cuit, reflété par l'eau
   uHauteur: THREE.IUniform<number> // hauteur réelle de l'image, pour les points mesurés en pixels
+  uBraise: THREE.IUniform<THREE.Vector4> // lac de lave d'une arène : x, z, altitude, rayon (0 = aucun)
 }
 
 export const creerUniformes = (): UniformesMonde => ({
@@ -32,6 +33,7 @@ export const creerUniformes = (): UniformesMonde => ({
   uReplis: { value: cuireReplis() },
   uCiel: { value: null },
   uHauteur: { value: 800 },
+  uBraise: { value: new THREE.Vector4() },
   // derniers pas : x, z, altitude, instant
   uPas: { value: Array.from({ length: NB_PAS }, () => new THREE.Vector4(0, 0, 0, -99)) },
 })
@@ -39,7 +41,7 @@ export const creerUniformes = (): UniformesMonde => ({
 export const GLSL_MONDE = /* glsl */`
   uniform float uTemps, uBrumeDens, uAppoint;
   uniform vec3 uJoueur, uEclatJoueur, uBrumeCoul, uLune;
-  uniform vec4 uPas[${NB_PAS}];
+  uniform vec4 uPas[${NB_PAS}], uBraise;
   uniform sampler2D uReplis;
   float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float bruitSol(vec2 p) { return texture2D(uReplis, p / 32.0).a; }
@@ -67,13 +69,24 @@ export const GLSL_MONDE = /* glsl */`
     }
     return s;
   }
+  // lumière d'un lac de lave : elle vient du point du lac le plus proche, par en dessous, et faiblit vite
+  vec3 lueurBraise(vec3 m, vec3 n) {
+    if (uBraise.w <= 0.0) return vec3(0.0);
+    vec2 e = m.xz - uBraise.xy; float l = length(e);
+    vec3 q = vec3(uBraise.x, uBraise.z - 0.6, uBraise.y); q.xz += e * min(1.0, uBraise.w * 0.8 / max(l, 1e-3));
+    vec3 s = q - m; float d = length(s);
+    return vec3(1.25, 0.30, 0.055) * (0.30 + 0.70 * max(0.0, dot(n, s / max(d, 1e-3)))) / (1.0 + d * d * 0.045);
+  }
   // brume plus dense dans les vallées, jamais totale : on devine toujours le relief
   vec3 brume(vec3 c, vec3 m) {
     float d = distance(m, cameraPosition), bas = exp(-max(m.y - 3.0, 0.0) * 0.07);
     float f = 1.0 - exp(-pow(d * uBrumeDens, 1.45) * (0.55 + 0.75 * bas));
     vec3 v = (m - cameraPosition) / max(d, 1e-3);
     vec3 b = uBrumeCoul * (0.75 + 0.5 * smoothstep(-0.25, 0.35, v.y)) + vec3(0.10, 0.15, 0.22) * pow(max(0.0, dot(v, uLune)), 7.0);
-    return clamp(mix(c, b, clamp(f, 0.0, 0.985)), 0.0, 40.0);
+    c = mix(c, b, clamp(f, 0.0, 0.985));
+    // l'air rougeoie au-dessus de la lave d'une arène
+    if (uBraise.w > 0.0) c += vec3(0.034, 0.0075, 0.0012) * exp(-max(0.0, distance(m.xz, uBraise.xy) - uBraise.w) * 0.10 - max(0.0, m.y - uBraise.z) * 0.14) * (1.0 - exp(-d * 0.06));
+    return clamp(c, 0.0, 40.0);
   }`
 
 /** Sol vu par les plantes : sert à coucher racines et socles sur la pente. */
