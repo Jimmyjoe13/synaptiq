@@ -31,6 +31,10 @@ export const SOUVENIR_DOUTE = {
 }
 
 export const CHAPITRE_BOUCLE = 'La Boucle'
+export const SOUVENIR_BOUCLE = {
+  titre: 'Souvenir : la dernière version',
+  texte: '03 h 19. Mike pose la main sur le bouton de reprise. « Attends ma réponse, pas le silence. » « Oui. » La bande continue. Cette fois, derrière le souffle de la pièce, Mike s’entend dire : « Et si tu as peur de me la rendre, dis-le-moi. » Son oreille droite se redessine derrière le masque.',
+}
 export const CHAPITRE_OEIL = 'L’Œil'
 export const SOUVENIR_OEIL = {
   titre: 'Souvenir : ne coupe pas',
@@ -59,6 +63,11 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
+  if (d.repris.includes('boucle')) return {
+    titre: CHAPITRE_BOUCLE,
+    recit: 'Mike a retrouvé la version originale du souvenir et son oreille droite. Le silence n’était ni un accord ni une réponse.',
+    piste: 'Relire la bande originale dans le carnet, ou poursuivre librement l’exploration.',
+  }
   if (d.repris.includes('oeil')) {
     const lieu = d.generaux.boucle
     return {

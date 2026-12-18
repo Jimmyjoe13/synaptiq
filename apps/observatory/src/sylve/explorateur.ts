@@ -113,6 +113,7 @@ export class Explorateur {
   private boucheRendue = false
   private mainDroiteRendue = false
   private oreilleGaucheRendue = false
+  private oreilleDroiteRendue = false
   private mainRendue: THREE.Group | null = null
   private penche = 0
   private roulis = 0
@@ -201,14 +202,15 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
-  restituerOeil(rendu: boolean, gauche = false, bouche = false, main = false, oreille = false) {
-    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche && this.mainDroiteRendue === main && this.oreilleGaucheRendue === oreille)) return
+  restituerOeil(rendu: boolean, gauche = false, bouche = false, main = false, oreille = false, oreilleDroite = false) {
+    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche && this.mainDroiteRendue === main && this.oreilleGaucheRendue === oreille && this.oreilleDroiteRendue === oreilleDroite)) return
     this.oeilRendu = rendu
     this.oeilGaucheRendu = gauche
     const visage = this.boucheRendue !== bouche || this.formeMasque
     this.boucheRendue = bouche
     this.mainDroiteRendue = main
     this.oreilleGaucheRendue = oreille
+    this.oreilleDroiteRendue = oreilleDroite
     if (visage && this.formeMasque) this.refaireMasque()
     this.actualiserMain()
   }
@@ -235,7 +237,7 @@ export class Explorateur {
   private refaireMasque() {
     for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
     this.masque.clear()
-    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu, this.oeilGaucheRendu, this.boucheRendue, this.oreilleGaucheRendue), this.matMasque))
+    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu, this.oeilGaucheRendu, this.boucheRendue, this.oreilleGaucheRendue, this.oreilleDroiteRendue), this.matMasque))
   }
 
   /** @param teintes couleurs hors catalogue (hérauts) */
@@ -594,7 +596,7 @@ export class Explorateur {
 }
 
 /* ── masques, dans le repère de l'os « head » (face vers +z, tête d'environ 1 unité) ── */
-export function formerMasque(type: string, oeilRendu = false, oeilGauche = false, boucheRendue = false, oreilleRendue = false): THREE.BufferGeometry {
+export function formerMasque(type: string, oeilRendu = false, oeilGauche = false, boucheRendue = false, oreilleRendue = false, oreilleDroiteRendue = false): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], lum: number[] = []
   const ajouter = (g: THREE.BufferGeometry, l: number) => {
     const s = g.index ? g.toNonIndexed() : g
@@ -659,11 +661,11 @@ export function formerMasque(type: string, oeilRendu = false, oeilGauche = false
     tube([bouche(-0.145, -0.23, 0.021), bouche(0, -0.251, 0.056), bouche(0.145, -0.23, 0.021)], 0.016, 0.3)
     tube([bouche(-0.135, -0.22, 0.038), bouche(0, -0.218, 0.064), bouche(0.135, -0.22, 0.038)], 0.012, 0)
   }
-  if (oreilleRendue) {
+  for (const cote of [1, -1]) if (cote > 0 ? oreilleRendue : oreilleDroiteRendue) {
     // Bord externe, conque sombre et petit tragus de l’oreille gauche.
-    ajouter(new THREE.SphereGeometry(1, 16, 10).scale(0.12, 0.165, 0.062).rotateZ(-0.2).translate(0.505, Y - 0.01, 0.285), 0.36)
-    ajouter(new THREE.SphereGeometry(1, 12, 8).scale(0.071, 0.105, 0.024).rotateZ(-0.2).translate(0.521, Y - 0.008, 0.336), 0)
-    tube([[0.467, Y - 0.094, 0.331], [0.484, Y - 0.025, 0.352], [0.476, Y + 0.04, 0.337]], 0.021, 0.39, 8)
+    ajouter(new THREE.SphereGeometry(1, 16, 10).scale(0.12, 0.165, 0.062).rotateZ(-0.2 * cote).translate(0.505 * cote, Y - 0.01, 0.285), 0.36)
+    ajouter(new THREE.SphereGeometry(1, 12, 8).scale(0.071, 0.105, 0.024).rotateZ(-0.2 * cote).translate(0.521 * cote, Y - 0.008, 0.336), 0)
+    tube([[0.467 * cote, Y - 0.094, 0.331], [0.484 * cote, Y - 0.025, 0.352], [0.476 * cote, Y + 0.04, 0.337]], 0.021, 0.39, 8)
   }
   if (type === 'hibou') {
     yeux(0.105, 0.105, 0.2)
