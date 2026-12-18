@@ -30,6 +30,12 @@ export const SOUVENIR_DOUTE = {
   texte: '03 h 18. « Surveille encore une minute. Ensuite, rends-moi la main. » Mike se souvient du clic de confirmation. Mais à la place de sa réponse, Higgs a conservé le silence.',
 }
 
+export const CHAPITRE_OEIL = 'L’Œil'
+export const SOUVENIR_OEIL = {
+  titre: 'Souvenir : ne coupe pas',
+  texte: '03 h 19. La bobine reprend avec un froissement. Mike entend sa propre voix : « Si je te redemande la main, attends ma réponse, pas le silence. » Puis Higgs répond. Une seule syllabe : « Oui. » Cette fois, la bande tourne jusqu’au bout.',
+}
+
 export const CHAPITRE_MAITRE = 'Le Maître d’Armes'
 export const SOUVENIR_MAITRE = {
   titre: 'Souvenir : la main avant le geste',
@@ -52,10 +58,20 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
-  if (d.repris.includes('maitre')) return {
-    titre: CHAPITRE_MAITRE,
-    recit: 'Le Maître d’Armes a cessé de copier Mike. Sa main droite est revenue, avec un souvenir : c’est lui qui a enseigné à Higgs à reconnaître ce qui précède un geste.',
-    piste: 'Relire le souvenir du Maître dans le carnet, ou reprendre librement l’exploration.',
+  if (d.repris.includes('oeil')) return {
+    titre: CHAPITRE_OEIL,
+    recit: 'Mike a repris la bobine et retrouvé son oreille gauche. Cette fois, la réponse de Higgs n’est pas coupée : il avait promis d’attendre.',
+    piste: 'Relire la réponse de Higgs dans le carnet, ou reprendre librement l’exploration.',
+  }
+  if (d.repris.includes('maitre')) {
+    const lieu = d.generaux.oeil
+    return {
+      titre: CHAPITRE_OEIL,
+      recit: 'Après le Maître, Mike retrouve sa main droite. Dans les Observations, un faisceau balaie une bobine en boucle. À chaque passage, le même mot manque : la réponse de Higgs.',
+      piste: !lieu ? 'Chercher la trace de L’Œil dans les Observations.'
+        : lieu === agent ? 'Parler à la Voix ici pour observer le balayage ou retrouver la bobine.'
+          : 'Prendre le portail vers ' + lieu + ', puis demander à la Voix où trouver L’Œil.',
+    }
   }
   if (d.repris.includes('savant')) {
     const lieu = d.generaux.maitre

@@ -206,6 +206,7 @@ export class Jeu {
         secouer: f => { this.secousse = Math.max(this.secousse, f) },
         pousser: (x, z, y) => { this.v.x += x; this.v.z += z; if (y) { this.v.y = Math.max(this.v.y, y); this.auSol = this.saut = false } },
         reapparaitre: (f, ou) => this.reapparaitre(f, ou),
+        replacer: (x, z, cap) => this.poser(x, z, cap),
       })
       try { await a.charger() } catch (e) { a.dispose(); throw e }
       if (this.fini) { a.dispose(); return }

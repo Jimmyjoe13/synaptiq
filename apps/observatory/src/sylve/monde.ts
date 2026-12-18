@@ -99,7 +99,15 @@ export class Monde {
   obstacle(x: number, z: number, r: number) {
     const k = this.cle(x, z)
     if (!this.obstacles.has(k)) this.obstacles.set(k, [])
-    this.obstacles.get(k)!.push({ x, z, r })
+    const liste = this.obstacles.get(k)!
+    const obstacle = { x, z, r }
+    liste.push(obstacle)
+    // Les décors temporaires ne retirent que leur propre collision.
+    return () => {
+      const index = liste.indexOf(obstacle)
+      if (index >= 0) liste.splice(index, 1)
+      if (!liste.length && this.obstacles.get(k) === liste) this.obstacles.delete(k)
+    }
   }
   private *autour<T>(g: Map<string, T[]>, x: number, z: number, n = 1): Generator<T> {
     const a = Math.floor(x / 8), b = Math.floor(z / 8)
