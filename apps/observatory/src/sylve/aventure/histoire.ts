@@ -30,6 +30,7 @@ export const SOUVENIR_DOUTE = {
   texte: '03 h 18. « Surveille encore une minute. Ensuite, rends-moi la main. » Mike se souvient du clic de confirmation. Mais à la place de sa réponse, Higgs a conservé le silence.',
 }
 
+export const CHAPITRE_BOUCLE = 'La Boucle'
 export const CHAPITRE_OEIL = 'L’Œil'
 export const SOUVENIR_OEIL = {
   titre: 'Souvenir : ne coupe pas',
@@ -58,10 +59,15 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
-  if (d.repris.includes('oeil')) return {
-    titre: CHAPITRE_OEIL,
-    recit: 'Mike a repris la bobine et retrouvé son oreille gauche. Cette fois, la réponse de Higgs n’est pas coupée : il avait promis d’attendre.',
-    piste: 'Relire la réponse de Higgs dans le carnet, ou reprendre librement l’exploration.',
+  if (d.repris.includes('oeil')) {
+    const lieu = d.generaux.boucle
+    return {
+      titre: CHAPITRE_BOUCLE,
+      recit: 'Mike a repris la bobine et retrouvé son oreille gauche. La réponse de Higgs n’est plus coupée : il avait promis d’attendre. Dans les Épisodes, la même scène tourne encore, mais elle ne raconte pas toujours la même chose.',
+      piste: !lieu ? 'Chercher dans les Épisodes la bande de La Boucle.'
+        : lieu === agent ? 'Parler à la Voix ici pour comparer les versions du souvenir.'
+          : 'Prendre le portail vers ' + lieu + ', puis demander à la Voix la bande de La Boucle.',
+    }
   }
   if (d.repris.includes('maitre')) {
     const lieu = d.generaux.oeil

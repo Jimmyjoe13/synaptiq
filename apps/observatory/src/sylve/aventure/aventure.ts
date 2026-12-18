@@ -16,7 +16,7 @@ import { Combat } from './combat'
 import { ID_GENERAL } from './foule.ts'
 import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
-import { ARCHIVE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_SAVANT, filHistoire, SOUVENIR_DOUTE, SOUVENIR_MAITRE, SOUVENIR_OEIL, SOUVENIR_SAVANT, SOUVENIR_VEILLE } from './histoire.ts'
+import { CHAPITRE_BOUCLE, ARCHIVE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_SAVANT, filHistoire, SOUVENIR_DOUTE, SOUVENIR_MAITRE, SOUVENIR_OEIL, SOUVENIR_SAVANT, SOUVENIR_VEILLE } from './histoire.ts'
 import { debutDilemme, MANCHES, riposter, RIPOSTES, type DuelDilemme } from './dilemme.ts'
 import { DuelMaitre } from './duel-maitre'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
@@ -24,6 +24,7 @@ import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
 import { debutMaitre, GESTES_MAITRE, jouerGesteMaitre, type EntrainementMaitre } from './maitre.ts'
 import { MusiqueDuel } from './musique'
 import { debutOeil, avancerOeil, observatoireOeil, type ExerciceOeil } from './oeil.ts'
+import { debutBoucle, lireBoucle, identifierBoucle, ORIGINAL_BOUCLE, TOTAL_BOUCLE, type ExerciceBoucle } from './boucle.ts'
 import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
@@ -498,6 +499,10 @@ export class Aventure {
       else if (this.d.repris.includes('oeil')) choix.unshift({ texte: 'Relire la réponse de Higgs', agir: () => this.ouvrirSouvenirOeil() })
       else choix.unshift({ texte: 'S’approcher de L’Œil dans la Sylve', agir: () => this.commencerOeil() })
     }
+    if (this.agent === this.d.generaux.boucle && this.d.repris.includes('oeil')) {
+      choix.unshift({ texte: 'Écouter la bande de La Boucle', sous: 'Exercice facultatif',
+        agir: () => this.exerciceBoucle(debutBoucle(), true) })
+    }
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
   }
@@ -663,6 +668,32 @@ export class Aventure {
       { texte: 'Relire le souvenir du Maître', agir: () => this.ouvrirSouvenirMaitre() },
       { texte: 'Fermer', agir: () => this.h.fermer() },
     ])
+  }
+  private exerciceBoucle(etat: ExerciceBoucle, original = false) {
+    if (!this.monde || this.agent !== this.d.generaux.boucle || !this.d.repris.includes('oeil')) return
+    const fermer = () => this.h.fermer()
+    const lignes = lireBoucle(etat)
+    const quitter = { texte: 'Repartir explorer', agir: fermer }
+    if (!lignes) {
+      this.ui.dialogue(CHAPITRE_BOUCLE, 'La bande s’arrête sur le « oui » de Higgs. La Voix murmure : « Vous n’avez pas oublié. Quelqu’un a réenregistré par-dessus. »', [
+        { texte: 'Recommencer l’exercice', agir: () => this.exerciceBoucle(debutBoucle(), true) },
+        quitter,
+      ])
+      return
+    }
+    const details = 'Passage ' + (etat.passage + 1) + '/' + TOTAL_BOUCLE
+    if (original) {
+      this.ui.dialogue('La bande originale', 'Retenez ce que Mike et Higgs ont réellement dit. ' + ORIGINAL_BOUCLE.join(' '), [
+        { texte: 'Écouter la version de Higgs', agir: () => this.exerciceBoucle(etat) },
+        quitter,
+      ], { details })
+      return
+    }
+    this.ui.dialogue(CHAPITRE_BOUCLE, (etat.retour || 'Une seule phrase a changé. Laquelle ?'), [
+      ...lignes.map((texte, i) => ({ texte, agir: () => this.exerciceBoucle(identifierBoucle(etat, i)) })),
+      { texte: 'Relire la bande originale', agir: () => this.exerciceBoucle(etat, true) },
+      quitter,
+    ], { details })
   }
   private exerciceOeil(etat: ExerciceOeil) {
     if (!this.monde || this.agent !== this.d.generaux.oeil || !this.d.repris.includes('maitre')) return
