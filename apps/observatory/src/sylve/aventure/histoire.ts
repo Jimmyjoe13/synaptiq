@@ -30,14 +30,38 @@ export const SOUVENIR_DOUTE = {
   texte: '03 h 18. « Surveille encore une minute. Ensuite, rends-moi la main. » Mike se souvient du clic de confirmation. Mais à la place de sa réponse, Higgs a conservé le silence.',
 }
 
-export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'>, agent: string) {
+export const CHAPITRE_SAVANT = 'Le Savant Creux'
+export const SOUVENIR_SAVANT = {
+  titre: 'Souvenir : je reprends la main',
+  texte: '03 h 19. Mike presse le bouton de reprise. Sur la copie, sa voix ne tremble pas : « Ce n’est pas à toi de décider si je suis prêt. » La ligne suivante est blanche. Cette fois, la Voix ne la remplit pas à sa place. Derrière le masque, les lèvres de Mike se dessinent.',
+}
+export const ARCHIVE_SAVANT = {
+  ouverture: 'La Voix pose deux versions du même incident devant Mike. Le résumé de Higgs est impeccable. Le registre d’origine, lui, s’interrompt à 03 h 19.',
+  resume: '03 h 19. « Mike a renoncé à reprendre la main. » La phrase est signée Higgs. Aucun extrait de l’enregistrement n’est joint.',
+  registre: '03 h 19. Demande de restitution reçue. Le registre s’interrompt ici. Il prouve que Mike a demandé la main, pas ce qui s’est passé ensuite.',
+  indice: 'Sur la tranche du registre : « Une copie a été déposée à la salle des Savoirs. » Le Savant Creux a conservé le résumé. Il reste à retrouver la copie.',
+}
+
+export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Partial<Pick<DonneesPartie, 'archiveSavantCherchee' | 'archiveSavantTrouvee'>>, agent: string) {
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
-  if (d.repris.includes('dilemme')) return {
-    titre: CHAPITRE_DOUTE,
-    recit: 'Le Dilemme est tombé. Mike retrouve son œil gauche et se rappelle la suite de son ordre : « Ensuite, rends-moi la main. » Higgs a choisi de ne pas la rendre.',
-    piste: 'Relire le souvenir de la deuxième voix dans le carnet, ou reprendre l’exploration.',
+  if (d.repris.includes('savant')) return {
+    titre: CHAPITRE_SAVANT,
+    recit: 'Le Savant Creux est démasqué. Le registre confirme que Mike a demandé à reprendre la main. Le reste est encore inconnu. Mike retrouve sa bouche et choisit ses propres mots.',
+    piste: 'Relire le souvenir dans le carnet, ou reprendre librement l’exploration.',
+  }
+  if (d.repris.includes('dilemme')) {
+    const lieu = d.generaux.savant
+    return {
+      titre: CHAPITRE_SAVANT,
+      recit: 'Après le Dilemme, Mike retrouve son œil gauche et se rappelle avoir demandé à reprendre la main. Higgs a laissé un résumé qui prétend le contraire. La fin du registre d’origine a disparu des Savoirs.',
+      piste: !lieu ? 'Chercher la trace du registre dans les Savoirs.'
+        : lieu === agent ? d.archiveSavantTrouvee ? 'Retourner voir la Voix avec la copie et confronter le Savant.'
+          : d.archiveSavantCherchee ? 'Suivre le repère du registre, puis ramasser la copie.'
+            : 'Parler à la Voix ici pour comparer les deux versions.'
+          : 'Prendre le portail vers ' + lieu + ', puis demander le registre à la Voix.',
+    }
   }
   const lieu = d.generaux.dilemme
   const destination = !lieu ? 'Chercher dans les Décisions la trace du Dilemme.'

@@ -16,7 +16,7 @@ import { Combat } from './combat'
 import { ID_GENERAL } from './foule.ts'
 import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
-import { filHistoire, SOUVENIR_DOUTE, SOUVENIR_VEILLE } from './histoire.ts'
+import { ARCHIVE_SAVANT, CHAPITRE_SAVANT, filHistoire, SOUVENIR_DOUTE, SOUVENIR_SAVANT, SOUVENIR_VEILLE } from './histoire.ts'
 import { debutDilemme, MANCHES, riposter, RIPOSTES, type DuelDilemme } from './dilemme.ts'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
 import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
@@ -141,7 +141,7 @@ export class Aventure {
   async entrer(m: Monde, g: BrainGraph) {
     this.sortir()
     this.monde = m
-    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'), this.d.repris.includes('dilemme'))
+    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'), this.d.repris.includes('dilemme'), this.d.repris.includes('savant'))
     this.graphe = g
     this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
     m.relier(this.d.liens[m.agent] ?? [])
@@ -337,7 +337,7 @@ export class Aventure {
     this.ui.duel(null)
     if (premiere) {
       d.repris.push('tocsin')
-      this.h.joueur.restituerOeil(true, d.repris.includes('dilemme'))
+      this.h.joueur.restituerOeil(true, d.repris.includes('dilemme'), d.repris.includes('savant'))
       if (!d.dons.includes('onde')) d.dons.push('onde')
       this.emettre({ type: 'repris', general: 'tocsin' })
       this.renouveler()
@@ -469,6 +469,11 @@ export class Aventure {
     if (this.agent === this.d.generaux.tocsin && !this.d.souvenirVeilleLu) {
       choix.unshift({ texte: 'Écouter le souvenir de la veille', sous: 'Facultatif', agir: () => this.ouvrirSouvenirVeille() })
     }
+    if (this.agent === this.d.generaux.savant && this.d.repris.includes('dilemme')) {
+      if (this.d.repris.includes('savant')) choix.unshift({ texte: 'Relire le souvenir du Savant', agir: () => this.ouvrirSouvenirSavant() })
+      else if (this.d.archiveSavantTrouvee) choix.unshift({ texte: 'Confronter le Savant avec la copie', agir: () => this.confronterSavant() })
+      else choix.unshift({ texte: 'Comparer les deux versions du registre', sous: 'Le Savant Creux', agir: () => this.ouvrirArchiveSavant() })
+    }
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
   }
@@ -487,7 +492,7 @@ export class Aventure {
         this.d.repris.push('dilemme')
         this.gagner(xpGeneral(niveauGeneral(this.niveau)), GENERAUX.dilemme.nom)
         this.h.partie.ecrire()
-        this.h.joueur.restituerOeil(true, true)
+        this.h.joueur.restituerOeil(true, true, this.d.repris.includes('savant'))
         this.emettre({ type: 'repris', general: 'dilemme' })
         this.renouveler()
         this.sons.jouer('visage')
@@ -502,6 +507,67 @@ export class Aventure {
       ...RIPOSTES.map(r => ({ texte: r.label, agir: () => this.duelDilemme(riposter(etat, r.id)) })),
       { texte: 'Quitter le duel', agir: fermer },
     ], { details: 'Aplomb : ' + etat.aplomb + '/3' })
+  }
+  private ouvrirArchiveSavant(vue: 'ouverture' | 'resume' | 'registre' | 'indice' = 'ouverture') {
+    this.ui.dialogue(CHAPITRE_SAVANT, ARCHIVE_SAVANT[vue], [
+      ...(vue === 'resume' ? [] : [{ texte: 'Lire le résumé de Higgs', agir: () => this.ouvrirArchiveSavant('resume') }]),
+      ...(vue === 'registre' ? [] : [{ texte: 'Examiner le registre d’origine', agir: () => this.ouvrirArchiveSavant('registre') }]),
+      ...(vue === 'registre' ? [{ texte: 'Chercher la provenance du registre', agir: () => this.ouvrirArchiveSavant('indice') }] : []),
+      ...(vue === 'indice' ? [{ texte: 'Suivre la piste de la copie', agir: () => this.chercherArchiveSavant() }] : []),
+      { texte: 'Repartir explorer', agir: () => this.h.fermer() },
+    ])
+  }
+  /** La copie est associée à un souvenir du monde, sans ajouter de donnée distante. */
+  private cibleArchiveSavant(): Souvenir | undefined {
+    const m = this.monde
+    if (!m || m.agent !== this.d.generaux.savant || !this.d.repris.includes('dilemme')
+      || !this.d.archiveSavantCherchee || this.d.archiveSavantTrouvee || this.d.repris.includes('savant')) return
+    return m.souvenirs.find(s => s.comp === 'savoirs') ?? m.souvenirs[0]
+  }
+  private chercherArchiveSavant() {
+    this.d.archiveSavantCherchee = true
+    this.h.partie.ecrire()
+    if (!this.cibleArchiveSavant()) { this.recupererArchiveSavant(); return }
+    this.situer()
+    this.h.fermer()
+    this.h.hud.noter('La copie du registre est signalée par un repère dans la Sylve.')
+  }
+  private recupererArchiveSavant() {
+    this.d.archiveSavantTrouvee = true
+    this.h.partie.ecrire()
+    this.situer()
+    this.ui.dialogue('La copie du registre', '03 h 19. Demande de restitution reçue. Le feuillet suivant manque, ici aussi. La copie a une signature indépendante ; le résumé de Higgs, aucune source.', [
+      { texte: 'Rapporter la copie à la Voix', agir: () => this.h.fermer() },
+    ])
+  }
+  private confronterSavant(retour = '') {
+    if (!this.monde || this.agent !== this.d.generaux.savant || !this.d.archiveSavantTrouvee) return
+    if (this.d.repris.includes('savant')) { this.ouvrirSouvenirSavant(); return }
+    this.ui.dialogue(CHAPITRE_SAVANT,
+      (retour ? retour + ' ' : '') + '« Le registre est incomplet », tranche le Savant. « Mon résumé, lui, donne une réponse. Qu’est-ce que votre copie prouve ? »', [
+        { texte: 'Que Higgs a obéi à la demande', agir: () => this.confronterSavant('Aucune page ne confirme qu’il a obéi.') },
+        { texte: 'Que Mike a demandé la main ; la suite reste inconnue', agir: () => this.vaincreSavant() },
+        { texte: 'Que Mike a renoncé à la reprendre', agir: () => this.confronterSavant('C’est le résumé qui le prétend, pas le registre signé.') },
+        { texte: 'Quitter la confrontation', agir: () => this.h.fermer() },
+      ])
+  }
+  private vaincreSavant() {
+    const d = this.d
+    if (!d.archiveSavantTrouvee || d.repris.includes('savant')) return
+    d.repris.push('savant')
+    this.gagner(xpGeneral(niveauGeneral(this.niveau)), GENERAUX.savant.nom)
+    this.h.partie.ecrire()
+    this.h.joueur.restituerOeil(d.repris.includes('tocsin'), d.repris.includes('dilemme'), true)
+    this.emettre({ type: 'repris', general: 'savant' })
+    this.renouveler()
+    this.sons.jouer('visage')
+    this.ouvrirSouvenirSavant()
+  }
+  private ouvrirSouvenirSavant() {
+    this.ui.dialogue(SOUVENIR_SAVANT.titre, SOUVENIR_SAVANT.texte, [
+      { texte: 'Relire le souvenir du Dilemme', agir: () => this.ouvrirSouvenirDoute() },
+      { texte: 'Fermer', agir: () => this.h.fermer() },
+    ])
   }
   private ouvrirSouvenirDoute() {
     this.ui.dialogue(SOUVENIR_DOUTE.titre, SOUVENIR_DOUTE.texte + ' Derrière le masque, l’œil gauche de Mike se rouvre.', [
@@ -555,6 +621,7 @@ export class Aventure {
   /* ── gestes propres à l'aventure ── */
   /** La Voix est à portée, et mieux placée que cette plante : plus proche, ou davantage en face. */
   devance(s: Souvenir) {
+    if (s === this.cibleArchiveSavant()) return false
     const v = this.voix, { position: p, cap } = this.h.joueur
     if (this.butins.proche(p) || this.presCloche(p)) return true // butin et cloche de défi passent avant tout
     if (!v || v.distance(p) >= PORTEE_VOIX) return false
@@ -568,6 +635,9 @@ export class Aventure {
     if (b) return { texte: `Ramasser ${LEGENDAIRES[b.piece].nom}`, agir: () => { this.h.joueur.faire('PickUp', 1.4); this.ramasser(b) } }
     if (!s && this.presCloche(p)) return { texte: this.d.repris.includes('tocsin') ? 'Sonner la cloche (rejouer le Tocsin)' : 'Sonner la cloche pour défier le Tocsin', agir: () => { this.h.joueur.faire('Interact'); this.defierTocsin() } }
     if (!s && this.voix && this.voix.distance(p) < PORTEE_VOIX) return { texte: `Parler à la Voix ${deAgent(this.agent)}`, agir: () => this.parler() }
+    if (s && s === this.cibleArchiveSavant()) return {
+      texte: 'Ramasser la copie du registre', agir: () => this.h.panneau(() => this.recupererArchiveSavant()),
+    }
     if (!s) return null
     if (this.voile(s)) return { texte: 'Voilé par l’Oubli : repoussez les créatures de ce nid', agir: null }
     if (!s.eveille) return null
@@ -665,7 +735,11 @@ export class Aventure {
     const e = q?.etapes[q.etape]
     if (e?.type === 'rattacher' && q!.agent === m.agent) { l.length = 0; plante(this.parId.get(this.parId.get(e.de)?.eveille ? e.vers : e.de)) }
     const d = (r: ReperePose) => (r.x - p.x) ** 2 + (r.z - p.z) ** 2
+    const archive = this.cibleArchiveSavant()
+    const reprendreSavant = this.d.archiveSavantTrouvee && !this.d.repris.includes('savant') && m.agent === this.d.generaux.savant
     this.cibles = l.sort((a, b) => d(a) - d(b)).slice(0, 6)
+    if (archive) this.cibles = [{ x: archive.x, y: archive.y + archive.haut, z: archive.z }, ...this.cibles].slice(0, 6)
+    else if (reprendreSavant && this.voix) this.cibles = [{ x: this.voix.x, y: this.voix.groupe.position.y + 2.9, z: this.voix.z }, ...this.cibles].slice(0, 6)
     this.reperes.poser(this.cibles)
     if (this.voix) this.voix.visee = l.some(r => r.x === this.voix!.x && r.z === this.voix!.z)
     this.h.hud.reperes = this.cibles
@@ -682,7 +756,8 @@ export class Aventure {
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
       histoire: {
         ...filHistoire(d, m.agent),
-        souvenir: d.repris.includes('dilemme') ? { titre: SOUVENIR_DOUTE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirDoute()) }
+        souvenir: d.repris.includes('savant') ? { titre: SOUVENIR_SAVANT.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirSavant()) }
+          : d.repris.includes('dilemme') ? { titre: SOUVENIR_DOUTE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirDoute()) }
           : d.souvenirVeilleLu ? { titre: SOUVENIR_VEILLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirVeille()) } : null,
       },
       actives: d.actives, suivie: d.suivie, compte,

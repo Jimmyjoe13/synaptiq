@@ -110,6 +110,7 @@ export class Explorateur {
   private formeMasque = ''
   private oeilRendu = false
   private oeilGaucheRendu = false
+  private boucheRendue = false
   private penche = 0
   private roulis = 0
   private dernierCap = 0
@@ -197,17 +198,18 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
-  restituerOeil(rendu: boolean, gauche = false) {
-    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche)) return
+  restituerOeil(rendu: boolean, gauche = false, bouche = false) {
+    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche)) return
     this.oeilRendu = rendu
     this.oeilGaucheRendu = gauche
+    this.boucheRendue = bouche
     if (this.formeMasque) this.refaireMasque()
   }
 
   private refaireMasque() {
     for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
     this.masque.clear()
-    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu, this.oeilGaucheRendu), this.matMasque))
+    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu, this.oeilGaucheRendu, this.boucheRendue), this.matMasque))
   }
 
   /** @param teintes couleurs hors catalogue (hérauts) */
@@ -558,7 +560,7 @@ export class Explorateur {
 }
 
 /* ── masques, dans le repère de l'os « head » (face vers +z, tête d'environ 1 unité) ── */
-export function formerMasque(type: string, oeilRendu = false, oeilGauche = false): THREE.BufferGeometry {
+export function formerMasque(type: string, oeilRendu = false, oeilGauche = false, boucheRendue = false): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], lum: number[] = []
   const ajouter = (g: THREE.BufferGeometry, l: number) => {
     const s = g.index ? g.toNonIndexed() : g
@@ -612,6 +614,16 @@ export function formerMasque(type: string, oeilRendu = false, oeilGauche = false
         ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(x, Y + 0.02, z + 0.02), 1)
       }
     }
+  }
+  if (boucheRendue) {
+    const bouche = (x: number, y: number, relief: number): [number, number, number] => {
+      const [a, b, z] = coque(x, y)
+      return [a, b, z + relief]
+    }
+    tube([bouche(-0.15, -0.22, 0.02), bouche(-0.055, -0.185, 0.047), bouche(0, -0.197, 0.054),
+      bouche(0.055, -0.185, 0.047), bouche(0.15, -0.22, 0.02)], 0.014, 0.55)
+    tube([bouche(-0.145, -0.23, 0.021), bouche(0, -0.251, 0.056), bouche(0.145, -0.23, 0.021)], 0.016, 0.3)
+    tube([bouche(-0.135, -0.22, 0.038), bouche(0, -0.218, 0.064), bouche(0.135, -0.22, 0.038)], 0.012, 0)
   }
   if (type === 'hibou') {
     yeux(0.105, 0.105, 0.2)
