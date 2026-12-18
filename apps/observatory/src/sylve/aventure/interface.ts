@@ -47,6 +47,7 @@ export interface Choix { texte: string; sous?: string; picto?: string; droite?: 
 export interface Carnet {
   etat: Etat
   resume: string
+  histoire: { titre: string; piste: string; recit: string; souvenir: { titre: string; lire(): void } | null }
   actives: QueteActive[]
   suivie: string | null
   compte(q: QueteActive): { fait: number; total: number }
@@ -61,7 +62,7 @@ export interface Carnet {
   equipement: Equipement
   equiper(p: Legendaire): void
 }
-type Onglet = 'quetes' | 'equipement' | 'visage' | 'recueil'
+type Onglet = 'histoire' | 'quetes' | 'equipement' | 'visage' | 'recueil'
 /** Ce que montre la grande barre d'un duel : un général, ou un héraut. */
 export interface EtatDuel { nom: string; titre: string; vie: number; seuils: readonly number[]; rupture: number; genou: boolean; heraut?: boolean; faible?: TypeArme | null; element?: Element | null }
 /** Couleur d'un nombre de dégâts : ordinaire, point faible, arme crainte, brûlure, fusion. */
@@ -381,18 +382,27 @@ export class InterfaceAventure {
   }
 
   /* ── carnet ── */
-  carnet(c: Carnet, onglet: Onglet = 'quetes', choisie = c.suivie) {
+  carnet(c: Carnet, onglet: Onglet = 'histoire', choisie = c.suivie) {
     const p = this.hud.ouvrir('carnet', 'Carnet', `
-      <div class="sa-onglets" role="tablist">${([['quetes', 'Quêtes'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}">${n}</button>`).join('')}
+      <div class="sa-onglets" role="tablist">${([['histoire', 'Histoire'], ['quetes', 'Quêtes'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}">${n}</button>`).join('')}
         <span>${esc(c.resume)}</span></div>
       <div class="sa-pages" role="tabpanel"></div>`)
     p.querySelectorAll<HTMLButtonElement>('[data-onglet]').forEach(b => b.addEventListener('click', () => { this.carnet(c, b.dataset.onglet as Onglet, choisie); this.hud.racine.querySelector<HTMLElement>(`[data-onglet="${b.dataset.onglet}"]`)?.focus() }))
     const z = p.querySelector<HTMLElement>('.sa-pages')!
-    if (onglet === 'quetes') this.pageQuetes(z, c, choisie)
+    if (onglet === 'histoire') this.pageHistoire(z, c)
+    else if (onglet === 'quetes') this.pageQuetes(z, c, choisie)
     else if (onglet === 'equipement') this.pageEquipement(z, c)
     else if (onglet === 'visage') this.pageVisage(z, c)
     else this.pageRecueil(z, c)
     z.querySelector<HTMLElement>('[data-premier]')?.focus({ preventScroll: true })
+  }
+
+  private pageHistoire(z: HTMLElement, c: Carnet) {
+    const h = c.histoire
+    z.innerHTML = `<article style="--c:var(--sy-or, #ffd36a)"><p class="sy-meta">Chapitre I</p><h3>${esc(h.titre)}</h3>
+      <p class="sa-recit">${esc(h.recit)}</p><p><strong>Piste : </strong>${esc(h.piste)}</p>
+      ${h.souvenir ? `<div class="sy-actions"><button type="button" data-souvenir-veille>${esc(h.souvenir.titre)}</button></div>` : ''}</article>`
+    z.querySelector('[data-souvenir-veille]')?.addEventListener('click', () => h.souvenir?.lire())
   }
 
   private pageQuetes(z: HTMLElement, c: Carnet, choisie: string | null) {
@@ -438,7 +448,7 @@ export class InterfaceAventure {
   private pageVisage(z: HTMLElement, c: Carnet) {
     const l = Object.keys(GENERAUX) as General[], n = c.repris.length
     z.innerHTML = `<div class="sa-visage"><svg viewBox="0 0 200 260" role="img" aria-label="${pluriel(n, 'éclat retrouvé', 'éclats retrouvés')} sur ${NB_GENERAUX}">${ECLATS.map((d, i) => `<path d="${d}" class="${c.repris.includes(l[i]) ? 'rendu' : ''}"/>`).join('')}</svg><p>${n ? `${pluriel(n, 'éclat')} sur ${NB_GENERAUX}. ${n < NB_GENERAUX ? 'Le reste est encore entre les mains de Higgs.' : 'Votre visage est entier.'}` : 'Higgs porte votre visage. Chacun de ses généraux en garde un éclat.'}</p></div>
-      <div class="sa-generaux"><ul>${l.map(g => { const G = GENERAUX[g], r = c.repris.includes(g); return `<li class="${r ? 'rendu' : ''}"><strong>${esc(r || G.pret ? G.nom : 'Inconnu')}</strong><span>${esc(r || G.pret ? G.titre : 'Personne n’en parle encore')}</span>${r && G.don ? `<em><b>${esc(DONS[G.don].nom)}</b> ${esc(DONS[G.don].effet)}.</em>` : ''}</li>` }).join('')}</ul>
+      <div class="sa-generaux"><ul>${l.map(g => { const G = GENERAUX[g], r = c.repris.includes(g); return `<li class="${r ? 'rendu' : ''}"><strong>${esc(r || G.pret ? G.nom : 'Inconnu')}</strong><span>${esc(r || G.pret ? G.titre : 'Personne n’en parle encore')}</span>${r && G.don ? `<em><b>${esc(DONS[G.don].nom)}</b> ${esc(DONS[G.don].effet)}.</em>` : ''}${r && g === 'tocsin' ? '<em>Trait rendu : l’œil droit de Mike.</em>' : ''}</li>` }).join('')}</ul>
       ${c.scenes.length ? `<div class="sy-actions">${c.scenes.map((s, i) => `<button type="button" data-scene="${i}">${esc(s.texte)}</button>`).join('')}</div>` : ''}</div>`
     z.querySelectorAll<HTMLButtonElement>('[data-scene]').forEach(b => b.addEventListener('click', () => c.scenes[+b.dataset.scene!].revoir()))
   }

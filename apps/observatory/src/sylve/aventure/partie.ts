@@ -16,6 +16,7 @@ export interface ButinPose { piece: Legendaire; niveau: number; agent: string; x
 export interface DonneesPartie {
   mode: Mode | null // dernier mode choisi
   guideVu: boolean
+  souvenirVeilleLu: boolean
   xp: number
   actives: QueteActive[]
   suivie: string | null // quête affichée à l'écran
@@ -90,6 +91,7 @@ export function lirePartie(brut: unknown): DonneesPartie {
   return {
     mode: d.mode === 'balade' || d.mode === 'aventure' ? d.mode : null,
     guideVu: d.guideVu === true,
+    souvenirVeilleLu: d.souvenirVeilleLu === true,
     xp: entier(d.xp),
     actives,
     suivie: actives.find(q => q.id === d.suivie)?.id ?? actives[0]?.id ?? null,

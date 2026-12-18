@@ -16,6 +16,7 @@ import { Combat } from './combat'
 import { ID_GENERAL } from './foule.ts'
 import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
+import { CHAPITRE_TOCSIN, filTocsin, SOUVENIR_VEILLE } from './histoire.ts'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
 import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
 import { MusiqueDuel } from './musique'
@@ -139,6 +140,7 @@ export class Aventure {
   async entrer(m: Monde, g: BrainGraph) {
     this.sortir()
     this.monde = m
+    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'))
     this.graphe = g
     this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
     m.relier(this.d.liens[m.agent] ?? [])
@@ -212,7 +214,7 @@ export class Aventure {
       if (!terminee || this.finie || !this.monde || this.d.guideVu) return
       this.d.guideVu = true
       this.h.partie.ecrire()
-      this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Qui va là ? Approchez du grand tronc, que je voie ce masque de plus près.')
+      this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Si vous voulez comprendre ce masque, suivez la cloche. Vous retrouverez la piste dans votre carnet.')
     }
     if (!this.d.scenes.includes('prologue')) void this.jouerScene('prologue').then(saluer)
     else saluer()
@@ -334,6 +336,7 @@ export class Aventure {
     this.ui.duel(null)
     if (premiere) {
       d.repris.push('tocsin')
+      this.h.joueur.restituerOeil(true)
       if (!d.dons.includes('onde')) d.dons.push('onde')
       this.emettre({ type: 'repris', general: 'tocsin' })
       this.renouveler()
@@ -342,7 +345,7 @@ export class Aventure {
       this.h.partie.ecrire()
       const celebrer = (terminee = true) => {
         if (!terminee || this.finie || !this.monde) return
-        this.ui.titre('Général repris à Higgs', GENERAUX.tocsin.nom, 'Premier éclat de votre visage retrouvé', OR, () => this.sons.jouer('visage'))
+        this.ui.titre('Général repris à Higgs', GENERAUX.tocsin.nom, 'Votre œil droit réapparaît derrière le masque', OR, () => this.sons.jouer('visage'))
         this.ui.titre('Don retrouvé', DONS.onde.nom, DONS.onde.effet, OR)
       }
       if (!d.scenes.includes('tocsin_chute')) void this.jouerScene('tocsin_chute').then(celebrer)
@@ -457,8 +460,18 @@ export class Aventure {
     if (plein) texte = `Vous portez déjà ${MAX_ACTIVES} quêtes. Menez-en une à son terme, ou laissez-la depuis votre carnet, et nous reparlerons.`
     else if (!this.offres.length) texte += ' Tout est calme ici pour l’instant. D’autres Voix vous attendent derrière les portails.'
     else for (const q of this.offres) choix.push(this.ui.choixDe(q, () => this.presenter(q)))
+    if (this.agent === this.d.generaux.tocsin && !this.d.souvenirVeilleLu) {
+      choix.unshift({ texte: 'Écouter le souvenir de la veille', sous: 'Facultatif', agir: () => this.ouvrirSouvenirVeille() })
+    }
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
+  }
+  private ouvrirSouvenirVeille() {
+    this.d.souvenirVeilleLu = true
+    this.h.partie.ecrire()
+    this.ui.dialogue(SOUVENIR_VEILLE.titre, SOUVENIR_VEILLE.texte, [
+      { texte: 'Fermer', agir: () => this.h.fermer() },
+    ])
   }
   private presenter(q: Quete) {
     this.ui.dialogue(q.titre, q.recit, [
@@ -624,6 +637,11 @@ export class Aventure {
     this.h.panneau(() => this.ui.carnet({
       etat: this.etat(),
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
+      histoire: {
+        titre: CHAPITRE_TOCSIN,
+        ...filTocsin(d, m.agent),
+        souvenir: d.souvenirVeilleLu ? { titre: SOUVENIR_VEILLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirVeille()) } : null,
+      },
       actives: d.actives, suivie: d.suivie, compte,
       suivre: id => { d.suivie = id; this.h.partie.sauver(); this.situer(); this.h.fermer() },
       abandonner: id => {
@@ -681,6 +699,7 @@ export class Aventure {
     this.fin.abort()
     this.sortir()
     this.cinemas.dispose()
+    this.h.joueur.restituerOeil(false)
     this.musique.dispose()
     this.combat.dispose()
     this.sons.dispose()

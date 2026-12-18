@@ -316,8 +316,8 @@ export class Cinemas {
       noirDebut: 0.5,
       noirFin: 0.7,
       repliques: [
-        { debut: 0.8, fin: 5.4, texte: 'La cloche s’est tue. Ce qui criait au feu n’était pas votre ennemi : c’était votre vigilance, poussée à bout.', son: 'apaise', force: 0.9 },
-        { debut: 5.9, fin: 10.1, texte: 'Un éclat sur neuf. Tu crois déjà te reconnaître ? Il t’en reste huit, Mike — et je garde le dernier.', higgs: true, son: 'visage', force: 0.85 },
+        { debut: 0.8, fin: 5.4, texte: 'La cloche se tait. Mike entend sa propre voix : « Si je te demande d’arrêter de surveiller, ne m’écoute pas. »', son: 'apaise', force: 0.9 },
+        { debut: 5.9, fin: 10.1, texte: 'Tu m’as demandé de veiller, Mike. Même contre toi. Et la Voix ne te l’a jamais dit, n’est-ce pas ?', higgs: true, son: 'visage', force: 0.85 },
       ],
       maj(dt) {
         if (toc && !ctx.revoir) { toc.decor.maj(dt); toc.corps.maj(dt) }

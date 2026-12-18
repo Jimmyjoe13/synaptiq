@@ -108,6 +108,7 @@ export class Explorateur {
   private voulue = '' // dernier choix demandé : il gagne si plusieurs chargements se croisent
   private libre = false
   private formeMasque = ''
+  private oeilRendu = false
   private penche = 0
   private roulis = 0
   private dernierCap = 0
@@ -195,6 +196,18 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
+  restituerOeil(rendu: boolean) {
+    if (this.o || this.oeilRendu === rendu) return
+    this.oeilRendu = rendu
+    if (this.formeMasque) this.refaireMasque()
+  }
+
+  private refaireMasque() {
+    for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
+    this.masque.clear()
+    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu), this.matMasque))
+  }
+
   /** @param teintes couleurs hors catalogue (hérauts) */
   async habiller(a: Apparence, teintes?: { etoffe: THREE.Color; eclat: THREE.Color }) {
     const etoffe = teintes?.etoffe ?? couleurDe('etoffe', a.etoffe), eclat = teintes?.eclat ?? couleurDe('eclat', a.eclat)
@@ -205,9 +218,7 @@ export class Explorateur {
     this.trainee.habiller(a.trainee, eclat)
     if (a.masque !== this.formeMasque) {
       this.formeMasque = a.masque
-      for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
-      this.masque.clear()
-      this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(a.masque), this.matMasque))
+      this.refaireMasque()
     }
     this.voulue = a.silhouette
     if (a.silhouette === this.silhouette) return
@@ -545,7 +556,7 @@ export class Explorateur {
 }
 
 /* ── masques, dans le repère de l'os « head » (face vers +z, tête d'environ 1 unité) ── */
-export function formerMasque(type: string): THREE.BufferGeometry {
+export function formerMasque(type: string, oeilRendu = false): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], lum: number[] = []
   const ajouter = (g: THREE.BufferGeometry, l: number) => {
     const s = g.index ? g.toNonIndexed() : g
@@ -586,7 +597,19 @@ export function formerMasque(type: string): THREE.BufferGeometry {
     tube(Array.from({ length: N + 1 }, (_, n) => coque(...contour((n / N) * Math.PI * 2))), 0.015, 0.7, 96) // liseré
   }
   const yeux = (rx: number, ry: number, ecart: number, pente = 0) => {
-    for (const s of [1, -1]) ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(s * ecart, Y + 0.02, coque(ecart, 0.02)[2] + 0.02), 1)
+    for (const s of [1, -1]) {
+      const x = s * ecart, z = coque(ecart, 0.02)[2]
+      if (s < 0 && oeilRendu) {
+        const forme = (w: number, h: number, p: number, relief: number) => new THREE.SphereGeometry(1, 14, 8)
+          .scale(w, h, p).rotateY(s * ecart * 1.6).translate(x, Y + 0.02, z + relief)
+        ajouter(forme(0.113, 0.063, 0.035, 0.020), 0)
+        ajouter(forme(0.084, 0.044, 0.030, 0.047), 0.83)
+        ajouter(forme(0.025, 0.037, 0.020, 0.072), 0)
+        tube([[x - 0.095, Y + 0.08, z + 0.03], [x - 0.12, Y + 0.15, z + 0.025], [x - 0.145, Y + 0.19, z + 0.02]], 0.008, 0.35, 5)
+      } else {
+        ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(x, Y + 0.02, z + 0.02), 1)
+      }
+    }
   }
   if (type === 'hibou') {
     yeux(0.105, 0.105, 0.2)

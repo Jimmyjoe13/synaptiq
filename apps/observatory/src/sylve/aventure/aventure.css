@@ -178,7 +178,7 @@
 /* carnet */
 .sy-carnet { left: 50%; top: 50%; translate: -50% -50%; width: min(940px, calc(100vw - 32px)); height: min(640px, calc(100dvh - 40px)); }
 .sy-carnet .sy-corps { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.sa-onglets { display: flex; align-items: center; gap: 6px; margin: 0 -10px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--sy-trait); }
+.sa-onglets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 -10px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--sy-trait); }
 #sylve-hud .sa-onglets button { padding: 8px 14px; border-radius: 9px; color: var(--sy-doux); }
 #sylve-hud .sa-onglets [aria-selected="true"] { color: #eef4ff; background: rgba(160, 200, 240, .14); font-weight: 600; }
 .sa-onglets span { margin-left: auto; padding-right: 10px; color: var(--sy-doux); font-size: 13px; }
