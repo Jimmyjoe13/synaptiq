@@ -73,7 +73,7 @@ export class Cinemas {
   private plan: Plan | null = null
   private t = 0
   private id: IdScene | null = null
-  private resolu: (() => void) | null = null
+  private resolu: ((terminee: boolean) => void) | null = null
   private joues = new Set<number>()
   private pos = new THREE.Vector3()
   private cible = new THREE.Vector3()
@@ -96,8 +96,8 @@ export class Cinemas {
   get actif() { return this.plan !== null }
   get enCours() { return this.id }
 
-  /** Lance une cinématique et rend une promesse qui se résout à sa fin (ou quand le joueur la passe). */
-  jouer(id: IdScene, ctx: ContexteScene): Promise<void> {
+  /** Vrai si la scène est finie ou passée par le joueur, faux si elle est interrompue. */
+  jouer(id: IdScene, ctx: ContexteScene): Promise<boolean> {
     this.arreter()
     this.id = id
     this.t = 0
@@ -117,10 +117,10 @@ export class Cinemas {
   passer(force = false) {
     if (!this.plan) return
     if (!force && this.t < 0.5) return
-    this.arreter()
+    this.arreter(true)
   }
 
-  arreter() {
+  arreter(terminee = false) {
     if (!this.plan) return
     this.plan = null
     this.id = null
@@ -133,7 +133,7 @@ export class Cinemas {
     this.elNoir.style.opacity = '0'
     const r = this.resolu
     this.resolu = null
-    r?.()
+    r?.(terminee)
   }
 
   /** Avance la cinématique d'une image. */
@@ -191,7 +191,7 @@ export class Cinemas {
     })
     if (!cartonActif) this.elTitre.style.opacity = '0'
 
-    if (t >= p.duree) this.arreter()
+    if (t >= p.duree) this.arreter(true)
   }
 
   /** Place la caméra 3D pendant la cinématique. Rend vrai si elle a pris la main. */

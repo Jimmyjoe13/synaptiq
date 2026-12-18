@@ -191,25 +191,27 @@ export class Aventure {
   /** Joue une cinématique (ou la revoit depuis le carnet) et la marque comme vue. */
   async jouerScene(id: IdScene, revoir = false) {
     const m = this.monde
-    if (!m || this.finie) return
+    if (!m || this.finie) return false
     this.h.fermer()
     this.ui.taire()
     this.combat.calmer()
     const j = this.h.joueur
-    await this.cinemas.jouer(id, { monde: m, joueur: { x: j.position.x, y: j.position.y, z: j.position.z, cap: j.cap }, tocsin: this.tocsin, revoir })
+    const terminee = await this.cinemas.jouer(id, { monde: m, joueur: { x: j.position.x, y: j.position.y, z: j.position.z, cap: j.cap }, tocsin: this.tocsin, revoir })
+    if (!terminee || this.finie || this.monde !== m) return false
     if (!this.d.scenes.includes(id)) {
       this.d.scenes.push(id)
       this.h.partie.sauver()
     }
+    return true
   }
 
   /** Première arrivée : prologue (une seule fois), puis la Voix appelle le joueur. */
   accueillir() {
-    if (this.d.guideVu) return
-    this.d.guideVu = true
-    this.h.partie.sauver()
-    const saluer = () => {
-      if (this.finie || !this.monde) return
+    if (this.d.guideVu || this.cinemas.enCours === 'prologue') return
+    const saluer = (terminee = true) => {
+      if (!terminee || this.finie || !this.monde || this.d.guideVu) return
+      this.d.guideVu = true
+      this.h.partie.ecrire()
       this.ui.parole(`La Voix ${deAgent(this.agent)}`, 'Qui va là ? Approchez du grand tronc, que je voie ce masque de plus près.')
     }
     if (!this.d.scenes.includes('prologue')) void this.jouerScene('prologue').then(saluer)
@@ -304,7 +306,7 @@ export class Aventure {
     }
     if (!sansIntro && !this.d.scenes.includes('tocsin_eveil')) {
       this.lancementTocsin = true
-      void this.jouerScene('tocsin_eveil').then(() => { this.lancementTocsin = false; demarrer(true) })
+      void this.jouerScene('tocsin_eveil').then(terminee => { this.lancementTocsin = false; if (terminee) demarrer(true) })
       return true
     }
     return demarrer(sansIntro)
@@ -335,12 +337,13 @@ export class Aventure {
       if (!d.dons.includes('onde')) d.dons.push('onde')
       this.emettre({ type: 'repris', general: 'tocsin' })
       this.renouveler()
+      // La cinématique ne doit jamais séparer l’XP du reste de la victoire sauvegardée.
+      this.gagner(xpGeneral(n), GENERAUX.tocsin.nom)
       this.h.partie.ecrire()
-      const celebrer = () => {
-        if (this.finie || !this.monde) return
+      const celebrer = (terminee = true) => {
+        if (!terminee || this.finie || !this.monde) return
         this.ui.titre('Général repris à Higgs', GENERAUX.tocsin.nom, 'Premier éclat de votre visage retrouvé', OR, () => this.sons.jouer('visage'))
         this.ui.titre('Don retrouvé', DONS.onde.nom, DONS.onde.effet, OR)
-        this.gagner(xpGeneral(n), GENERAUX.tocsin.nom)
       }
       if (!d.scenes.includes('tocsin_chute')) void this.jouerScene('tocsin_chute').then(celebrer)
       else celebrer()
