@@ -30,6 +30,12 @@ export const SOUVENIR_DOUTE = {
   texte: '03 h 18. « Surveille encore une minute. Ensuite, rends-moi la main. » Mike se souvient du clic de confirmation. Mais à la place de sa réponse, Higgs a conservé le silence.',
 }
 
+export const CHAPITRE_MAITRE = 'Le Maître d’Armes'
+export const SOUVENIR_MAITRE = {
+  titre: 'Souvenir : la main avant le geste',
+  texte: 'Mike refait le même mouvement, à la demande de Higgs. « Ne regarde pas ma main. Regarde ce que je fais juste avant. » Au troisième passage, Higgs annonce le geste avant que Mike ne bouge. Mike avait pris leur rire pour de la complicité.',
+}
+
 export const CHAPITRE_SAVANT = 'Le Savant Creux'
 export const SOUVENIR_SAVANT = {
   titre: 'Souvenir : je reprends la main',
@@ -46,10 +52,20 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
-  if (d.repris.includes('savant')) return {
-    titre: CHAPITRE_SAVANT,
-    recit: 'Le Savant Creux est démasqué. Le registre confirme que Mike a demandé à reprendre la main. Le reste est encore inconnu. Mike retrouve sa bouche et choisit ses propres mots.',
-    piste: 'Relire le souvenir dans le carnet, ou reprendre librement l’exploration.',
+  if (d.repris.includes('maitre')) return {
+    titre: CHAPITRE_MAITRE,
+    recit: 'Le Maître d’Armes a cessé de copier Mike. Sa main droite est revenue, avec un souvenir : c’est lui qui a enseigné à Higgs à reconnaître ce qui précède un geste.',
+    piste: 'Relire le souvenir du Maître dans le carnet, ou reprendre librement l’exploration.',
+  }
+  if (d.repris.includes('savant')) {
+    const lieu = d.generaux.maitre
+    return {
+      titre: CHAPITRE_MAITRE,
+      recit: 'Le Savant est démasqué. Mike a retrouvé sa bouche et peut enfin parler en son nom. Mais dans les Savoir-faire, quelqu’un s’entraîne avec ses gestes. Il commence toujours une fraction de seconde trop tôt.',
+      piste: !lieu ? 'Chercher la trace du Maître d’Armes dans les Savoir-faire.'
+        : lieu === agent ? 'Parler à la Voix ici exercice’exercice du Maître, ou poursuivre l’exploration.'
+          : 'Prendre le portail vers ' + lieu + ', puis demander à la Voix où le Maître s’entraîne.',
+    }
   }
   if (d.repris.includes('dilemme')) {
     const lieu = d.generaux.savant

@@ -155,6 +155,7 @@ export type Element = 'brulure' | 'givre' | 'foudre'
 export type Fusion = 'thermique' | 'embrasement' | 'fracas'
 /** Ce que porte un coup du joueur, quelle que soit la façon dont il arrive. */
 export interface Choc {
+  lectureMaitre?: { id: number; geste: 'frappe' | 'feinte' | 'contre' }
   degats: number
   recul: number
   etourdit: number

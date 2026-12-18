@@ -64,6 +64,7 @@ export class Combat {
   private finParade = -9
   private gorgee: { t: number; bue: boolean } | null = null // sève en train d'être bue
   private mise: { t: number; id: number; porte: boolean; x: number; z: number; cap: number } | null = null // coup de grâce en cours
+  private serieMaitre = 0
   private dernierCoup = -9 // dernier coup porté : changer d'arme juste après lance un relais
   private finRelais = -9
   private aiguise = 0 // Point Final : temps restant
@@ -395,6 +396,7 @@ export class Combat {
     c.porte = true
     const r = this.regle, p = this.h.joueur.position, f = c.pouvoir ? r.pouvoir : r.frappes[c.k], e = this.equipement, piece = e[this.type]
     let fort = (this.contre > 0 ? FROLE.force : 1) * (c.relais ? RELAIS.force : 1)
+    const reponseMaitre = this.contre > 0 || c.relais
     if (this.contre > 0) { this.contre = 0; this.sons.jouer('contre') } // l'élan d'une esquive parfaite ne sert qu'une fois
     // l'élément vient du pouvoir, ou d'une pièce légendaire
     let element: Element | null = c.pouvoir ? r.pouvoir.element : c.relais && this.a('filAriane') ? 'foudre' : null
@@ -403,6 +405,9 @@ export class Combat {
     if (this.enFievre) element ??= 'brulure'
     const base = f.degats * puissance(this.niveau) * (1 + bonusArme(e, this.type, this.h.partie.d.pieces)) * this.jauge.degats * fort
     const choc: Choc = { degats: Math.round(base * (0.93 + Math.random() * 0.14)), recul: f.recul, etourdit: c.pouvoir ? r.pouvoir.etourdit : 0.1, rupture: f.rupture * Math.min(fort, 1.7) + (c.relais ? RELAIS.rupture : 0), arme: this.type, element }
+    if (this.gen?.general === 'maitre') choc.lectureMaitre = {
+      id: ++this.serieMaitre, geste: reponseMaitre ? 'contre' : c.pouvoir ? 'feinte' : 'frappe',
+    }
     if (r.projectile && f.demiAngle === 0) {
       const v = c.cible === null ? null : this.cibles.suivre(c.cible), depart = this.h.joueur.main ? this.armes.pointe(this.p) : this.p.copy(p).setY(p.y + 1.3), but = v ? this.q.set(v.x, v.y + v.haut * VISEE.haut, v.z) : this.pointVise(this.q)
       const baton = this.type === 'baton'
