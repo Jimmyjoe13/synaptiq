@@ -7,6 +7,10 @@ services:
     image: pgvector/pgvector:pg16
     container_name: synaptiq-postgres
     restart: unless-stopped
+    # Sans init, Postgres est le PID 1 et adopte les sondes `pg_isready` abandonnées par Docker
+    # quand elles dépassent leur délai. Leur code de sortie 2 passe alors pour le plantage d'un
+    # processus serveur, et Postgres redémarre toute la base (10 fois en décembre 2026).
+    init: true
     ports:
       - "127.0.0.1:5435:5432"
     environment:
