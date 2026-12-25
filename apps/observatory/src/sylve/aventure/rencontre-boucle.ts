@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { matObjet, type UniformesMonde } from '../commun'
 import type { Monde } from '../monde'
 import { NIVEAU_EAU } from '../terrain'
 
@@ -35,12 +36,13 @@ export class RencontreBoucle {
   readonly groupe = new THREE.Group()
   private readonly vus = new Set<number>()
   private readonly formes: THREE.Group[] = []
-  private readonly mat = new THREE.MeshStandardMaterial({ color: 0x332c42, roughness: 0.8 })
+  private readonly mat: THREE.ShaderMaterial
   private readonly ivoire = new THREE.MeshBasicMaterial({ color: 0xffe6ad })
   private readonly teinte = new THREE.MeshBasicMaterial({ color: 0x9be2e2 })
   private readonly bande = new THREE.MeshBasicMaterial({ color: 0x71443a })
   private tour = -1
-  constructor(readonly trace: SalleBoucle) {
+  constructor(u: UniformesMonde, readonly trace: SalleBoucle) {
+    this.mat = matObjet(u, 0x4b4260, { grain: 0.9 })
     for (const p of trace.piliers) {
       this.maille(new THREE.CylinderGeometry(0.13, 0.24, 2.7, 6), this.mat, p.x, p.y + 1.35, p.z)
       this.maille(new THREE.OctahedronGeometry(0.21), this.teinte, p.x, p.y + 2.72, p.z)

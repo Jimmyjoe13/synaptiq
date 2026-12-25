@@ -13,7 +13,7 @@
 | **Worker & Sommeil** | [`apps/worker`](../../apps/worker/README.md) | `v0.5.0` · Redis Streams + DLQ, `sommeil.py` nocturne | ✅ Production | [`apps/worker/README.md`](../../apps/worker/README.md) |
 | **Relay Outbox** | [`apps/relay`](../../apps/relay) | `v0.5.0` · publication transactionnelle outbox → Redis | ✅ Production | [`EXPLOITATION.md`](EXPLOITATION.md) |
 | **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ✅ Production | [`docs/mcp-server.md`](../mcp-server.md) |
-| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–6, front `0f5f9ff` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
+| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–7, front `f0b2ac6` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
 | **SDK Python & TS** | [`packages/`](../../packages) | `synaptiq-sdk` · `@synaptiq/sdk` | ✅ Maintenu | [`docs/agent-integration.md`](../agent-integration.md) |
 
 ---
@@ -37,7 +37,7 @@
 | **P1** | API de l'Observatoire | Reprise après un redémarrage de Postgres corrigée et testée, pas encore déployée | Livrer `server/graph_api.py`, puis le front (faute corrigée dans la piste du Maître d'Armes) |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
-| **P1** | Sylve, mode Aventure | Six chapitres en production ; chapitre 7, Le Fossoyeur, codé et vérifié en local | Valider et mettre en ligne Le Fossoyeur, puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |
+| **P1** | Sylve, mode Aventure | Sept chapitres en production ; lot 1 du jeu de rôle codé en local | [Lots 1 à 5](../aventure-jeu-de-role.md), puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |
 | **P1** | Connexion agent | Codex CLI : Oracle via Tailscale, lecture MCP confirmée ; Dot : pas de connecteur direct | Écriture non testée ; aucune migration de mémoire Dot. |
 | **P1** | Observatoire sur vrai matériel | Téléphone et manette testés en simulation seulement | Essai réel |
 | **P1** | Benchmark LOCOMO complet | 10 conversations (~1 990 questions) non exécuté | Exécuter `make bench` avec endpoint LLM joignable |

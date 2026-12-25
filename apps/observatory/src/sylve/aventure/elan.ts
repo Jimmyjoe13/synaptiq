@@ -40,6 +40,8 @@ export class JaugeElan {
     this.eveil = EVEIL.duree
     return true
   }
+  /** Allonge l'Éveil en cours, sans dépasser sa durée pleine. */
+  prolonger(s: number) { if (this.enEveil) this.eveil = Math.min(EVEIL.duree, this.eveil + s) }
   maj(dt: number) {
     if (this.enEveil) { this.eveil = Math.max(0, this.eveil - dt); return }
     this.repos += dt

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { matObjet, type UniformesMonde } from '../commun'
 import type { Monde } from '../monde'
 import { NIVEAU_EAU } from '../terrain'
 import { dansRegardOeil, type PointOeil, type RegardOeil } from './oeil.ts'
@@ -58,7 +59,8 @@ export class RencontreOeil {
   private readonly faisceau = new THREE.BufferGeometry()
   private readonly positions = new Float32Array(40 * 9)
   private readonly matSol = new THREE.MeshBasicMaterial({ color: 0xfcb85b, transparent: true, opacity: 0.23, depthWrite: false, side: THREE.DoubleSide })
-  private readonly pierre = new THREE.MeshStandardMaterial({ color: 0x343043, roughness: 0.83 })
+  private readonly pierre: THREE.ShaderMaterial
+  private readonly pupille = new THREE.MeshBasicMaterial({ color: 0x0b0910 })
   private readonly ambre = new THREE.MeshBasicMaterial({ color: 0xffc96e })
   private readonly progres = new THREE.MeshBasicMaterial({ color: 0x81d8bb })
   private readonly bornes: THREE.Mesh[]
@@ -74,7 +76,8 @@ export class RencontreOeil {
   onReperage: (p: Position, fini: () => void) => void = (_, fini) => fini()
   onAbandon: () => void = () => {}
 
-  constructor(private monde: Monde, readonly trace: TraceOeil) {
+  constructor(u: UniformesMonde, private monde: Monde, readonly trace: TraceOeil) {
+    this.pierre = matObjet(u, 0x4d4763, { grain: 0.7 })
     const maille = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent = this.groupe) => {
       const o = new THREE.Mesh(geo, mat)
       o.position.set(x, y, z); parent.add(o); return o
@@ -97,7 +100,7 @@ export class RencontreOeil {
     this.groupe.add(this.corps)
     maille(new THREE.IcosahedronGeometry(1.05, 2), this.pierre, 0, 0, 0, this.corps).scale.set(1, 0.77, 0.72)
     maille(new THREE.SphereGeometry(0.45, 18, 12), this.ambre, 0, 0, 0.65, this.corps).scale.set(1, 0.9, 0.38)
-    maille(new THREE.SphereGeometry(0.22, 14, 10), this.pierre, 0, 0, 0.81, this.corps).scale.set(0.42, 1.28, 0.26)
+    maille(new THREE.SphereGeometry(0.22, 14, 10), this.pupille, 0, 0, 0.81, this.corps).scale.set(0.42, 1.28, 0.26)
     this.faisceau.setAttribute('position', new THREE.BufferAttribute(this.positions, 3))
     const sol = new THREE.Mesh(this.faisceau, this.matSol)
     sol.frustumCulled = false
@@ -172,6 +175,6 @@ export class RencontreOeil {
     this.groupe.removeFromParent()
     for (const f of this.retirer) f()
     this.groupe.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
-    this.matSol.dispose(); this.pierre.dispose(); this.ambre.dispose(); this.progres.dispose()
+    this.matSol.dispose(); this.pierre.dispose(); this.pupille.dispose(); this.ambre.dispose(); this.progres.dispose()
   }
 }

@@ -227,6 +227,28 @@
 .sa-pieces .absente strong { color: inherit; font-weight: 500; }
 .sa-pieces .absente span { font-size: 13px; }
 
+/* talents : trois facultés à gauche, un choix par palier à droite */
+.sa-attend { position: relative; }
+.sa-attend::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; rotate: 45deg; background: var(--or, #ffd36a); box-shadow: 0 0 8px rgba(255, 200, 90, .9); }
+[data-k="raison"] { --k: #8fc7ff; } [data-k="instinct"] { --k: #ff9d7a; } [data-k="memoire"] { --k: #86e6b4; }
+.sa-facultes { width: 270px; flex: none; overflow-y: auto; scrollbar-width: thin; }
+.sa-facultes p { font-size: 14px; line-height: 1.5; color: var(--sy-doux); }
+.sa-facultes .sa-reste { margin-bottom: 14px; } .sa-reste strong { color: var(--or); font-weight: 600; font-size: 16px; }
+.sa-facultes ul { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 18px; }
+.sa-facultes li { display: flex; gap: 12px; align-items: flex-start; } .sa-facultes li > div { flex: 1; min-width: 0; }
+.sa-facultes strong { display: flex; justify-content: space-between; font-weight: 600; } .sa-facultes li strong { color: var(--k); }
+.sa-facultes small, .sa-facultes em { display: block; font-size: 13px; font-style: normal; line-height: 1.4; color: var(--sy-doux); }
+.sa-jauge { display: block; height: 5px; margin: 7px 0; border-radius: 3px; background: linear-gradient(var(--k), var(--k)) 0 / var(--v) 100% no-repeat rgba(160, 200, 240, .16); }
+#sylve-hud [data-point] { flex: none; width: 44px; height: 44px; border-radius: 12px; font-size: 22px; line-height: 1; color: var(--k); box-shadow: inset 0 0 0 1.5px var(--k); }
+#sylve-hud [data-point]:disabled { opacity: .25; }
+.sa-pieces.sa-talents ul { margin-left: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+#sylve-hud .sa-talents button { height: 100%; display: flex; flex-direction: column; box-shadow: inset 0 0 0 1px var(--sy-trait); }
+.sa-talents small { font-size: 12px; color: var(--k); } .sa-pieces.sa-talents strong { color: #eef4ff; }
+.sa-talents span { font-size: 13.5px; color: var(--sy-doux); }
+#sylve-hud .sa-talents [data-sur], #sylve-hud .sa-talents [aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--k); background: color-mix(in srgb, var(--k) 13%, transparent); }
+#sylve-hud .sa-talents button:disabled:not([aria-pressed="true"]) { opacity: .5; }
+@media (max-width: 760px) { .sa-pages:has(.sa-facultes) { overflow-y: auto; } .sa-facultes, .sa-pieces.sa-talents { width: auto; flex: none; overflow: visible; } .sa-facultes ul { gap: 12px; margin-bottom: 10px; } .sa-pieces.sa-talents ul { grid-template-columns: 1fr; } }
+
 /* visage : les neuf éclats */
 .sa-visage { width: 250px; flex: none; text-align: center; }
 .sa-visage svg { width: 200px; height: auto; }

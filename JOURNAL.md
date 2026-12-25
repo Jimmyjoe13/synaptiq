@@ -14,14 +14,16 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ---
 
-## 25/12/2026 — Audit, stabilisation de Postgres et chapitre 7 en local
+## 25/12/2026 — Audit, stabilisation de Postgres, chapitre 7 et lot 1 du jeu de rôle
 
 - **Livré en production** : `init: true` sur Postgres, après sauvegarde. La base s'était réinitialisée 10 fois en décembre, très probablement à cause de sondes `pg_isready` orphelines. Coupure d'environ 22 s, 5 542 souvenirs avant et après. API de l'Observatoire : reprise après une coupure de Postgres (`facab64`) ; ancienne version gardée sur le serveur.
-- **Committé, pas déployé** : faute dans la piste du Maître d'Armes, garde-fou MCP `DELETE /mcp/`, job CI du jeu. La version mobile, en ligne depuis le 18/12, est maintenant versionnée.
+- **Front livré** (`f0b2ac6`) : chapitre 7, site et mobile, et faute dans la piste du Maître d'Armes. Fichiers servis identiques au build, API non redémarrée.
+- **Committé, pas déployé** : garde-fou MCP `DELETE /mcp/`, job CI du jeu. La version mobile, en ligne depuis le 18/12, est maintenant versionnée.
 - **Validation** : 524 tests unitaires, 98 tests du jeu, ruff, mypy, typage et builds sur une copie propre. Tests d'intégration non relancés (Docker arrêté).
-- **Lore** : note détaillée des lots 2 à 6 introuvable. [Proposition pour Le Fossoyeur](docs/aventure-chapitre-7.md) à valider.
-- **Chapitre 7, en local** : veille des trois stèles, souvenir et main gauche. 106 tests, builds et parcours dans Chrome local. Corrige aussi la main droite du chapitre 4, presque noire et mal orientée, et le numéro de chapitre du carnet, toujours affiché « I ».
-- **Suite** : surveiller Postgres quelques jours, valider le chapitre 7, puis livrer le front de l'Observatoire.
+- **Lore** : note détaillée des lots 2 à 6 introuvable. [Proposition pour Le Fossoyeur](docs/aventure-chapitre-7.md) validée.
+- **Chapitre 7** : veille des trois stèles, souvenir et main gauche. 106 tests, builds et parcours dans Chrome local. Corrige aussi la main droite du chapitre 4, presque noire et mal orientée, et le numéro de chapitre du carnet, toujours affiché « I ».
+- **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 114 tests.
+- **Suite** : surveiller Postgres quelques jours, montrer le lot 1 à Jimmy, puis lot 2 (butin et inventaire).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 

@@ -8,7 +8,7 @@ Frontend **lecture seule** des cerveaux SynaptiQ (Three.js + Vite + TypeScript),
   nuit. Chaque plante est un souvenir, chaque filament une intrication, chaque portail un autre agent.
 
 Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**, mode Aventure (quêtes et combat)
-le **17/12/2026**. Le front Oracle du **18/12/2026** (`0f5f9ff`) inclut les six premiers chapitres, jusqu’à La Boucle. Voir le [plan Aventure](../../docs/aventure-plan.md) pour les validations et la prochaine rencontre.
+le **17/12/2026**. Le front Oracle du **18/12/2026** (`0f5f9ff`) incluait les six premiers chapitres ; celui du **25/12/2026** (`f0b2ac6`) ajoute Le Fossoyeur. Voir le [plan Aventure](../../docs/aventure-plan.md) pour les validations et la prochaine rencontre.
 
 En Aventure, les Hérauts de Higgs peuvent lâcher de l’équipement, y compris légendaire. Ramasser avec **E** puis ouvrir le carnet pour équiper. Aucun équipement n’est garanti au prologue.
 
@@ -108,7 +108,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | Fichier de `src/sylve/aventure/` | Rôle |
 | :--- | :--- |
 | `aventure.ts` | chef d'orchestre : relie quêtes, Voix, repères, expérience et combat au monde exploré |
-| `quetes.ts` · `nids.ts` · `regles.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
+| `quetes.ts` · `nids.ts` · `regles.ts` · `talents.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
 | `combat.ts` · `projectiles.ts` · `armes.ts` | frappes, esquive, verrouillage, tirs, modèles et sillages |
 | `creatures.ts` · `creatures-formes.ts` | comportement et rendu des quatre espèces, signaux au sol |
 | `voix.ts` · `reperes.ts` · `interface.ts` · `accueil.ts` | personnage qui confie les quêtes, colonnes de lumière, interface, écran d'entrée |

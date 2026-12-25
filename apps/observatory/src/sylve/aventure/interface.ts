@@ -10,6 +10,7 @@ import { apport, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, por
 import { ARMES, ORDRE_ARMES } from './regles.ts'
 import type { Element, Equipement, Fusion, General, GenreQuete, Legendaire, Quete, QueteActive, TypeArme, Visee } from './types.ts'
 import { numeroChapitre } from './histoire.ts'
+import { apportAttribut, ATTRIBUTS, ATTRIBUT_MAX, ORDRE_ATTRIBUTS, PALIERS, paliersLibres, pointsLibres, TALENTS, type Attribut, type Attributs, type Choisis, type Palier } from './talents.ts'
 
 const OR = '#ffd36a'
 const GENRES: Record<GenreQuete, [string, string]> = {
@@ -43,7 +44,7 @@ const pictoDe = (g: GenreQuete, t = 20) => svg(GENRES[g][1], t)
 const pluriel = (n: number, un: string, des = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? des : un}`
 const metres = (d: number) => (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`)
 
-export interface Etat { niveau: number; dans: number; sur: number; vie: number; vieMax: number; influx: number; influxMax: number }
+export interface Etat { niveau: number; dans: number; sur: number; vie: number; vieMax: number; influx: number; influxMax: number; aChoisir: number }
 export interface Choix { texte: string; sous?: string; picto?: string; droite?: string; agir(): void }
 export interface Carnet {
   etat: Etat
@@ -62,8 +63,13 @@ export interface Carnet {
   pieces: Pieces
   equipement: Equipement
   equiper(p: Legendaire): void
+  attributs: Attributs
+  talents: Choisis
+  niveau: number
+  placer(k: Attribut): void
+  apprendre(p: Palier, k: Attribut): void
 }
-type Onglet = 'histoire' | 'quetes' | 'equipement' | 'visage' | 'recueil'
+export type Onglet = 'histoire' | 'quetes' | 'talents' | 'equipement' | 'visage' | 'recueil'
 /** Ce que montre la grande barre d'un duel : un général, ou un héraut. */
 export interface EtatDuel { nom: string; titre: string; vie: number; seuils: readonly number[]; rupture: number; genou: boolean; heraut?: boolean; faible?: TypeArme | null; element?: Element | null }
 /** Couleur d'un nombre de dégâts : ordinaire, point faible, arme crainte, brûlure, fusion. */
@@ -134,7 +140,7 @@ export class InterfaceAventure {
 
   /* ── état permanent ── */
   etat(e: Etat) {
-    const cle = [e.niveau, e.dans, Math.ceil(e.vie), e.vieMax, Math.round(e.influx)].join()
+    const cle = [e.niveau, e.dans, Math.ceil(e.vie), e.vieMax, Math.round(e.influx), e.influxMax, e.aChoisir].join()
     if (cle === this.cleEtat) return
     this.cleEtat = cle
     this.q('[data-niveau]').textContent = `Niveau ${e.niveau}`
@@ -143,6 +149,10 @@ export class InterfaceAventure {
     barre('vie', e.vie / e.vieMax)
     barre('influx', e.influx / e.influxMax)
     barre('xp', e.dans / e.sur)
+    const dit = e.aChoisir ? `Carnet (J), ${pluriel(e.aChoisir, 'choix à faire', 'choix à faire')}` : 'Carnet (J)'
+    this.bouton.classList.toggle('sa-attend', e.aChoisir > 0)
+    this.bouton.title = dit
+    this.bouton.setAttribute('aria-label', dit)
     this.q('.sa-etat').classList.toggle('faible', e.vie / e.vieMax < 0.3)
   }
   gain(texte: string) {
@@ -385,13 +395,14 @@ export class InterfaceAventure {
   /* ── carnet ── */
   carnet(c: Carnet, onglet: Onglet = 'histoire', choisie = c.suivie) {
     const p = this.hud.ouvrir('carnet', 'Carnet', `
-      <div class="sa-onglets" role="tablist">${([['histoire', 'Histoire'], ['quetes', 'Quêtes'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}">${n}</button>`).join('')}
+      <div class="sa-onglets" role="tablist">${([['histoire', 'Histoire'], ['quetes', 'Quêtes'], ['talents', 'Talents'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}"${k === 'talents' && this.reste(c) ? ' class="sa-attend"' : ''}>${n}</button>`).join('')}
         <span>${esc(c.resume)}</span></div>
       <div class="sa-pages" role="tabpanel"></div>`)
     p.querySelectorAll<HTMLButtonElement>('[data-onglet]').forEach(b => b.addEventListener('click', () => { this.carnet(c, b.dataset.onglet as Onglet, choisie); this.hud.racine.querySelector<HTMLElement>(`[data-onglet="${b.dataset.onglet}"]`)?.focus() }))
     const z = p.querySelector<HTMLElement>('.sa-pages')!
     if (onglet === 'histoire') this.pageHistoire(z, c)
     else if (onglet === 'quetes') this.pageQuetes(z, c, choisie)
+    else if (onglet === 'talents') this.pageTalents(z, c)
     else if (onglet === 'equipement') this.pageEquipement(z, c)
     else if (onglet === 'visage') this.pageVisage(z, c)
     else this.pageRecueil(z, c)
@@ -420,6 +431,39 @@ export class InterfaceAventure {
     const ab = z.querySelector<HTMLButtonElement>('[data-abandon]')!
     // deux appuis : un clic de trop n'efface pas une quête avancée
     ab.addEventListener('click', () => { if (ab.dataset.sur) c.abandonner(q.id); else { ab.dataset.sur = '1'; ab.textContent = 'Confirmer l’abandon' } })
+  }
+
+  private reste(c: Carnet) { return pointsLibres(c.attributs, c.niveau) + paliersLibres(c.talents, c.niveau).length }
+  /** Points à gauche, talents à droite. Un choix se défait seulement auprès d'une Voix, gratuitement. */
+  private pageTalents(z: HTMLElement, c: Carnet) {
+    const libres = pointsLibres(c.attributs, c.niveau)
+    z.innerHTML = `<div class="sa-facultes"><p class="sa-reste">${libres ? `<strong>${pluriel(libres, 'point')} à placer</strong>` : 'Un point à placer à chaque niveau.'}</p>
+      <ul>${ORDRE_ATTRIBUTS.map(k => { const n = c.attributs[k], A = ATTRIBUTS[k]; return `<li data-k="${k}"><div><strong>${A.nom}<b>${n}</b></strong><small>${A.dit}</small><i class="sa-jauge" role="img" aria-label="${n} sur ${ATTRIBUT_MAX}" style="--v:${(n / ATTRIBUT_MAX) * 100}%"></i><em>${n ? apportAttribut(k, n) : `Un point : ${apportAttribut(k, 1)}`}</em></div>
+        <button type="button" data-point="${k}" aria-label="Placer un point en ${A.nom}"${libres && n < ATTRIBUT_MAX ? '' : ' disabled'}>+</button></li>` }).join('')}</ul>
+      <p>Une Voix peut tout redistribuer, gratuitement.</p></div>
+      <div class="sa-pieces sa-talents">${PALIERS.map(p => { const pris = c.talents[p], ouvert = p <= c.niveau; return `<section class="${ouvert ? '' : 'ferme'}"><h3>Niveau ${p}${ouvert && !pris ? ' : choisissez un talent' : ''}</h3><ul>${ORDRE_ATTRIBUTS.map(k => { const T = TALENTS[p][k]; return `<li><button type="button" data-k="${k}" data-talent="${p}" aria-pressed="${pris === k}"${ouvert && !pris ? '' : ' disabled'}><small>${ATTRIBUTS[k].nom}</small><strong>${esc(T.nom)}</strong><span>${esc(T.effet)}</span></button></li>` }).join('')}</ul></section>` }).join('')}</div>`
+    // la page se redessine sur place : même défilement, et le clavier reste où il était
+    const refaire = (cible: string) => {
+      const haut = z.querySelector('.sa-talents')!.scrollTop, page = z.scrollTop // au téléphone, toute la page défile
+      this.pageTalents(z, c)
+      z.querySelector('.sa-talents')!.scrollTop = haut
+      z.scrollTop = page
+      const b = z.querySelector<HTMLButtonElement>(cible)
+      ;(b && !b.disabled ? b : z.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? this.hud.racine.querySelector<HTMLElement>('[data-onglet="talents"]'))?.focus({ preventScroll: true })
+      this.hud.racine.querySelector('[data-onglet="talents"]')?.classList.toggle('sa-attend', this.reste(c) > 0)
+    }
+    z.querySelectorAll<HTMLButtonElement>('[data-point]').forEach(b => b.addEventListener('click', () => { c.placer(b.dataset.point as Attribut); refaire(`[data-point="${b.dataset.point}"]`) }))
+    z.querySelectorAll<HTMLButtonElement>('[data-talent]').forEach(b => b.addEventListener('click', () => {
+      // deux appuis : un talent ne se change plus sans retourner voir une Voix
+      if (!b.dataset.sur) {
+        z.querySelectorAll<HTMLButtonElement>('[data-sur]').forEach(x => { delete x.dataset.sur; x.querySelector('small')!.textContent = ATTRIBUTS[x.dataset.k as Attribut].nom })
+        b.dataset.sur = '1'
+        b.querySelector('small')!.textContent = 'Appuyez encore pour choisir'
+        return
+      }
+      c.apprendre(+b.dataset.talent! as Palier, b.dataset.k as Attribut)
+      refaire(`[data-talent="${b.dataset.talent}"][data-k="${b.dataset.k}"]`)
+    }))
   }
 
   /** Pièces légendaires : ce que l'on porte à gauche, ce que l'on possède à droite. Une pièce inconnue dit seulement qui la porte. */

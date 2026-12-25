@@ -19,7 +19,7 @@ import { FICHES, nomHeraut } from './herauts.ts'
 import { CHAPITRE_BOUCLE, CHAPITRE_FOSSOYEUR, ARCHIVE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_SAVANT, filHistoire, SOUVENIR_BOUCLE, SOUVENIR_DOUTE, SOUVENIR_FOSSOYEUR, SOUVENIR_MAITRE, SOUVENIR_OEIL, SOUVENIR_SAVANT, SOUVENIR_VEILLE, STELES_FOSSOYEUR } from './histoire.ts'
 import { debutDilemme, MANCHES, riposter, RIPOSTES, type DuelDilemme } from './dilemme.ts'
 import { DuelMaitre } from './duel-maitre'
-import { InterfaceAventure, pluriel, type Choix } from './interface'
+import { type Onglet, InterfaceAventure, pluriel, type Choix } from './interface'
 import { equiper, lacher, LEGENDAIRES, NB_RELIQUES } from './legendaires.ts'
 import { debutMaitre, GESTES_MAITRE, jouerGesteMaitre, type EntrainementMaitre } from './maitre.ts'
 import { MusiqueDuel } from './musique'
@@ -30,7 +30,8 @@ import { placerVeille, RencontreFossoyeur } from './rencontre-fossoyeur'
 import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
-import { influxMax, niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
+import { niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
+import { apprendre, paliersLibres, placer, pointsLibres, vierge } from './talents.ts'
 import { Reperes } from './reperes'
 import { CATALOGUE_SCENES, Cinemas, type IdScene } from './scenes'
 import { Sons, type Son } from './sons'
@@ -181,8 +182,11 @@ export class Aventure {
     this.autres = this.h.cerveaux.filter(c => c.agent !== m.agent).map(c => ({ agent: c.agent, graphe: null }))
     void Promise.all(this.autres.map(async a => { a.graphe = await this.h.charger(a.agent).catch(() => null) })).then(() => { if (this.monde === m) this.renouveler() })
     this.renouveler()
+    if (!this.rappele && this.aChoisir) this.h.hud.noter(`${this.aChoisir} : ouvrez le carnet, onglet Talents`)
+    this.rappele = true
     this.h.partie.sauver()
   }
+  private rappele = false // le rappel des points à placer n'est dit qu'une fois par visite
 
   /** Retire tout ce que l'aventure a posé dans le monde. */
   sortir() {
@@ -249,7 +253,7 @@ export class Aventure {
     if (niv > avant) {
       this.combat.grandir()
       this.combat.reposer()
-      this.ui.titre('Vous y voyez plus clair', `Niveau ${niv}`, `Vie ${this.combat.vieMax} · Influx ${influxMax(niv)} · coups plus puissants`, OR, () => this.sons.jouer('niveau'))
+      this.ui.titre('Vous y voyez plus clair', `Niveau ${niv}`, `Vie ${this.combat.vieMax} · Influx ${this.combat.influxMax} · ${this.aChoisir}`, OR, () => this.sons.jouer('niveau'))
       const p = this.h.joueur.position
       this.h.joueur.trainee.eclat(p, 70, 1.4)
       for (let i = 0; i < 4; i++) setTimeout(() => this.h.joueur.poserPas(p.x, p.z, p.y), i * 130)
@@ -259,10 +263,28 @@ export class Aventure {
     this.h.partie.sauver()
   }
 
+  /** Ce qui attend un choix du joueur dans le carnet. */
+  private get aChoisir() {
+    const n = pointsLibres(this.d.attributs, this.niveau), t = paliersLibres(this.d.talents, this.niveau).length
+    return [n && `${pluriel(n, 'point')} à placer`, t && `${pluriel(t, 'talent')} à choisir`].filter(Boolean).join(', ')
+  }
+  /** Rend tous les points et tous les talents : la Voix ne fait rien payer. */
+  private redistribuer() {
+    const nom = `La Voix ${deAgent(this.agent)}`
+    this.ui.dialogue(nom, 'Vous voulez être quelqu’un d’autre ? Rien n’est plus facile, ici. Vos points et vos talents seront de nouveau à choisir.', [
+      { texte: 'Tout reprendre à zéro', sous: 'Gratuit, votre niveau ne change pas', agir: () => {
+        this.d.attributs = vierge(); this.d.talents = {}
+        this.combat.ajuster(); this.sons.jouer('niveau'); this.h.partie.sauver()
+        this.carnet('talents')
+      } },
+      { texte: 'Rester comme je suis', agir: () => this.h.fermer() },
+    ], { couleur: this.h.couleur(this.agent) })
+  }
+
   /* ── ce que le joueur vient de faire ── */
   lu(s: Souvenir, nouveau: boolean) {
     this.sons.jouer('lire')
-    if (nouveau) this.gagner(XP.lire(s.node.i), 'souvenir lu')
+    if (nouveau) this.gagner(Math.round(XP.lire(s.node.i) * this.combat.lecture), 'souvenir lu')
     this.emettre({ type: 'lu', id: s.node.id })
   }
   eveille(s: Souvenir) {
@@ -519,6 +541,7 @@ export class Aventure {
       else if (this.d.repris.includes('fossoyeur')) choix.unshift({ texte: 'Relire la minute enterrée', agir: () => this.ouvrirSouvenirFossoyeur() })
       else choix.unshift({ texte: 'Veiller les stèles du Fossoyeur', sous: '« Il a fait effacer cette minute. Ne creusez pas. »', agir: () => this.commencerVeillee() })
     }
+    if (pointsLibres(this.d.attributs, this.niveau) < this.niveau - 1 || Object.keys(this.d.talents).length) choix.push({ texte: 'Redistribuer mes points et mes talents', sous: 'Gratuit', agir: () => this.redistribuer() })
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
   }
@@ -564,7 +587,7 @@ export class Aventure {
       this.h.hud.noter('Le Maître ne combat pas sur cette pente. Dégagez-vous, puis revenez vers la Voix.')
       return
     }
-    const b = new DuelMaitre(m, origine, depart, niveauGeneral(this.niveau))
+    const b = new DuelMaitre(this.h.u, m, origine, depart, niveauGeneral(this.niveau))
     b.onParole = texte => this.ui.parole(CHAPITRE_MAITRE, texte)
     b.onVictoire = () => this.vaincreMaitre()
     b.onAbandon = () => {
@@ -640,7 +663,7 @@ export class Aventure {
       this.h.hud.noter('Approchez la Voix depuis un terrain plus dégagé.')
       return
     }
-    const b = new RencontreBoucle(trace)
+    const b = new RencontreBoucle(this.h.u, trace)
     this.boucle = b
     m.scene.add(b.groupe)
     this.combat.calmer()
@@ -782,7 +805,7 @@ export class Aventure {
       this.h.hud.noter('Le relief ne laisse pas de passage près d’ici. Abordez la Voix depuis un terrain plus dégagé.')
       return
     }
-    const o = new RencontreOeil(m, trace)
+    const o = new RencontreOeil(this.h.u, m, trace)
     o.onAbris = n => { this.situer(); this.h.hud.noter(n + '/3 abris franchis' + (n === 3 ? ' · Rejoignez la bobine.' : '')) }
     o.onAlerte = () => this.h.hud.noter('Le faisceau vous accroche. Retournez à couvert.')
     o.onReperage = (abri, fini) => {
@@ -1129,8 +1152,9 @@ export class Aventure {
   get but() { return this.cibles[0] ?? null }
 
   /* ── carnet ── */
-  carnet() {
-    const d = this.d, m = this.monde!
+  carnet(onglet?: Onglet) {
+    const d = this.d, m = this.monde!, moi = this
+    const choisi = () => { this.combat.ajuster(); this.sons.jouer('choix'); this.h.partie.sauver() }
     this.h.panneau(() => this.ui.carnet({
       etat: this.etat(),
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
@@ -1161,9 +1185,14 @@ export class Aventure {
       pieces: d.pieces,
       get equipement() { return d.equipement },
       equiper: p => { d.equipement = equiper(d.equipement, p); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
-    }))
+      get attributs() { return d.attributs },
+      get talents() { return d.talents },
+      get niveau() { return moi.niveau },
+      placer: k => { d.attributs = placer(d.attributs, k, this.niveau); choisi() },
+      apprendre: (p, k) => { d.talents = apprendre(d.talents, p, k, this.niveau); choisi() },
+    }, onglet))
   }
-  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: this.combat.vieMax, influx: this.combat.influx, influxMax: influxMax(n.niveau) } }
+  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: this.combat.vieMax, influx: this.combat.influx, influxMax: this.combat.influxMax, aChoisir: pointsLibres(this.d.attributs, n.niveau) + paliersLibres(this.d.talents, n.niveau).length } }
 
   /* ── à chaque image ── */
   /** `occupe` : chargement ou transition, rien ne doit agir. */

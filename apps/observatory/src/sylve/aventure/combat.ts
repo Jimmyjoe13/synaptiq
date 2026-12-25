@@ -18,6 +18,7 @@ import { placerNids } from './nids.ts'
 import { Projectiles, type Tir } from './projectiles'
 import { ARMES, ESPECES, ESQUIVE, EVEIL, FOUDRE, FROLE, FUSIONS, GRACE, HERAUT, influxMax, ONDE, ORDRE_ARMES, PARADE, puissance, REGEN, RELAIS, SEVE, vieMax, VISEE } from './regles.ts'
 import type { Son, Sons } from './sons'
+import { profil, vierge, type Profil, type Talent } from './talents.ts'
 import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee } from './types.ts'
 
 /** Ce que le combat impose au déplacement pendant une image. */
@@ -40,6 +41,8 @@ const PAGE = { repos: 120, vie: 0.22 } // Page Arrachée : délai avant qu'elle 
 const AIGUISE = 3.5 // Point Final : temps pendant lequel une esquive renforce le prochain carreau
 const FIEVRE = { seuil: 1 / 3, vie: 0.02 } // Cœur de Fièvre
 const GESTES_GRACE: Record<TypeArme, Geste> = { lame: 'graceLame', baton: 'graceBaton', arbalete: 'graceArbalete' }
+/** Chiffres des talents ; ce qu'ils font est dit au joueur dans talents.ts. */
+const TALENT = { fusion: 15, souffle: 0.015, course: 4, vitesse: 1.25, compagnon: { delai: 3.2, degats: 9, portee: 16 }, echo: 0.5, onde: { portee: 5.5, part: 0.5 }, garde: 30, passe: 0.5, seve: { portee: 5, degats: 8, recul: 8, etourdit: 1, rupture: 8 }, prolonge: 1.5, eveil: 1 / 3 }
 /** Choc d'un orbe renvoyé : ses dégâts sont déjà infligés, il n'a ni arme ni élément. */
 const NEUTRE: Choc = { degats: 0, recul: 0, etourdit: 0, rupture: 0, arme: null, element: null }
 
@@ -69,6 +72,13 @@ export class Combat {
   private finRelais = -9
   private aiguise = 0 // Point Final : temps restant
   private orbes = 0 // Longue Nuit : un orbe sur trois givre
+  /** Ce que les points et les talents du joueur changent. Relu à chaque choix et à chaque niveau. */
+  private profil: Profil = profil(vierge(), {})
+  private fixe: Element | null = null // Idée fixe : élément du dernier pouvoir
+  private course = 0 // Prédateur : temps restant
+  private finOrbe = 0 // Compagnon éveillé : prochain tir
+  private finGarde = -1e9 // Souvenir gardien : instant où il servira de nouveau
+  private echo: { t: number; jouer(): void } | null = null
   private finPage = -1e9 // Page Arrachée : instant où elle servira de nouveau
   private plongee: { y0: number; t: number } | null = null // chute de l'Onde
   private lourd = 0 // temps où l'on reste cloué au sol après l'Onde
@@ -105,8 +115,9 @@ export class Combat {
   readonly cibles = new Foule()
 
   constructor(private h: Hote, private ui: InterfaceAventure, private sons: Sons, private on: { gagner(n: number, texte: string): void; emettre(e: Evenement): void; libere(n: Nid): void; defaite(de: Adversaire): void; heraut(p: Poste, x: number, z: number): void }) {
+    this.profil = profil(h.partie.d.attributs, h.partie.d.talents)
     this.vie = this.vieMax
-    this.influx = influxMax(this.niveau)
+    this.influx = this.influxMax
     this.creatures = new Creatures(h.u, (x, z) => this.monde!.terrain.hauteur(x, z), (p, r) => this.monde!.contenir(p, r))
     this.herauts = new Herauts(h.u)
     this.cibles.ajouter(this.creatures)
@@ -125,8 +136,9 @@ export class Combat {
       this.on.gagner(ESPECES[m.espece].xp, ESPECES[m.espece].nom)
       this.on.emettre({ type: 'vaincu', espece: m.espece, comp: m.nid.comp, cle: `${m.nid.id}:${this.serie++}` })
       h.partie.d.vaincues++
-      this.influx = Math.min(influxMax(this.niveau), this.influx + 6) // une victoire rend un peu d'influx
+      this.influx = Math.min(this.influxMax, this.influx + 6) // une victoire rend un peu d'influx
       this.jauge.beau('mort')
+      this.vaincre()
     }
     this.creatures.onBrulure = t => this.ui.degats(t.x, t.y + 0.4, t.z, t.degats, 'feu')
     this.creatures.onNid = n => { if (n.garde) this.voiles.delete(n.garde); this.cote('nid', n.x, n.z); this.on.libere(n) }
@@ -146,6 +158,7 @@ export class Combat {
     r.onLache = () => { this.verrou = null; this.ui.taire() }
     r.onMort = (q, x, y, z) => {
       this.jauge.beau('mort')
+      this.vaincre()
       this.verrou = null
       this.gel = 0.3
       this.h.secouer(0.5)
@@ -161,11 +174,29 @@ export class Combat {
   private get equipement() { return this.h.partie.d.equipement }
   private a(p: Legendaire) { return porte(this.equipement, p) }
   /** Vie du joueur à pleine forme : son niveau, et les reliques qu'il porte. */
-  get vieMax() { return Math.round(vieMax(this.niveau) * (1 + bonusVie(this.equipement, this.h.partie.d.pieces))) }
+  get vieMax() { return Math.round(vieMax(this.niveau) * (1 + bonusVie(this.equipement, this.h.partie.d.pieces)) * this.profil.vie) }
+  get influxMax() { return influxMax(this.niveau) + this.profil.influx }
+  /** Part ajoutée à l'expérience des lectures. */
+  get lecture() { return this.profil.lecture }
+  private sait(t: Talent) { return this.profil.talents.has(t) }
+  /** Force d'un coup de cette arme : le niveau, la pièce portée et les points placés. */
+  private force(a: TypeArme) { return puissance(this.niveau) * (1 + bonusArme(this.equipement, a, this.h.partie.d.pieces)) * this.profil.arme[a] }
+  /** Influx que demande le pouvoir de l'arme en main. */
+  private get coutPouvoir() {
+    if (this.jauge.enEveil && this.sait('raison30')) return 0
+    return Math.round(this.regle.pouvoir.cout * (this.sait('raison15') && this.jauge.palier >= 2 ? 0.5 : 1))
+  }
+  /** Un ennemi vient de tomber. */
+  private vaincre() {
+    if (this.sait('instinct15')) this.course = TALENT.course
+    if (this.sait('instinct30')) this.jauge.prolonger(TALENT.prolonge)
+  }
   get seveMax() { return SEVE.max + (this.a('gourde') ? 1 : 0) }
-  /** Le joueur vient de changer de pièces : ses jauges suivent. */
+  /** Le joueur vient de changer de pièces, de points ou de talents : ses jauges suivent. */
   ajuster() {
+    this.profil = profil(this.h.partie.d.attributs, this.h.partie.d.talents)
     this.vie = Math.min(this.vie, this.vieMax)
+    this.influx = Math.min(this.influx, this.influxMax)
     this.h.partie.d.seve = Math.min(this.h.partie.d.seve, this.seveMax)
     this.jauge.tenace = this.a('masqueSansNom')
     this.rhabiller()
@@ -226,7 +257,8 @@ export class Combat {
     this.interrompre()
     this.general = null
     this.retour = null
-    this.frole = this.contre = this.lourd = this.aiguise = 0
+    this.frole = this.contre = this.lourd = this.aiguise = this.course = 0
+    this.fixe = this.echo = null
     this.jauge.vider()
     this.h.joueur.eveil.value = 0
     this.ralenti = this.clemence = 1
@@ -239,7 +271,7 @@ export class Combat {
     this.armes.trainer(false)
   }
   /** Pleine forme : nouveau monde, nouveau niveau ou retour après une défaite. */
-  reposer() { this.vie = this.vieMax; this.influx = influxMax(this.niveau); this.depuisCoup = 99; this.h.partie.d.seve = this.seveMax }
+  reposer() { this.vie = this.vieMax; this.influx = this.influxMax; this.depuisCoup = 99; this.h.partie.d.seve = this.seveMax }
 
   voile(id: string) { return this.voiles.has(id) }
   /** Où trouver les créatures d'un objectif de chasse. Si leurs nids sont tous vidés, ils se repeuplent. */
@@ -297,6 +329,7 @@ export class Combat {
     this.equiper(true)
     if (relais && this.frapper(false, true)) {
       this.finRelais = this.t + RELAIS.pause
+      if (this.sait('instinct25')) this.grace = Math.max(this.grace, TALENT.passe)
       this.attente = null
       this.jauge.beau('relais')
       this.h.joueur.trainee.eclat(this.armes.pointe(this.p), 26, 0.7)
@@ -347,13 +380,14 @@ export class Combat {
     const r = this.regle, j = this.h.joueur, p = j.position
     this.parade = null // une parade réussie s'enchaîne aussitôt sur un coup
     if (!pouvoir && !relais && this.plonger()) return true
-    if (pouvoir && this.influx < r.pouvoir.cout) { this.sons.jouer('refus'); this.ui.sansInflux(); return true }
+    const cout = this.coutPouvoir
+    if (pouvoir && this.influx < cout) { this.sons.jouer('refus'); this.ui.sansInflux(); return true }
     // au doigt, on ne peut pas viser en frappant : la première frappe verrouille la cible
     if (this.verrou === null && this.h.cmd.source === 'tactile') this.verrou = this.chercherCible()?.id ?? null
     const k = relais ? r.frappes.length - 1 : pouvoir || this.t > this.finSuite ? 0 : this.suite % r.frappes.length, f = pouvoir ? r.pouvoir : r.frappes[k]
     const vite = this.jauge.enEveil ? EVEIL.vitesse : 1, duree = f.duree / vite, impact = f.impact / vite, allonge = relais ? 5.5 : 2.6
     this.degainer()
-    if (pouvoir) this.influx -= r.pouvoir.cout
+    if (pouvoir) this.influx -= cout
     // vers la cible verrouillée, sinon vers ce que l'on regarde, sinon là où l'on marche
     const proche = this.type === 'lame'
     let v = this.cible
@@ -403,7 +437,8 @@ export class Combat {
     if (piece === 'pointFinal' && this.aiguise > 0 && !c.pouvoir) { fort *= 1.9; element = 'brulure'; this.aiguise = 0 }
     if (piece === 'longueNuit' && !c.pouvoir && ++this.orbes % 3 === 0) element ??= 'givre'
     if (this.enFievre) element ??= 'brulure'
-    const base = f.degats * puissance(this.niveau) * (1 + bonusArme(e, this.type, this.h.partie.d.pieces)) * this.jauge.degats * fort
+    if (this.sait('raison5')) { if (c.pouvoir) this.fixe = element; else { element ??= this.fixe; this.fixe = null } }
+    const base = f.degats * (c.pouvoir ? this.force(this.type) / this.profil.arme[this.type] * this.profil.pouvoir : this.force(this.type)) * this.jauge.degats * fort
     const choc: Choc = { degats: Math.round(base * (0.93 + Math.random() * 0.14)), recul: f.recul, etourdit: c.pouvoir ? r.pouvoir.etourdit : 0.1, rupture: f.rupture * Math.min(fort, 1.7) + (c.relais ? RELAIS.rupture : 0), arme: this.type, element }
     if (this.gen?.general === 'maitre') choc.lectureMaitre = {
       id: ++this.serieMaitre, geste: reponseMaitre ? 'contre' : c.pouvoir ? 'feinte' : 'frappe',
@@ -413,6 +448,7 @@ export class Combat {
       const baton = this.type === 'baton'
       const tir: Tir = { ...r.projectile, portee: f.portee, choc, perce: c.pouvoir, suit: baton ? 4.2 : 0.9, cible: c.cible, epais: baton ? 0.46 : c.pouvoir ? 0.42 : 0.26, scinde: piece === 'murmure' && !c.pouvoir }
       this.tirs.tirer(depart, but, tir)
+      if (c.pouvoir && this.sait('raison20')) { const d = depart.clone(), b = but.clone(); this.echo = { t: 0.4, jouer: () => { this.tirs.tirer(d, b, { ...tir, choc: this.demi(choc) }); this.sons.jouer('tir', { force: 0.6 }) } } }
       if (piece === 'centReponses' && !c.pouvoir) for (const a of [-0.15, 0.15]) {
         const dx = but.x - depart.x, dz = but.z - depart.z, co = Math.cos(a), si = Math.sin(a)
         this.tirs.tirer(depart, this.r.set(depart.x + dx * co - dz * si, but.y, depart.z + dx * si + dz * co), { ...tir, choc: { ...choc, degats: Math.round(choc.degats * 0.5), rupture: choc.rupture * 0.5 }, suit: 0, cible: null })
@@ -434,9 +470,17 @@ export class Combat {
       for (let i = 0; i < 3; i++) setTimeout(() => this.h.joueur.poserPas(p.x, p.z, p.y), i * 70)
       this.h.joueur.trainee.eclat(this.p.set(p.x, p.y + 0.5, p.z), 44, f.portee * 0.5)
       this.h.secouer(0.22)
+      if (this.sait('raison20')) this.echo = { t: 0.5, jouer: () => {
+        const demi = this.demi(choc), l = this.cibles.frapper({ ...demi, x: p.x, y: p.y, z: p.z, cap: 0, portee: f.portee, demiAngle: Math.PI })
+        this.h.joueur.poserPas(p.x, p.z, p.y)
+        this.sons.jouer('contre', { force: 0.6 })
+        if (l.length) this.toucher(l, false, demi)
+      } }
     }
     if (t.length) this.toucher(t, true, choc)
   }
+  /** Écho : le même choc, moitié moins fort. */
+  private demi(c: Choc): Choc { return { ...c, degats: Math.max(1, Math.round(c.degats * TALENT.echo)), rupture: c.rupture * TALENT.echo } }
 
   /** Des coups ont porté : nombres, élan, éléments, et ce que les pièces légendaires en tirent. */
   private toucher(l: Touche[], melee: boolean, c: Choc) {
@@ -451,7 +495,7 @@ export class Combat {
       if (c.element && c.etourdit > 0.3) this.jauge.beau('pouvoir')
       const soin = (this.jauge.enEveil ? EVEIL.vie : 0) + (this.enFievre ? FIEVRE.vie : 0)
       if (soin) this.vie = Math.min(this.vieMax, this.vie + this.vieMax * soin)
-      this.influx = Math.min(influxMax(this.niveau), this.influx + 0.8 * this.jauge.influx + (this.a('longueNuit') && l.some(t => this.cibles.suivre(t.id)?.element === 'givre') ? 4 : 0))
+      this.influx = Math.min(this.influxMax, this.influx + 0.8 * this.jauge.influx + (this.a('longueNuit') && l.some(t => this.cibles.suivre(t.id)?.element === 'givre') ? 4 : 0))
     }
     // les suites viennent après : elles frappent à leur tour
     for (const t of l) {
@@ -478,12 +522,14 @@ export class Combat {
     const F = FUSIONS[t.fusion!]
     this.ui.fusion(t.x, t.y + 0.9, t.z, F.nom, t.fusion!)
     this.jauge.beau('fusion')
+    if (this.sait('raison10')) this.influx = Math.min(this.influxMax, this.influx + TALENT.fusion)
+    const rayon = Math.max(F.rayon, this.sait('raison25') ? FUSIONS.embrasement.rayon : 0.3)
     this.tirs.eclair(this.p.set(t.x, t.y, t.z), F.rayon ? 3.4 : 2.2)
     this.h.joueur.trainee.eclat(this.p, F.rayon ? 60 : 34, F.rayon ? F.rayon * 0.45 : 0.9)
     this.h.secouer(F.rayon ? 0.3 : 0.2)
     this.cote('fusion', t.x, t.z, 1, t.fusion === 'thermique' ? 0 : t.fusion === 'embrasement' ? -2 : 2)
     if (t.fusion !== 'thermique') for (let i = 0; i < 3; i++) this.tirs.foudroyer(t.x + (i - 1) * 1.6, t.y + 6, t.z + (i % 2) - 0.5, t.x, t.y, t.z)
-    for (const q of this.cibles.percuter(t.x, t.y, t.z, Math.max(F.rayon, 0.3), { degats: Math.round(c.degats * F.degats), recul: F.rayon ? 4 : 1, etourdit: F.etourdit, rupture: F.rupture, arme: null, element: null })) this.ui.degats(q.x, q.y + 0.9, q.z, q.degats, 'fusion')
+    for (const q of this.cibles.percuter(t.x, t.y, t.z, rayon, { degats: Math.round(c.degats * F.degats), recul: F.rayon ? 4 : 1, etourdit: F.etourdit, rupture: F.rupture, arme: null, element: null })) this.ui.degats(q.x, q.y + 0.9, q.z, q.degats, 'fusion')
   }
   /** La foudre saute d'un ennemi à ses voisins. */
   private foudroyer(t: Touche, c: Choc) {
@@ -516,18 +562,22 @@ export class Combat {
     const v = this.cibles.suivre(m.id), j = this.h.joueur
     this.jauge.beau('grace')
     this.vie = Math.min(this.vieMax, this.vie + this.vieMax * GRACE.vie)
-    this.influx = Math.min(influxMax(this.niveau), this.influx + GRACE.influx)
+    this.influx = Math.min(this.influxMax, this.influx + GRACE.influx)
     this.h.secouer(0.5)
     this.sons.jouer('grace')
     this.ui.marquer('Coup de grâce')
     if (!v) return
-    const y = v.y + v.haut * 0.55, c: Choc = { degats: Math.round(GRACE.degats * puissance(this.niveau) * (1 + bonusArme(this.equipement, this.type, this.h.partie.d.pieces)) * this.jauge.degats), recul: 3, etourdit: 0, rupture: 0, arme: this.type, element: ARMES[this.type].pouvoir.element, grace: true }
+    const y = v.y + v.haut * 0.55, c: Choc = { degats: Math.round(GRACE.degats * this.force(this.type) * this.jauge.degats), recul: 3, etourdit: 0, rupture: 0, arme: this.type, element: ARMES[this.type].pouvoir.element, grace: true }
     const x = v.x, z = v.z, sol = v.y
     this.tirs.eclair(this.p.set(x, y, z), 3)
     j.trainee.eclat(this.p, 70, 1.4)
     for (let i = 0; i < 3; i++) setTimeout(() => j.poserPas(x, z, sol), i * 80)
     const t = this.cibles.percuter(x, y, z, 0.2, c)
     if (t.length) this.toucher(t, false, c)
+    if (this.sait('instinct20')) for (const q of this.cibles.autour(x, z, TALENT.onde.portee)) {
+      if (q.id === m.id) continue
+      for (const w of this.cibles.percuter(q.x, q.y + q.haut * 0.5, q.z, 0.15, { degats: Math.round(c.degats * TALENT.onde.part), recul: 5, etourdit: 0.6, rupture: 10, arme: null, element: null })) this.ui.degats(w.x, w.y + 0.4, w.z, w.degats, 'fusion')
+    }
     this.gel = 0.16
   }
   /** Élan plein : quelques secondes où tout va plus vite et plus fort. */
@@ -544,15 +594,17 @@ export class Combat {
     this.tirs.eclair(this.p, 4)
     this.sons.jouer('eveil')
     this.ui.marquer('Éveil')
+    if (this.sait('memoire30')) { this.vie = Math.min(this.vieMax, this.vie + this.vieMax * TALENT.eveil); this.ui.soin() }
     const c: Choc = { degats: Math.round(s.degats * puissance(this.niveau)), recul: s.recul, etourdit: s.etourdit, rupture: s.rupture, arme: null, element: null }
     const t = this.cibles.frapper({ ...c, x: p.x, y: p.y, z: p.z, cap: 0, portee: s.portee, demiAngle: Math.PI })
     if (t.length) this.toucher(t, false, c)
   }
 
   private esquiver() {
-    if (this.esquive || this.plongee || this.mise || this.lourd > 0 || this.t < this.finEsquive + ESQUIVE.pause || this.h.glisse() || !this.h.auSol()) return false
-    if (this.influx < ESQUIVE.cout) { this.sons.jouer('refus'); this.ui.sansInflux(); return true }
-    this.influx -= ESQUIVE.cout
+    if (this.esquive || this.plongee || this.mise || this.lourd > 0 || this.t < this.finEsquive + (this.sait('instinct5') ? 0 : ESQUIVE.pause) || this.h.glisse() || !this.h.auSol()) return false
+    const cout = ESQUIVE.cout * this.profil.esquive * (this.sait('instinct5') && this.t < this.finEsquive + 0.6 ? 0.5 : 1)
+    if (this.influx < cout) { this.sons.jouer('refus'); this.ui.sansInflux(); return true }
+    this.influx -= cout
     const j = this.h.joueur, v = this.cible
     // sans direction, on recule
     const cap = this.marche ?? j.cap + Math.PI, face = v ? Math.atan2(v.x - j.position.x, v.z - j.position.z) : this.marche === null ? j.cap : cap, e = tourner(cap - face)
@@ -573,7 +625,7 @@ export class Combat {
     // marteler la touche réduit la marge : la parade récompense celui qui regarde
     const presse = this.t < this.finParade + PARADE.pause + 0.35
     this.interrompre()
-    this.parade = { t: 0, parfaite: PARADE.parfaite * (presse ? 0.5 : 1) * (this.jauge.enEveil ? EVEIL.parade : 1) }
+    this.parade = { t: 0, parfaite: PARADE.parfaite * (presse ? 0.5 : 1) * (this.jauge.enEveil ? EVEIL.parade : 1) * this.profil.parade }
     this.degainer()
     if (v) j.cap = Math.atan2(v.x - j.position.x, v.z - j.position.z)
     j.geste('parade', PARADE.duree)
@@ -637,7 +689,7 @@ export class Combat {
     this.esquive!.frole = true
     this.frole = FROLE.duree * (this.a('sablier') ? 1.9 : 1)
     this.contre = FROLE.contre + (this.a('sablier') ? 0.9 : 0)
-    this.influx = Math.min(influxMax(this.niveau), this.influx + FROLE.influx)
+    this.influx = Math.min(this.influxMax, this.influx + FROLE.influx)
     this.jauge.beau('frole')
     this.sons.jouer('frole')
     this.h.joueur.trainee.eclat(this.h.joueur.position, 20, 0.7)
@@ -649,18 +701,19 @@ export class Combat {
     this.finParade = -9
     this.grace = Math.max(this.grace, 0.25)
     this.gel = 0.1
-    this.influx = Math.min(influxMax(this.niveau), this.influx + PARADE.influx)
+    this.influx = Math.min(this.influxMax, this.influx + PARADE.influx)
     this.tirs.eclair(main, 1.5)
     j.trainee.eclat(main, 30, 0.8)
     this.h.secouer(0.2)
     this.sons.jouer('parade')
     this.jauge.beau('parade')
+    if (this.sait('instinct10')) this.contre = Math.max(this.contre, FROLE.contre)
     if (this.type === 'lame' && this.a('contretemps')) this.entailler(c.x, c.z)
   }
   /** Contretemps : trois entailles fantômes répondent à une parade parfaite. */
   private entailler(x: number, z: number) {
     const p = this.h.joueur.position, id = this.cibles.viser(p.x, p.z, Math.atan2(x - p.x, z - p.z), 11, 0.9)?.id ?? null, monde = this.monde
-    const choc: Choc = { degats: Math.round(9 * puissance(this.niveau) * (1 + bonusArme(this.equipement, 'lame', this.h.partie.d.pieces)) * this.jauge.degats), recul: 0.5, etourdit: 0.1, rupture: 5, arme: 'lame', element: null }
+    const choc: Choc = { degats: Math.round(9 * this.force('lame') * this.jauge.degats), recul: 0.5, etourdit: 0.1, rupture: 5, arme: 'lame', element: null }
     for (let i = 0; i < 3; i++) setTimeout(() => {
       if (this.monde !== monde || this.chute) return
       const b = id === null ? null : this.cibles.suivre(id), cap = (b ? Math.atan2(b.x - p.x, b.z - p.z) : Math.atan2(x - p.x, z - p.z)) + (i - 1) * 0.12
@@ -677,6 +730,16 @@ export class Combat {
   }
 
   private encaisser(c: CoupRecu, garde: number) {
+    if (garde === 1 && this.sait('memoire20') && this.t > this.finGarde) {
+      // Souvenir gardien : ce coup-là ne compte pas
+      const j = this.h.joueur.position
+      this.finGarde = this.t + TALENT.garde
+      this.grace = 0.5
+      this.h.joueur.trainee.eclat(this.p.set(j.x, j.y + 1, j.z), 50, 1)
+      this.sons.jouer('garde')
+      this.ui.marquer('Souvenir gardien')
+      return
+    }
     const degats = Math.max(1, Math.round(c.degats * garde * this.clemence)), pare = garde < 1
     const p = this.h.joueur.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.max(0.1, Math.hypot(dx, dz)), part = degats / this.vieMax
     this.vie = Math.max(0, this.vie - degats)
@@ -701,7 +764,7 @@ export class Combat {
     this.sons.jouer(pare ? 'garde' : 'blesse', { force: 0.7 + part })
     this.degainer()
     // un coup lourd interrompt le geste en cours ; la sève se renverse au moindre choc, sans être perdue
-    if (!pare && !this.jauge.enEveil && (part > 0.12 || !this.coup)) { this.interrompre(); this.h.joueur.geste('touche', 0.4) }
+    if (!pare && !this.jauge.enEveil && (part > 0.12 || !this.coup) && !(this.gorgee && this.sait('memoire5'))) { this.interrompre(); this.h.joueur.geste('touche', 0.4) }
     if (this.vie <= 0) this.tomber(c.de)
   }
 
@@ -749,7 +812,7 @@ export class Combat {
       e.impose = { x: (m.x - p.x) * k * b, z: (m.z - p.z) * k * b }
       return e
     }
-    if (this.jauge.enEveil) e.frein = EVEIL.vitesse
+    e.frein = (this.jauge.enEveil ? EVEIL.vitesse : 1) * (this.course > 0 ? TALENT.vitesse : 1)
     if (this.plongee) { e.chute = ONDE.vitesse; e.frein = 0.3; return e }
     if (this.esquive) {
       // départ vif, fin amortie : l'intégrale donne exactement la distance voulue
@@ -783,6 +846,7 @@ export class Combat {
     this.contre = Math.max(0, this.contre - dt)
     this.lourd = Math.max(0, this.lourd - dt)
     this.aiguise = Math.max(0, this.aiguise - dt)
+    this.course = Math.max(0, this.course - dt)
     const lent = this.mise ? GRACE.lent : this.frole > 0 ? FROLE.vitesse : 1
     this.ralenti += (lent - this.ralenti) * Math.min(1, dt * (lent < 1 ? 30 : 7))
     if (this.ralenti > 0.99) this.ralenti = 1
@@ -804,7 +868,13 @@ export class Combat {
       g.bue = true
       this.h.partie.d.seve--
       this.h.partie.sauver()
-      this.vie = Math.min(this.vieMax, this.vie + Math.round(this.vieMax * SEVE.part))
+      this.vie = Math.min(this.vieMax, this.vie + Math.round(this.vieMax * SEVE.part * this.profil.soin))
+      if (this.sait('memoire25')) {
+        const s = TALENT.seve, choc: Choc = { degats: Math.round(s.degats * puissance(this.niveau)), recul: s.recul, etourdit: s.etourdit, rupture: s.rupture, arme: null, element: null }
+        const l = this.cibles.frapper({ ...choc, x: p.x, y: p.y, z: p.z, cap: 0, portee: s.portee, demiAngle: Math.PI })
+        this.h.joueur.poserPas(p.x, p.z, p.y)
+        if (l.length) this.toucher(l, false, choc)
+      }
       this.h.joueur.trainee.eclat(this.p.copy(p).setY(p.y + 1.1), 46, 0.8)
       this.sons.jouer('seve')
       this.ui.soin()
@@ -829,12 +899,15 @@ export class Combat {
       this.herauts.maj(dt * this.ralenti, this.proie, this.h.camera)
       if (!this.esquive) this.herauts.ecarter(p)
       this.tirs.maj(dt, this.cibles, (x, z) => m.terrain.hauteur(x, z))
+      if (this.echo && (this.echo.t -= dt) <= 0) { const e = this.echo; this.echo = null; if (!this.chute) e.jouer() }
+      if (this.alerte && !this.chute && this.sait('memoire15') && this.t > this.finOrbe) this.epauler()
       this.puiser()
       this.depuisCoup += dt
-      const calme = this.danger < 0.05, n = this.niveau
+      const calme = this.danger < 0.05
       // face à un général, seule la sève soigne
       if (!this.chute && !this.duel && this.depuisCoup > REGEN.repos) this.vie = Math.min(this.vieMax, this.vie + REGEN.vie * (calme ? 2.4 : 1) * dt)
-      this.influx = Math.min(influxMax(n), this.influx + (calme ? REGEN.influx : REGEN.influxCombat * this.jauge.influx) * dt)
+      else if (this.duel && !this.chute && this.sait('memoire10') && this.vie < this.vieMax / 3) this.vie = Math.min(this.vieMax / 3, this.vie + this.vieMax * TALENT.souffle * dt)
+      this.influx = Math.min(this.influxMax, this.influx + (calme ? REGEN.influx : REGEN.influxCombat * this.jauge.influx) * this.profil.regen * dt)
       if (!calme) this.range = TENUE
       else if (this.arme && this.verrou === null && (this.range -= dt) <= 0) this.ranger()
     } else this.grace = Math.max(this.grace, 0.8)
@@ -858,7 +931,18 @@ export class Combat {
     this.ui.elan(this.jauge.part, this.jauge.palier, this.jauge.enEveil, this.alerte || this.jauge.part > 0.02)
     this.ui.frole(1 - this.ralenti, this.contre > 0)
     this.ui.mire(!masque && this.epaule && this.verrou === null, !masque && this.epaule && !!this.dansLeViseur())
-    this.ui.armes(this.type, this.influx >= this.regle.pouvoir.cout, this.arme)
+    this.ui.armes(this.type, this.influx >= this.coutPouvoir, this.arme)
+  }
+
+  /** Compagnon éveillé : il tire sur la cible, ou sur ce qui est le plus proche. */
+  private epauler() {
+    const T = TALENT.compagnon, p = this.h.joueur.position, v = this.cible ?? this.cibles.autour(p.x, p.z, T.portee).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
+    if (!v || Math.hypot(v.x - p.x, v.z - p.z) > T.portee) return
+    this.finOrbe = this.t + T.delai
+    const depart = this.p.copy(this.h.compagnon.groupe.position)
+    this.tirs.tirer(depart, this.q.set(v.x, v.y + v.haut * VISEE.haut, v.z), { choc: { ...NEUTRE, degats: Math.round(T.degats * puissance(this.niveau)), rupture: 2 }, vitesse: 26, rayon: 0.5, portee: 24, perce: false, suit: 5, cible: v.id, epais: 0.3 })
+    this.tirs.eclair(depart, 0.4)
+    this.sons.jouer('sort', { force: 0.4 })
   }
 
   /** Les portails et le grand tronc rendent la sève. */

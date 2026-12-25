@@ -1,6 +1,6 @@
 # SynaptiQ Aventure · Chapitre 7 : Le Fossoyeur
 
-> **Codé en local le 25/12/2026, pas en ligne.** Les trois choix de la section « À trancher » ont été appliqués tels que proposés ; Jimmy ne les a pas encore validés. La note de conception d'origine des lots 2 à 6 est introuvable. Ce chapitre part du lore principal validé le 17/12/2026 et des six chapitres livrés ; il ne reprend pas cette note.
+> **En ligne depuis le 25/12/2026 (`f0b2ac6`).** Les trois choix ont été validés par Jimmy. La note de conception d'origine des lots 2 à 6 est introuvable. Ce chapitre part du lore principal validé le 17/12/2026 et des six chapitres livrés ; il ne reprend pas cette note.
 
 **But.** Faire comprendre au joueur, par le geste, que relire un souvenir l'empêche d'être oublié. Pas de coups à donner : après le duel du Maître, la traversée de L'Œil et la pièce de La Boucle, c'est une veille.
 
@@ -59,9 +59,9 @@ Simulation du 25/12/2026, un tirage par cas, sans relief ni obstacle : un ordre 
 - Écran tactile simulé (844 × 390) : ouverture de la veille et éveil d'une stèle au doigt.
 - Pas encore vérifié : vrai téléphone, manette, ressenti de la difficulté par un joueur humain.
 
-**Matières.** La Sylve n'a aucune lampe three.js : un `MeshStandardMaterial` y sort presque noir. Utiliser `matObjet` (`commun.ts`). La main droite du chapitre 4 avait ce défaut et pointait vers le coude ; elle est corrigée avec la gauche. Les décors du duel du Maître, de L'Œil et de La Boucle emploient encore l'ancienne matière.
+**Matières.** La Sylve n'a aucune lampe three.js : un `MeshStandardMaterial` y sort presque noir. Utiliser `matObjet` (`commun.ts`). La main droite du chapitre 4 avait ce défaut et pointait vers le coude ; elle est corrigée avec la gauche. Les décors du duel du Maître, de L'Œil et de La Boucle suivent dans le lot 1 du [jeu de rôle](aventure-jeu-de-role.md).
 
-## À trancher
+## Choix validés
 
 1. **La révélation** : c'est Mike, et non Higgs, qui a enterré la minute. Ce choix oriente la fin vers « accepter ».
 2. **Le trait** : la main gauche.

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { matObjet, type UniformesMonde } from '../commun'
 import type { Monde } from '../monde'
 import { NIVEAU_EAU } from '../terrain'
 import type { Ennemi } from './combat'
@@ -27,8 +28,8 @@ export class DuelMaitre implements Ennemi {
   private tempo = 0.7
   private charge = 0
   private recul = 0
-  private teinte = new THREE.MeshStandardMaterial({ color: 0x425260, roughness: 0.64, metalness: 0.42 })
-  private insigne = new THREE.MeshStandardMaterial({ color: 0xd8ad68, emissive: 0x9b6236, emissiveIntensity: 0.15 })
+  private teinte: THREE.ShaderMaterial
+  private insigne: THREE.ShaderMaterial
   private bras = new THREE.Group()
   private p = new THREE.Vector3()
   onParole: (texte: string) => void = () => {}
@@ -48,8 +49,10 @@ export class DuelMaitre implements Ennemi {
     return null
   }
 
-  constructor(private monde: Monde, private origine: THREE.Vector3, depart: THREE.Vector3, private niveau: number) {
+  constructor(u: UniformesMonde, private monde: Monde, private origine: THREE.Vector3, depart: THREE.Vector3, private niveau: number) {
     this.vie = this.vieMax = vieGeneral(350, niveau)
+    this.teinte = matObjet(u, 0x425260, { reflet: 0.5 })
+    this.insigne = matObjet(u, 0xd8ad68, { reflet: 0.6 })
     this.groupe.position.copy(depart)
     const piece = (g: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent = this.groupe) => {
       const o = new THREE.Mesh(g, mat)
@@ -97,8 +100,7 @@ export class DuelMaitre implements Ennemi {
       }
       if (d < 2.75 && this.tempo <= 0) this.charge = rapide ? 0.63 : 0.83
     }
-    this.insigne.emissive.setHex(this.charge > 0 ? 0xffffff : this.serie >= 2 ? 0xc36a31 : 0x9b6236)
-    this.insigne.emissiveIntensity = this.charge > 0 ? 0.85 : this.serie >= 2 ? 0.5 : 0.13
+    this.insigne.uniforms.uLueur.value.setHex(this.charge > 0 ? 0xffffff : this.serie >= 2 ? 0xc36a31 : 0x9b6236).multiplyScalar(this.charge > 0 ? 0.85 : this.serie >= 2 ? 0.5 : 0.13)
   }
 
   private direction = new THREE.Vector3()

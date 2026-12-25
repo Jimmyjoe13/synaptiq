@@ -129,8 +129,8 @@ export const ESPECES: Record<Espece, RegleEspece> = {
   ronce: { nom: 'Ronce', vie: 75, degats: 13, vitesse: 5.4, rayon: 0.8, vue: 16, portee: 6.5, annonce: 0.75, repos: 1.6, xp: 22, faible: 'lame' },
   fievre: { nom: 'Fièvre', vie: 170, degats: 22, vitesse: 2.6, rayon: 1.3, vue: 20, portee: 4.2, annonce: 1.05, repos: 2, xp: 48, faible: 'baton' },
 }
-/** Les créatures suivent le niveau du joueur, un peu moins vite que lui : progresser se sent. */
-export const vieCreature = (e: Espece, n: number) => Math.round(ESPECES[e].vie * (1 + 0.065 * (n - 1)))
+/** Les créatures suivent le niveau du joueur, nettement moins vite que lui : progresser se sent. */
+export const vieCreature = (e: Espece, n: number) => Math.round(ESPECES[e].vie * (1 + 0.045 * (n - 1)))
 export const degatsCreature = (e: Espece, n: number) => Math.round(ESPECES[e].degats * (1 + 0.075 * (n - 1)))
 /** Créatures qui ont une jauge de rupture : contenance, durée à genoux, dégâts multipliés pendant ce temps. */
 export const CORIACES: Partial<Record<Espece, { jauge: number; duree: number; fort: number }>> = { fievre: { jauge: 58, duree: 3.6, fort: 1.7 } }

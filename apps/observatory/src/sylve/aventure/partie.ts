@@ -4,6 +4,7 @@ import { nombre, objet, table, textes } from '../valider.ts'
 import { DONS, GENERAUX, type Places } from './generaux.ts'
 import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
 import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
+import { lireAttributs, lireTalents, type Attributs, type Choisis } from './talents.ts'
 import type { Don, Equipement, Etape, General, Legendaire, Mode, QueteActive, TypeArme } from './types.ts'
 
 const CLE = 'synaptiq-sylve-aventure:v1'
@@ -38,6 +39,8 @@ export interface DonneesPartie {
   butins: ButinPose[] // celles qui attendent encore au sol
   herauts: Record<string, number> // hérauts vaincus il y a peu, et quand (ms) : ils reprennent leur poste plus tard
   duels: number // hérauts vaincus en tout
+  attributs: Attributs // points placés dans chaque faculté
+  talents: Choisis // talent choisi à chaque palier
   scenes: string[] // cinématiques déjà vues : elles ne se relancent pas seules
   sons: { effets: number; ambiance: number }
 }
@@ -88,7 +91,7 @@ function lireButins(v: unknown): ButinPose[] {
 }
 
 export function lirePartie(brut: unknown): DonneesPartie {
-  const d = objet(brut), s = objet(d.sons), vues = new Set<string>(), pieces = lirePieces(d.pieces), maintenant = Date.now()
+  const d = objet(brut), s = objet(d.sons), vues = new Set<string>(), pieces = lirePieces(d.pieces), maintenant = Date.now(), niveau = niveauDe(entier(d.xp)).niveau
   const actives = (Array.isArray(d.actives) ? d.actives : []).map(quete).filter((q): q is QueteActive => !!q && !vues.has(q.id) && !!vues.add(q.id))
   return {
     mode: d.mode === 'balade' || d.mode === 'aventure' ? d.mode : null,
@@ -116,6 +119,8 @@ export function lirePartie(brut: unknown): DonneesPartie {
     // un instant futur (horloge déréglée) ou trop ancien ne retient plus personne
     herauts: Object.fromEntries(Object.entries(objet(d.herauts)).filter(([, t]) => typeof t === 'number' && t <= maintenant && maintenant - t < HERAUT.revient)) as Record<string, number>,
     duels: entier(d.duels),
+    attributs: lireAttributs(objet(d.attributs), niveau),
+    talents: lireTalents(objet(d.talents), niveau),
     scenes: [...new Set(textes(d.scenes))],
     sons: { effets: nombre(s.effets, 0.6, 0, 1), ambiance: nombre(s.ambiance, 0.45, 0, 1) },
   }
