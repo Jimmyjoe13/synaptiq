@@ -26,7 +26,7 @@ export function annonce(frais: readonly string[], noeuds: readonly { id: string;
   const vus = new Set(frais), par = new Map<string, number>(), n = frais.length
   for (const x of noeuds) if (vus.has(x.id)) { const z = zoneDe(x.c); par.set(z, (par.get(z) ?? 0) + 1) }
   const ou = [...par].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 3).map(([z, k]) => `${nb(k)} ${ZONES[z].dans}`).join(', ') + (par.size > 3 ? ', le reste ailleurs' : '')
-  return `${n === 1 ? 'Un souvenir est arrivé' : `${Maj(nb(n))} souvenirs sont arrivés`} ${premiere ? 'ces derniers jours' : 'depuis votre dernière visite'}${par.size > 1 || n === 1 ? ` : ${ou}` : ` ${ZONES[[...par.keys()][0]].dans}`}. La Voix vous en parlera.`
+  return `${n === 1 ? 'Un souvenir est arrivé' : `${Maj(nb(n))} souvenirs sont arrivés`} ${premiere ? 'ces derniers jours' : 'depuis votre dernière visite'}${par.size > 1 || n === 1 ? ` : ${ou}` : ` ${ZONES[[...par.keys()][0]].dans}`}. La Voix vous en parlera.`
 }
 
 /* ── briques ── */

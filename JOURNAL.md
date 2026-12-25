@@ -28,6 +28,7 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Lot 4, en local** : nom, taille, carrure, couleurs par pièce, motifs, équipement visible. 152 tests.
 - **Lot 5, en local** : origine, huit entretiens avec la Voix, penchant envers Higgs. 157 tests.
 - **Cinq lots livrés** (`7485cac`), front seul, site et mobile. Fichiers servis identiques au build, API non redémarrée. Contrôle en ligne par l’interface, au bureau et en 390 × 844 : entrée, annonce des souvenirs, atelier, carnet. Pas de partie complète en production.
+- **Affichage au téléphone, committé, pas encore en ligne** : les annonces ne recouvrent plus les bulles d’action ; sur un petit écran couché, annonces et bulles ne sortent plus de l’écran. Mesuré sur cinq tailles, de 360 × 640 à 844 × 390.
 - **Suite** : surveiller Postgres quelques jours, retours de jeu de Jimmy sur les cinq lots, puis conception du chapitre 8 (L’Égareur).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle

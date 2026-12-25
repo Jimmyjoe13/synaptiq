@@ -55,7 +55,7 @@ test('jamais plus de douze arrivées gardées, un souvenir disparu s’oublie, u
 test('l’annonce dit combien, et où', () => {
   const g = cerveau()
   assert.equal(annonce([], g.nodes, false), null)
-  assert.equal(annonce(['s-0'], g.nodes, false), 'Un souvenir est arrivé depuis votre dernière visite : un dans les Alertes. La Voix vous en parlera.')
+  assert.equal(annonce(['s-0'], g.nodes, false), 'Un souvenir est arrivé depuis votre dernière visite : un dans les Alertes. La Voix vous en parlera.')
   assert.equal(annonce(['s-0', 's-8'], g.nodes, true), 'Deux souvenirs sont arrivés ces derniers jours dans les Alertes. La Voix vous en parlera.')
   assert.match(annonce(['s-0', 's-8', 's-1'], g.nodes, false), /: deux dans les Alertes, un dans les Décisions\./)
   assert.match(annonce(['s-0', 's-1', 's-2', 's-3'], g.nodes, false), /^Quatre .*, le reste ailleurs\. La Voix/)
