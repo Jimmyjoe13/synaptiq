@@ -5,6 +5,7 @@ import type { Arrivees } from './chroniques.ts'
 import { CLASSES, type Classe } from './classes.ts'
 import { DONS, GENERAUX, type Places } from './generaux.ts'
 import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
+import { ENTRETIENS, estOrigine, type Origine } from './role.ts'
 import { lireSac, lireTenue, ORDRE_SORTES, type Objet, type Sorte, type Tenue } from './objets.ts'
 import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
 import { lireAttributs, lireTalents, type Attributs, type Choisis } from './talents.ts'
@@ -51,7 +52,10 @@ export interface DonneesPartie {
   mues: number // Sèves blanches déjà bues
   arrivees: Record<string, Arrivees> // par cerveau : ce que l'on connaissait à la dernière visite, et les arrivées sans quête
   sagas: Record<string, number> // par cerveau : quand la dernière chronique a été acceptée (ms)
-  penchants: Record<Penchant, number> // ce que Mike a fait des ombres
+  penchants: Record<Penchant, number> // ce que Mike a fait des ombres, et dit de Higgs
+  origine: Origine | null // ne change que des répliques
+  sondes: string[] // entretiens où une faculté a ouvert une réponse (récompense unique)
+  entretiens: string[] // conversations déjà menées avec la Voix
   scenes: string[] // cinématiques déjà vues : elles ne se relancent pas seules
   sons: { effets: number; ambiance: number }
 }
@@ -146,6 +150,9 @@ export function lirePartie(brut: unknown): DonneesPartie {
     arrivees: Object.fromEntries(Object.entries(objet(d.arrivees)).map(([a, v]) => [a, objet(v)] as const).filter(([, v]) => typeof v.vu === 'number' && Number.isFinite(v.vu)).map(([a, v]) => [a, { vu: v.vu as number, ids: [...new Set(textes(v.ids))] }])),
     sagas: Object.fromEntries(Object.entries(objet(d.sagas)).filter(([, t]) => typeof t === 'number' && t <= maintenant)) as Record<string, number>,
     penchants: { detruire: entier(objet(d.penchants).detruire), enfermer: entier(objet(d.penchants).enfermer), accepter: entier(objet(d.penchants).accepter) },
+    origine: estOrigine(d.origine) ? d.origine : null,
+    sondes: [...new Set(textes(d.sondes))].filter(id => ENTRETIENS.some(e => e.id === id)),
+    entretiens: [...new Set(textes(d.entretiens))].filter(id => ENTRETIENS.some(e => e.id === id)),
     scenes: [...new Set(textes(d.scenes))],
     sons: { effets: nombre(s.effets, 0.6, 0, 1), ambiance: nombre(s.ambiance, 0.45, 0, 1) },
   }

@@ -8,7 +8,7 @@
 | 2. Butin et inventaire | Six emplacements (arme, masque, cape, gants, bottes, reliques), quatre raretés, butin des créatures, nids et quêtes, recyclage | Codé en local, à montrer |
 | 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis chroniques : quêtes longues avec un choix, un boss et une pièce unique | Codé en local, à montrer |
 | 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | Codé en local, à montrer |
-| 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | À faire |
+| 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | Codé en local, à montrer |
 
 ## Règles retenues
 
@@ -95,3 +95,14 @@ Tout se règle dans l'Atelier. Sans rien toucher, l'apparence reste celle d'avan
 - **Code** : `tenue.ts` (module pur) ; gants et bottes sont repérés par les os du modèle dans `explorateur.ts`.
 
 **Vérifié en local** : 152 tests, typage, deux builds. Dans Chrome, au bureau et en 390 × 844 : chaque réglage, rechargement, équipement montré ou caché, nom dans un dialogue. Les quatre silhouettes ont été photographiées.
+
+## Lot 5 : rôle
+
+- **Origine** : Archiviste, Veilleur ou Bricoleur, à dire à une Voix après les premiers gestes. Elle ne change que des répliques.
+- **Entretiens** : huit conversations sur Higgs, une au début puis une après chaque général repris. Les textes n'annoncent rien des chapitres 8 et 9.
+- **Creuser** : dans chaque entretien, une réplique propre à l'origine et une autre qui demande assez de Raison, d'Instinct ou de Mémoire (de 2 à 10, points innés compris). Hors de portée, elle se montre grisée avec ce qu'il manque.
+- **Prendre position** : détruire, enfermer ou accepter. Aucune réponse n'est fausse. Les choix faits dans les chroniques comptent aussi.
+- **Penchant** : affiché dans le carnet à partir de deux choix, s'il y a une majorité. La Voix y fait parfois allusion. Il servira aux chapitres 8 et 9 ; il ne change rien aux combats.
+- **Code** : `role.ts` (module pur) ; champs `origine`, `entretiens`, `sondes` et `penchants` de la partie.
+
+**Vérifié en local** : 157 tests, typage, deux builds. Dans Chrome, au bureau et en 390 × 844 : origine, deux entretiens sur huit, réponse fermée puis ouverte, penchant dans le carnet, rechargement. Les six autres entretiens sont contrôlés par les tests, pas joués.

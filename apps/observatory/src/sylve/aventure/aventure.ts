@@ -31,10 +31,11 @@ import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, reparer, reperes } from './quetes.ts'
 import { niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
+import { ACCUEIL, entretien, ENVERS, ORIGINES, PENCHANTS, tendance, XP_ENTRETIEN, type Entretien, type Origine } from './role.ts'
 import { annonce, proposerTout, relever } from './chroniques.ts'
 import { accorder, ameliorer, nomObjet, porterObjet, ranger, RARETES, recycler, tirer, zoneConnue, type Source } from './objets.ts'
 import { prendreClasse, SEVE_BLANCHE, sevesBlanches } from './classes.ts'
-import { apprendre, paliersLibres, placer, pointsLibres, vierge } from './talents.ts'
+import { apprendre, ATTRIBUTS, paliersLibres, placer, pointsLibres, totaux, vierge } from './talents.ts'
 import { Reperes } from './reperes'
 import { CATALOGUE_SCENES, Cinemas, type IdScene } from './scenes'
 import { Sons, type Son } from './sons'
@@ -550,7 +551,8 @@ export class Aventure {
     this.emettre({ type: 'parle' })
     const q = d.actives.find(a => a.agent === agent && interroge(a))
     if (q) { this.epreuve(q); return }
-    let texte = SALUTS[Math.floor(Math.random() * SALUTS.length)]
+    const envers = tendance(d.penchants)
+    let texte = envers && Math.random() < 0.3 ? ACCUEIL[envers] : SALUTS[Math.floor(Math.random() * SALUTS.length)]
     if (premiere) {
       d.rencontres.push(agent)
       this.h.partie.sauver()
@@ -605,10 +607,45 @@ export class Aventure {
       else if (this.d.repris.includes('fossoyeur')) choix.unshift({ texte: 'Relire la minute enterrée', agir: () => this.ouvrirSouvenirFossoyeur() })
       else choix.unshift({ texte: 'Veiller les stèles du Fossoyeur', sous: '« Il a fait effacer cette minute. Ne creusez pas. »', agir: () => this.commencerVeillee() })
     }
+    // les quêtes d'abord, le premier jour : la conversation vient après les premiers gestes
+    const e = entretien(this.d.entretiens, this.d.repris)
+    if (e && this.d.faites.includes('eveil:gestes')) choix.unshift(this.d.origine ? { texte: 'Parler de Higgs', sous: e.sujet, agir: () => this.converser(e) } : { texte: 'Dire qui je suis', sous: 'Votre origine change vos répliques, pas vos forces', agir: () => this.sePresenter() })
     if (!this.d.classe) choix.unshift({ texte: 'Choisir ma classe', sous: 'Un seul choix, pour toute la partie', agir: () => this.carnet('talents') })
     if (pointsLibres(this.d.attributs, this.niveau) < this.niveau - 1 || Object.keys(this.d.talents).length) choix.push({ texte: 'Redistribuer mes points et mes talents', sous: 'Gratuit', agir: () => this.redistribuer() })
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
+  }
+  /** L'origine : trois façons de répondre à la Voix. */
+  private sePresenter() {
+    const nom = `La Voix ${deAgent(this.agent)}`, o = { couleur: this.h.couleur(this.agent) }
+    this.ui.dialogue(nom, 'Sous le masque, je ne vois rien. Dites-moi au moins ce que vous faisiez, avant.', (Object.keys(ORIGINES) as Origine[]).map(k => ({
+      texte: ORIGINES[k].dit, sous: ORIGINES[k].nom, agir: () => {
+        this.d.origine = k
+        this.h.partie.sauver()
+        this.sons.jouer('choix')
+        const e = entretien(this.d.entretiens, this.d.repris)
+        this.ui.dialogue(nom, ORIGINES[k].reponse, [...(e ? [{ texte: 'Parler de Higgs', sous: e.sujet, agir: () => this.converser(e) }] : []), { texte: 'Revenir à la Voix', agir: () => this.accueilVoix('Je vous écoute.') }, { texte: 'Au revoir', agir: () => this.h.fermer() }], o)
+      },
+    })), o)
+  }
+  /** Un entretien : on peut creuser (origine, faculté), puis on prend position. Aucune réponse n'est fausse. */
+  private converser(e: Entretien, texte = e.question, dits: readonly string[] = []) {
+    const d = this.d, nom = `La Voix ${deAgent(this.agent)}`, o = { couleur: this.h.couleur(this.agent) }, f = e.faculte, a = totaux(d.attributs, d.classe)[f.k], F = ATTRIBUTS[f.k].nom
+    const choix: Choix[] = PENCHANTS.map(p => ({ texte: e.positions[p][0], sous: { detruire: 'Détruire', enfermer: 'Enfermer', accepter: 'Accepter' }[p], agir: () => {
+      d.penchants = { ...d.penchants, [p]: d.penchants[p] + 1 }
+      d.entretiens = [...d.entretiens, e.id]
+      this.sons.jouer('choix')
+      this.gagner(XP_ENTRETIEN.fin, 'entretien')
+      this.ui.dialogue(nom, e.positions[p][1], [{ texte: 'Revenir à la Voix', agir: () => this.accueilVoix('Autre chose ?') }, { texte: 'Au revoir', agir: () => this.h.fermer() }], o)
+    } }))
+    if (d.origine && !dits.includes('origine')) { const [dit, reponse] = e.origine[d.origine]; choix.push({ texte: dit, sous: ORIGINES[d.origine].nom, agir: () => this.converser(e, reponse, [...dits, 'origine']) }) }
+    if (!dits.includes('faculte')) choix.push(a >= f.besoin
+      ? { texte: f.dit, sous: `${F} ${f.besoin}`, agir: () => {
+        if (!d.sondes.includes(e.id)) { d.sondes = [...d.sondes, e.id]; this.gagner(XP_ENTRETIEN.faculte, 'bien vu') }
+        this.converser(e, f.reponse, [...dits, 'faculte'])
+      } }
+      : { texte: 'Il y aurait autre chose à dire', sous: `Demande ${f.besoin} en ${F}, vous avez ${a}`, ferme: true, agir: () => {} })
+    this.ui.dialogue(nom, texte, choix, o)
   }
   private duelDilemme(etat: DuelDilemme) {
     if (!this.monde || this.agent !== this.d.generaux.dilemme || !this.d.repris.includes('tocsin')) return
@@ -1237,6 +1274,7 @@ export class Aventure {
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
       histoire: {
         ...filHistoire(d, m.agent),
+        envers: ENVERS[tendance(d.penchants) ?? 'indecis'] + (d.origine ? ` Avant tout cela, vous étiez ${ORIGINES[d.origine].nom.toLowerCase()}.` : ''),
         souvenir: d.repris.includes('fossoyeur') ? { titre: SOUVENIR_FOSSOYEUR.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirFossoyeur()) }
           : d.repris.includes('boucle') ? { titre: SOUVENIR_BOUCLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirBoucle()) }
           : d.repris.includes('oeil') ? { titre: SOUVENIR_OEIL.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirOeil()) }

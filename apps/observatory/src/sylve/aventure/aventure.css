@@ -158,6 +158,7 @@
 /* sous une longue liste d'objectifs, accepter reste à portée de main */
 .sa-etapes ~ .sa-choix { position: sticky; bottom: -22px; padding: 10px 0 14px; background: linear-gradient(transparent, rgb(6, 11, 22) 14px); }
 #sylve-hud .sa-choix button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px; border-radius: 10px; text-align: left; line-height: 1.35; }
+#sylve-hud .sa-choix [data-ferme] { opacity: .55; cursor: not-allowed; }
 #sylve-hud .sa-choix button:focus-visible { background: rgba(160, 200, 240, .14); }
 .sa-choix svg { flex: none; color: var(--or); }
 .sa-choix kbd { flex: none; min-width: 26px; padding: 2px 7px; text-align: center; border-radius: 6px; background: rgba(160, 200, 240, .16); font: 500 13px var(--font-mono); }

@@ -26,7 +26,8 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Lot 2, en local** : objets communs, rares et épiques, inventaire comparé, résine. 135 tests.
 - **Lot 3, en local** : quêtes nées des nouveaux souvenirs, chroniques avec choix, ombre et pièce unique. 147 tests.
 - **Lot 4, en local** : nom, taille, carrure, couleurs par pièce, motifs, équipement visible. 152 tests.
-- **Suite** : surveiller Postgres quelques jours, essai des lots 1 à 4 par Jimmy, puis lot 5 (rôle).
+- **Lot 5, en local** : origine, huit entretiens avec la Voix, penchant envers Higgs. 157 tests.
+- **Suite** : surveiller Postgres quelques jours, essai des cinq lots par Jimmy, livraison sur accord, puis conception du chapitre 8 (L’Égareur).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 

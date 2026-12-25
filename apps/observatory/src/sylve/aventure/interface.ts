@@ -58,11 +58,11 @@ const pluriel = (n: number, un: string, des = `${un}s`) => `${n.toLocaleString('
 const metres = (d: number) => (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`)
 
 export interface Etat { niveau: number; dans: number; sur: number; vie: number; vieMax: number; influx: number; influxMax: number; aChoisir: number }
-export interface Choix { texte: string; sous?: string; picto?: string; droite?: string; agir(): void }
+export interface Choix { texte: string; sous?: string; picto?: string; droite?: string; ferme?: boolean; agir(): void } // `ferme` : montré, mais hors de portée
 export interface Carnet {
   etat: Etat
   resume: string
-  histoire: { titre: string; piste: string; recit: string; souvenir: { titre: string; lire(): void } | null }
+  histoire: { titre: string; piste: string; recit: string; envers: string; souvenir: { titre: string; lire(): void } | null }
   actives: QueteActive[]
   suivie: string | null
   compte(q: QueteActive): { fait: number; total: number }
@@ -393,7 +393,7 @@ export class InterfaceAventure {
     const dire = (t: string) => (o.details || o.panneau === 'epreuve' ? t : this.hud.nommer(t)) // les vrais souvenirs restent tels quels
     const p = this.hud.ouvrir(o.panneau ?? 'dialogue', nom, `
       <p class="sa-dit">${esc(dire(texte))}</p>${o.details ?? ''}
-      <div class="sa-choix">${choix.map((c, i) => `<button type="button"${i ? '' : ' data-premier'}><kbd>${i + 1}</kbd>${c.picto ?? ''}<span>${esc(dire(c.texte))}${c.sous ? `<small>${esc(c.sous)}</small>` : ''}</span>${c.droite ? `<em>${esc(c.droite)}</em>` : ''}</button>`).join('')}</div>`)
+      <div class="sa-choix">${choix.map((c, i) => `<button type="button"${i ? '' : ' data-premier'}${c.ferme ? ' disabled data-ferme' : ''}><kbd>${i + 1}</kbd>${c.picto ?? ''}<span>${esc(dire(c.texte))}${c.sous ? `<small>${esc(c.sous)}</small>` : ''}</span>${c.droite ? `<em>${esc(c.droite)}</em>` : ''}</button>`).join('')}</div>`)
     if (o.couleur) p.style.setProperty('--c', o.couleur)
     p.querySelectorAll<HTMLButtonElement>('.sa-choix button').forEach((b, i) => b.addEventListener('click', () => choix[i].agir()))
     return p
@@ -436,7 +436,7 @@ export class InterfaceAventure {
   private pageHistoire(z: HTMLElement, c: Carnet) {
     const h = c.histoire
     z.innerHTML = `<article style="--c:var(--sy-or, #ffd36a)"><p class="sy-meta">Chapitre ${numeroChapitre(h.titre)}</p><h3>${esc(h.titre)}</h3>
-      <p class="sa-recit">${esc(this.hud.nommer(h.recit))}</p><p><strong>Piste : </strong>${esc(this.hud.nommer(h.piste))}</p>
+      <p class="sa-recit">${esc(this.hud.nommer(h.recit))}</p><p><strong>Piste : </strong>${esc(this.hud.nommer(h.piste))}</p><p><strong>Envers Higgs : </strong>${esc(h.envers)}</p>
       ${h.souvenir ? `<div class="sy-actions"><button type="button" data-souvenir-veille>${esc(h.souvenir.titre)}</button></div>` : ''}</article>`
     z.querySelector('[data-souvenir-veille]')?.addEventListener('click', () => h.souvenir?.lire())
   }
