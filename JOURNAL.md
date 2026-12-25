@@ -14,6 +14,14 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ---
 
+## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
+
+- **Livré** : fil rouge Mike–Higgs, six chapitres jouables, équipement et légendaires chez les Hérauts. [Détail et reprise](docs/aventure-plan.md).
+- **Production** : Observatoire `0f5f9ff` sur Oracle ; seul le front a changé. Prototype de La Boucle sauvegardé avant bascule. Dernier contrôle : front et API répondent, PostgreSQL et Redis sains.
+- **Validation** : 98 tests, TypeScript, et parcours de La Boucle dans Chrome local (erreur, trois passages, souvenir, oreille droite et XP après rechargement). Pas de parcours intégral en production.
+- **Agent** : Codex CLI utilise désormais Oracle via Tailscale, au lieu de l’ancienne adresse locale. Lecture des dix compartiments via MCP confirmée ; pas de lancement de Codex, pas de test d’écriture. Pas de connecteur SynaptiQ direct pour Dot.
+- **Suite** : concevoir Le Fossoyeur, puis L’Égareur et Le Faux Prophète. Aucun travail ni déploiement en cours à la clôture.
+
 ## 17/12/2026 — Sylve · mode Aventure, étapes 1 et 2 sur 5
 - **Objectif** : faire de l'exploration un jeu de rôle dont les quêtes et les créatures viennent des souvenirs du cerveau.
 - **Livré** (`493f651` à `0e36748`, fusionnés dans `main` et déployés le jour même, après feu vert de Jimmy) : choix balade ou aventure à l'entrée ; quêtes tirées des souvenirs par des règles, sans IA, carnet et recueil des lectures ; combat en temps réel (trois armes, esquive, verrouillage, quatre créatures, nids qui voilent un souvenir) ; défaite sans perte ; sons synthétisés ; partie exportable ; gestes au doigt. Trois défauts visibles en balade corrigés au passage (ADR-012).

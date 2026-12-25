@@ -36,6 +36,7 @@ Point d'entrée unique pour naviguer dans la documentation du workspace **Synapt
 | [mcp-server.md](mcp-server.md) | Installation, transports (`stdio` / `streamable-http`) et outils du serveur MCP |
 | [apps/api/README.md](../apps/api/README.md) | API FastAPI `/v1/*`, authentification Bearer/scopes et observabilité |
 | [apps/worker/README.md](../apps/worker/README.md) | Worker de consolidation Redis Streams, embeddings et sommeil nocturne (`sommeil.py`) |
+| [aventure-plan.md](aventure-plan.md) | État par chapitre, vérifications et plan de reprise de la Sylve |
 | [apps/observatory/README.md](../apps/observatory/README.md) | Observatoire des Cerveaux (frontend 3D lecture seule : constellation de cerveaux et Sylve Synaptique, le monde à explorer en balade ou en aventure) |
 | [benchmarks/README.md](../benchmarks/README.md) | Protocole LOCOMO, rappel hybride et comparaison avec recherche statique |
 | [benchmarks/EXPLAIN_retrieval.md](../benchmarks/EXPLAIN_retrieval.md) | Plans d'exécution `EXPLAIN ANALYZE` PostgreSQL/HNSW |

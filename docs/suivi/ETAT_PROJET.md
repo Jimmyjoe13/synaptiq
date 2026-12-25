@@ -1,6 +1,6 @@
 # État du projet SynaptiQ
 
-> **Date de référence** : 17/12/2026 · **Version moteur** : `v0.5.0` · **Branche** : `main`, poussée ; Observatoire déployé depuis `0e36748`, mode Aventure compris
+> **Date de référence** : 18/12/2026 · **Moteur** : `v0.5.0` · **Front Oracle** : `0f5f9ff` depuis `feat/aventure-lot1` (branche locale, sans fusion ni push de ce lot).
 
 ---
 
@@ -13,7 +13,7 @@
 | **Worker & Sommeil** | [`apps/worker`](../../apps/worker/README.md) | `v0.5.0` · Redis Streams + DLQ, `sommeil.py` nocturne | ✅ Production | [`apps/worker/README.md`](../../apps/worker/README.md) |
 | **Relay Outbox** | [`apps/relay`](../../apps/relay) | `v0.5.0` · publication transactionnelle outbox → Redis | ✅ Production | [`EXPLOITATION.md`](EXPLOITATION.md) |
 | **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ⚠️ Correctif local en attente | [`docs/mcp-server.md`](../mcp-server.md) |
-| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Refonte graphique, Sylve Synaptique (balade et aventure), BFF durci (`0e36748`) | ✅ Production | [`apps/observatory/README.md`](../../apps/observatory/README.md) |
+| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–6, front `0f5f9ff` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
 | **SDK Python & TS** | [`packages/`](../../packages) | `synaptiq-sdk` · `@synaptiq/sdk` | ✅ Maintenu | [`docs/agent-integration.md`](../agent-integration.md) |
 
 ---
@@ -37,6 +37,7 @@
 | **P0** | Garde-fou MCP `DELETE /mcp/` | Modifications locales non commitées dans `apps/mcp/server.py` et `tests/unit/test_mcp_server.py` | Lancer les tests ciblés puis committer séparément |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
-| **P1** | Sylve, mode Aventure | Étapes 1 (quêtes, carnet) et 2 (combat) en production depuis le 17/12/2026 | Prochaine session : lore, bestiaire, quêtes, équipement à ramasser ([`ROADMAP.md`](ROADMAP.md)) |
+| **P1** | Sylve, mode Aventure | Six chapitres en production ; tests de La Boucle validés en local | Concevoir Le Fossoyeur, puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |
+| **P1** | Connexion agent | Codex CLI : Oracle via Tailscale, lecture MCP confirmée ; Dot : pas de connecteur direct | Écriture non testée ; aucune migration de mémoire Dot. |
 | **P1** | Observatoire sur vrai matériel | Téléphone et manette testés en simulation seulement | Essai réel |
 | **P1** | Benchmark LOCOMO complet | 10 conversations (~1 990 questions) non exécuté | Exécuter `make bench` avec endpoint LLM joignable |

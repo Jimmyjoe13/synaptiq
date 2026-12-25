@@ -9,4 +9,4 @@
 3. **Victoire.** À la première victoire seulement, restituer la main droite et révéler comment Mike a entraîné Higgs à anticiper ses gestes. Sauvegarder victoire, XP et trait avant d’afficher le souvenir ; le rendre relisible dans le carnet.
 4. **Validation future.** Vérifier qu’une ancienne partie trouve la piste, qu’aucun loot n’est nécessaire, qu’une répétition est annoncée puis bloquée, que la variation fonctionne et que l’abandon, la défaite et la revanche n’altèrent pas les récompenses. Valider en local avant toute mise en ligne.
 
-**État :** piste, exercice, duel dans la Sylve et restitution de la main intégrés en local. Validation du duel et réglage de sa difficulté à terminer avant mise en ligne.
+**État au 18/12/2026 :** en production sur Oracle depuis `cfa0d28`. Le vrai duel, le blocage des gestes répétés, sa levée en variant, et la conservation de la main droite après rechargement ont été vérifiés en local. L’équilibrage ressenti reste à juger à la main. Voir le [plan Aventure](aventure-plan.md).

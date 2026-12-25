@@ -1,6 +1,6 @@
 # Feuille de route (Roadmap) — SynaptiQ
 
-> **Mise à jour** : 17/12/2026 · Source consolidée (remplace les anciennes listes dispersées).
+> **Mise à jour** : 18/12/2026 · Feuille de route consolidée.
 
 ---
 
@@ -30,14 +30,12 @@
 
 ### Observatoire des Cerveaux (`apps/observatory`)
 - [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (en production depuis le 17/12/2026).
-- [ ] **Aventure, prochaine session** (demande du 17/12/2026, plan à valider avant de coder) :
-  - [ ] un lore ;
-  - [ ] un bestiaire plus large ;
-  - [ ] des quêtes plus riches ;
-  - [ ] de l'équipement à ramasser, avec l'inventaire et l'atelier (étape 3 du plan d'origine).
+- [x] Chapitres 1–6, progression narrative, souvenirs et traits ; équipement et légendaires après les Hérauts. En production sur Oracle.
+- [ ] **Prochaine session Aventure : Le Fossoyeur** (chapitre 7), puis L’Égareur et Le Faux Prophète. Voir le [plan Aventure](../aventure-plan.md).
+- [ ] Élargir le bestiaire et enrichir les quêtes au-delà des rencontres déjà livrées.
 - [ ] Aventure, étape 4 : compétences par famille de régions, un gardien par zone, final au centre.
 - [ ] Aventure, étape 5 : équilibrage (niveaux gagnés trop vite, fièvre sans danger à distance), manette et tactile, documentation, relecture complète.
-- [ ] Lancer `npm test` de l'Observatoire dans la CI (les règles du jeu ne sont testées qu'à la main).
+- [ ] Ajouter les 98 tests actuels de l’Observatoire à la CI si elle ne les exécute pas encore.
 - [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés).
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
 - [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).

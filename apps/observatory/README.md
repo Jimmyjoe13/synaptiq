@@ -8,7 +8,9 @@ Frontend **lecture seule** des cerveaux SynaptiQ (Three.js + Vite + TypeScript),
   nuit. Chaque plante est un souvenir, chaque filament une intrication, chaque portail un autre agent.
 
 Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**, mode Aventure (quêtes et combat)
-le **17/12/2026**.
+le **17/12/2026**. Le front Oracle du **18/12/2026** (`0f5f9ff`) inclut les six premiers chapitres, jusqu’à La Boucle. Voir le [plan Aventure](../../docs/aventure-plan.md) pour les validations et la prochaine rencontre.
+
+En Aventure, les Hérauts de Higgs peuvent lâcher de l’équipement, y compris légendaire. Ramasser avec **E** puis ouvrir le carnet pour équiper. Aucun équipement n’est garanti au prologue.
 
 ## Accès
 
