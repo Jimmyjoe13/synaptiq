@@ -31,6 +31,7 @@ import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
 import { niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
+import { accorder, ameliorer, nomObjet, porterObjet, ranger, RARETES, recycler, tirer, type Source } from './objets.ts'
 import { prendreClasse, SEVE_BLANCHE, sevesBlanches } from './classes.ts'
 import { apprendre, paliersLibres, placer, pointsLibres, vierge } from './talents.ts'
 import { Reperes } from './reperes'
@@ -313,6 +314,7 @@ export class Aventure {
   private libere(n: Nid) {
     const s = n.garde ? this.parId.get(n.garde) : undefined
     this.gagner(XP.nid, 'nid dissipé')
+    this.trouver('nid', n.comp)
     if (s) this.h.hud.noter(s.eveille ? 'Un souvenir n’est plus voilé : vous pouvez le lire' : 'Une graine n’est plus voilée : vous pouvez la réveiller')
   }
 
@@ -431,7 +433,7 @@ export class Aventure {
     d.pieces[b.piece] = Math.max(avant, b.niveau)
     // une place libre : la pièce se porte aussitôt
     const libre = s === 'relique' ? d.equipement.reliques.length < NB_RELIQUES : !d.equipement[s]
-    if (!avant && libre) d.equipement = equiper(d.equipement, b.piece)
+    if (!avant && libre) { d.equipement = equiper(d.equipement, b.piece); accorder(d) }
     this.combat.ajuster()
     this.butins.poser(d.butins.filter(o => o.agent === this.agent), this.monde!)
     this.ui.titre(avant ? `Pièce renforcée : niveau ${d.pieces[b.piece]}` : 'Pièce légendaire', F.nom, F.effet, OR, () => this.sons.jouer('trouvaille'))
@@ -441,7 +443,22 @@ export class Aventure {
   }
 
   /* ── quêtes ── */
-  private emettre(e: Evenement) { for (const q of [...this.d.actives]) this.appliquer(q, e) }
+  private emettre(e: Evenement) {
+    if (e.type === 'vaincu') this.trouver('creature', e.comp)
+    for (const q of [...this.d.actives]) this.appliquer(q, e)
+  }
+  /** Ce que laisse une créature, un nid ou une quête : ramassé aussitôt, sans rien à chercher au sol. */
+  private trouver(source: Source, zone: string | null) {
+    const t = tirer(source, zone, this.niveau, source === 'quete' ? 1 : this.combat.faveur)
+    if (!t) return
+    const r = ranger(this.d, t)
+    if (r.porte) this.combat.ajuster()
+    this.ui.gain(`${nomObjet(r.objet)}${r.porte ? ' · porté' : ''}`, r.objet.rarete)
+    if (r.objet.rarete === 'epique') this.h.hud.noter(`${RARETES.epique.nom} : ${nomObjet(r.objet)}`)
+    if (r.fondu) this.h.hud.noter(`Sac plein : ${nomObjet(r.fondu)} devient de la résine`)
+    this.sons.jouer('objet')
+    this.h.partie.sauver()
+  }
   private appliquer(q: QueteActive, e: Evenement) {
     const a = avancer(q, e, this.agent)
     if (!a) return
@@ -461,6 +478,7 @@ export class Aventure {
     this.ui.titre('Quête accomplie', q.titre, `${q.xp + plus} points d’expérience${plus ? `, dont ${plus} pour un sans-faute` : ''}`, q.comp ? regionColor(q.comp) : OR, () => this.sons.jouer('queteFinie'))
     this.ui.parole(`La Voix ${deAgent(q.agent)}`, q.merci)
     this.gagner(q.xp + plus, '')
+    this.trouver('quete', q.comp)
     this.renouveler()
   }
 
@@ -1192,7 +1210,13 @@ export class Aventure {
       scenes: CATALOGUE_SCENES.filter(s => d.scenes.includes(s.id)).map(s => ({ texte: s.bouton, revoir: () => { void this.jouerScene(s.id, true) } })),
       pieces: d.pieces,
       get equipement() { return d.equipement },
-      equiper: p => { d.equipement = equiper(d.equipement, p); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
+      equiper: p => { d.equipement = equiper(d.equipement, p); accorder(d); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
+      get sac() { return d.sac },
+      get tenue() { return d.tenue },
+      get resine() { return d.resine },
+      porterObjet: u => { porterObjet(d, u); this.combat.ajuster(); this.sons.jouer('objet'); this.h.partie.sauver() },
+      recycler: l => { if (recycler(d, l)) { this.sons.jouer('objet'); this.h.partie.sauver() } },
+      ameliorer: u => { if (ameliorer(d, u)) { this.combat.ajuster(); this.sons.jouer('trouvaille'); this.h.partie.sauver() } },
       get attributs() { return d.attributs },
       get talents() { return d.talents },
       get niveau() { return moi.niveau },

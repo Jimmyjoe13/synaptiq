@@ -18,6 +18,7 @@ import { placerNids } from './nids.ts'
 import { Projectiles, type Tir } from './projectiles'
 import { ARMES, ESPECES, ESQUIVE, EVEIL, FOUDRE, FROLE, FUSIONS, GRACE, HERAUT, influxMax, ONDE, ORDRE_ARMES, PARADE, puissance, REGEN, RELAIS, SEVE, vieMax, VISEE } from './regles.ts'
 import type { Son, Sons } from './sons'
+import { CADENCE_ELEMENT, habits, type Habits } from './objets.ts'
 import { TRAIT } from './classes.ts'
 import { profil, vierge, type Profil, type Talent } from './talents.ts'
 import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee } from './types.ts'
@@ -75,6 +76,7 @@ export class Combat {
   private orbes = 0 // Longue Nuit : un orbe sur trois givre
   /** Ce que les points et les talents du joueur changent. Relu à chaque choix et à chaque niveau. */
   private profil: Profil = profil(vierge(), {})
+  private habits: Habits = habits()
   private fixe: Element | null = null // Idée fixe : élément du dernier pouvoir
   private course = 0 // Prédateur : temps restant
   private finOrbe = 0 // Compagnon éveillé : prochain tir
@@ -116,7 +118,8 @@ export class Combat {
   readonly cibles = new Foule()
 
   constructor(private h: Hote, private ui: InterfaceAventure, private sons: Sons, private on: { gagner(n: number, texte: string): void; emettre(e: Evenement): void; libere(n: Nid): void; defaite(de: Adversaire): void; heraut(p: Poste, x: number, z: number): void }) {
-    this.profil = profil(h.partie.d.attributs, h.partie.d.talents, h.partie.d.classe)
+    this.habits = habits(h.partie.d.sac, h.partie.d.tenue)
+    this.profil = profil(h.partie.d.attributs, h.partie.d.talents, h.partie.d.classe, this.habits)
     this.vie = this.vieMax
     this.influx = this.influxMax
     this.creatures = new Creatures(h.u, (x, z) => this.monde!.terrain.hauteur(x, z), (p, r) => this.monde!.contenir(p, r))
@@ -179,9 +182,11 @@ export class Combat {
   get influxMax() { return influxMax(this.niveau) + this.profil.influx }
   /** Part ajoutée à l'expérience des lectures. */
   get lecture() { return this.profil.lecture }
+  /** Chance multipliée de trouver un objet. */
+  get faveur() { return this.profil.butin }
   private sait(t: Talent) { return this.profil.talents.has(t) }
   /** Force d'un coup de cette arme : le niveau, la pièce portée et les points placés. */
-  private force(a: TypeArme) { return puissance(this.niveau) * (1 + bonusArme(this.equipement, a, this.h.partie.d.pieces)) * this.profil.arme[a] }
+  private force(a: TypeArme) { return puissance(this.niveau) * (1 + bonusArme(this.equipement, a, this.h.partie.d.pieces) + this.habits.arme[a]) * this.profil.arme[a] }
   /** Influx que demande le pouvoir de l'arme en main. */
   private get coutPouvoir() {
     if (this.jauge.enEveil && this.sait('raison30')) return 0
@@ -195,7 +200,9 @@ export class Combat {
   get seveMax() { return SEVE.max + (this.a('gourde') ? 1 : 0) }
   /** Le joueur vient de changer de pièces, de points ou de talents : ses jauges suivent. */
   ajuster() {
-    this.profil = profil(this.h.partie.d.attributs, this.h.partie.d.talents, this.h.partie.d.classe)
+    const d = this.h.partie.d
+    this.habits = habits(d.sac, d.tenue)
+    this.profil = profil(d.attributs, d.talents, d.classe, this.habits)
     this.vie = Math.min(this.vie, this.vieMax)
     this.influx = Math.min(this.influx, this.influxMax)
     this.h.partie.d.seve = Math.min(this.h.partie.d.seve, this.seveMax)
@@ -437,6 +444,7 @@ export class Combat {
     let element: Element | null = c.pouvoir ? r.pouvoir.element : c.relais && this.a('filAriane') ? 'foudre' : null
     if (piece === 'pointFinal' && this.aiguise > 0 && !c.pouvoir) { fort *= 1.9; element = 'brulure'; this.aiguise = 0 }
     if (piece === 'longueNuit' && !c.pouvoir && ++this.orbes % 3 === 0) element ??= 'givre'
+    if (!piece && !c.pouvoir && this.habits.element[this.type] && ++this.orbes % CADENCE_ELEMENT === 0) element ??= this.habits.element[this.type]!
     if (this.enFievre) element ??= 'brulure'
     if (this.sait('raison5')) { if (c.pouvoir) this.fixe = element; else { element ??= this.fixe; this.fixe = null } }
     // Traqueur : un tir porte mieux de loin
@@ -746,7 +754,7 @@ export class Combat {
       return
     }
     const mur = this.profil.classe === 'rempart' && this.vie < this.vieMax * TRAIT.mur.seuil ? TRAIT.mur.part : 1
-    const degats = Math.max(1, Math.round(c.degats * garde * this.clemence * mur)), pare = garde < 1
+    const degats = Math.max(1, Math.round(c.degats * garde * this.clemence * mur * (1 - this.profil.resistance))), pare = garde < 1
     const p = this.h.joueur.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.max(0.1, Math.hypot(dx, dz)), part = degats / this.vieMax
     this.vie = Math.max(0, this.vie - degats)
     if (!pare) this.jauge.perdre()

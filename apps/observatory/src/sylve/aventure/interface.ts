@@ -6,10 +6,11 @@ import { esc, svg, type Hud, type ReperePose } from '../hud'
 import type { Souvenir } from '../monde'
 import { DONS, GENERAUX, NB_GENERAUX } from './generaux.ts'
 import { FICHES, ORDRE_HERAUTS } from './herauts.ts'
-import { apport, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, porte, type Pieces } from './legendaires.ts'
+import { apport, bonusArme, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, porte, type Pieces } from './legendaires.ts'
 import { ARMES, ORDRE_ARMES } from './regles.ts'
 import type { Element, Equipement, Fusion, General, GenreQuete, Legendaire, Quete, QueteActive, TypeArme, Visee } from './types.ts'
 import { numeroChapitre } from './histoire.ts'
+import { comparer, coutPlus, depassees, elementDe, estArme, estPorte, nomObjet, ORDRE_SORTES, PLUS_MAX, porteA, RARETES, resineDe, SAC_MAX, stats, valeur, type Objet, type Rarete, type Sorte, type Tenue } from './objets.ts'
 import { CLASSES, ORDRE_CLASSES, SEVE_BLANCHE, type Classe } from './classes.ts'
 import { apportAttribut, ATTRIBUTS, ATTRIBUT_MAX, ORDRE_ATTRIBUTS, PALIERS, paliersLibres, pointsLibres, TALENTS, totaux, type Attribut, type Attributs, type Choisis, type Palier } from './talents.ts'
 
@@ -40,6 +41,15 @@ const ECLATS = [
   'M172 117 L166 168 L138 190 L118 168 L112 122 L148 133Z', 'M36 174 L58 222 L96 248 L97 181 L84 173 L63 195Z', 'M164 174 L142 222 L104 248 L103 181 L116 173 L137 195Z',
 ]
 /** Relique : un éclat serti. */
+type Lieu = Sorte | 'relique'
+const HABITS_IC: Record<Exclude<Sorte, TypeArme>, string> = {
+  masque: '<path d="M5 5.5c4.5-1.6 9.5-1.6 14 0v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9Z"/><path d="M8 11c1-.9 2.2-.9 3.2 0M12.8 11c1-.9 2.2-.9 3.2 0"/>',
+  cape: '<path d="M9 4h6l4.5 15.5c-2.5-1.3-5 1.3-7.5 0s-5 1.3-7.5 0Z"/><path d="M9 4c.6 1.8 5.4 1.8 6 0M12 9v7"/>',
+  gants: '<path d="M8 20h8.5v-4.5l2-5.2c.4-1.3-1.2-2-1.9-.8L15 12V5.5a1.3 1.3 0 0 0-2.6 0V4.3a1.3 1.3 0 0 0-2.6 0v1.5a1.3 1.3 0 0 0-2.5 0V15Z"/>',
+  bottes: '<path d="M8 4h6v9l5 3.2c1 .7 1 2 1 3.3H8Z"/><path d="M8 8h6M8 17h7"/>',
+}
+const LIEUX: Record<Lieu, string> = { lame: 'Lame', baton: 'Bâton', arbalete: 'Arbalète', masque: 'Masque', cape: 'Cape', gants: 'Gants', bottes: 'Bottes', relique: 'Reliques' }
+const ELEMENTS: Record<Element, string> = { brulure: 'brûle', givre: 'givre', foudre: 'foudroie' }
 const RELIQUE = '<path d="M12 3.5 17.5 9 12 20.5 6.5 9Z M6.5 9h11M12 3.5 9.7 9 12 20.5 14.3 9Z"/>'
 const pictoDe = (g: GenreQuete, t = 20) => svg(GENRES[g][1], t)
 const pluriel = (n: number, un: string, des = `${un}s`) => `${n.toLocaleString('fr-FR')} ${n > 1 ? des : un}`
@@ -64,6 +74,12 @@ export interface Carnet {
   pieces: Pieces
   equipement: Equipement
   equiper(p: Legendaire): void
+  sac: readonly Objet[]
+  tenue: Tenue
+  resine: number
+  porterObjet(u: number): void
+  recycler(l: number[]): void
+  ameliorer(u: number): void
   attributs: Attributs
   talents: Choisis
   niveau: number
@@ -159,11 +175,12 @@ export class InterfaceAventure {
     this.bouton.setAttribute('aria-label', dit)
     this.q('.sa-etat').classList.toggle('faible', e.vie / e.vieMax < 0.3)
   }
-  gain(texte: string) {
+  gain(texte: string, rarete?: Rarete) {
     const z = this.q('.sa-gains'), d = document.createElement('div')
     d.textContent = texte
+    if (rarete) d.dataset.rarete = rarete
     z.append(d)
-    while (z.children.length > 4) z.firstElementChild!.remove()
+    while (z.children.length > 4) (z.querySelector(':scope > :not([data-rarete])') ?? z.firstElementChild!).remove() // un objet trouvé reste lisible plus longtemps qu'un gain d'expérience
     setTimeout(() => d.remove(), 2600)
   }
   /** Voile rouge au bord de l'écran quand un coup porte. */
@@ -491,27 +508,54 @@ export class InterfaceAventure {
     this.confirmer(z, '[data-talent]', 'Appuyez encore pour choisir', b => { c.apprendre(+b.dataset.talent! as Palier, b.dataset.k as Attribut); refaire(`[data-talent="${b.dataset.talent}"][data-k="${b.dataset.k}"]`) })
   }
 
-  /** Pièces légendaires : ce que l'on porte à gauche, ce que l'on possède à droite. Une pièce inconnue dit seulement qui la porte. */
+  private lieu: Lieu = 'lame'
+  /** Ce que l'on porte à gauche ; à droite, tout ce que l'on possède pour l'emplacement choisi, comparé à ce que l'on porte. */
   private pageEquipement(z: HTMLElement, c: Carnet) {
-    const e = c.equipement, n = Object.keys(c.pieces).length, pieces = Object.keys(LEGENDAIRES) as Legendaire[]
-    const titres = { lame: 'Lames', baton: 'Bâtons', arbalete: 'Arbalètes', relique: 'Reliques, deux à la fois' }
-    const place = (picto: string, lieu: string, p: Legendaire | null) => `<li class="${p ? 'plein' : ''}">${svg(picto, 26)}<span><small>${lieu}</small>${p ? `<strong>${esc(LEGENDAIRES[p].nom)}</strong><em>${apport(p, c.pieces[p] ?? 1)}</em>` : 'Rien de particulier'}</span></li>`
+    const e = c.equipement, L = this.lieu, picto = (l: Lieu) => (l === 'relique' ? RELIQUE : estArme(l) ? ARMES_IC[l] : HABITS_IC[l])
+    const plus = (k: number, max: number, dit: string) => `<i role="img" aria-label="${dit} ${k} sur ${max}">${Array.from({ length: max }, (_, i) => `<b${i < k ? ' class="acquis"' : ''}></b>`).join('')}</i>`
+    const place = (l: Lieu) => {
+      const leg = l === 'relique' ? e.reliques : estArme(l) && e[l] ? [e[l]!] : [], o = l === 'relique' ? null : porteA(c.sac, c.tenue, l)
+      const mieux = l !== 'relique' && !leg.length && c.sac.some(x => x.sorte === l && (!o || valeur(x) > valeur(o)))
+      return `<li><button type="button" data-lieu="${l}" aria-pressed="${l === L}"${leg.length ? ' data-rarete="legendaire"' : o ? ` data-rarete="${o.rarete}"` : ''}>${svg(picto(l), 26)}<span><small>${LIEUX[l]}${mieux ? '<u>mieux dans le sac</u>' : ''}</small><strong>${leg.length ? leg.map(p => esc(LEGENDAIRES[p].nom)).join(', ') : o ? esc(nomObjet(o)) : '<s>Rien</s>'}</strong></span></button></li>`
+    }
+    const portee = L === 'relique' ? null : porteA(c.sac, c.tenue, L), legPortee = L !== 'relique' && estArme(L) ? e[L] : null
+    const reference = legPortee && L !== 'relique' && estArme(L) ? { degats: bonusArme(e, L, c.pieces) } : portee ? stats(portee) : null
+    const objet = (o: Objet) => {
+      const sur = estPorte(c, o), el = elementDe(o), cout = coutPlus(o)
+      return `<li class="sa-objet${sur ? ' porte' : ''}" data-rarete="${o.rarete}"><small>${RARETES[o.rarete].nom} · niveau ${o.niveau}${sur ? ' · porté' : ''}</small><strong>${esc(nomObjet(o))}${plus(o.plus, PLUS_MAX, 'amélioration')}</strong>
+        <ul>${comparer(stats(o), sur ? null : reference).map(l => `<li${l.perdu ? ' class="perdu"' : ''}>${l.texte}${l.dit ? `<b class="${l.ecart > 0 ? 'mieux' : 'moins'}">${l.dit}</b>` : ''}</li>`).join('')}${el ? `<li>un coup sur quatre ${ELEMENTS[el]}</li>` : ''}</ul>
+        <div><button type="button" data-porter="${o.u}">${sur ? 'Enlever' : 'Porter'}</button>${o.plus < PLUS_MAX ? `<button type="button" data-plus="${o.u}"${c.resine < cout ? ' disabled' : ''}>Améliorer<small>${cout} de résine</small></button>` : ''}${sur ? '' : `<button type="button" data-fondre="${o.u}">Recycler<small>rend ${resineDe(o)}</small></button>`}</div></li>`
+    }
     const fiche = (p: Legendaire) => {
       const F = LEGENDAIRES[p], k = c.pieces[p]
       if (!k) return `<li class="absente"><strong>Pièce inconnue</strong><span>Un ${FICHES[ORDRE_HERAUTS.find(h => BUTIN[h].includes(p))!].nom} de Higgs la porte</span></li>`
-      return `<li><button type="button" data-piece="${p}" aria-pressed="${porte(e, p)}"><strong>${esc(F.nom)}<i role="img" aria-label="niveau ${k} sur ${PIECE_MAX}">${Array.from({ length: PIECE_MAX }, (_, i) => `<b${i < k ? ' class="acquis"' : ''}></b>`).join('')}</i></strong><span>${esc(F.effet)}</span><em>${esc(F.memoire)}</em></button></li>`
+      return `<li><button type="button" data-piece="${p}" aria-pressed="${porte(e, p)}"><strong>${esc(F.nom)}${plus(k, PIECE_MAX, 'niveau')}</strong><span>${esc(F.effet)}</span><em>${esc(F.memoire)} ${apport(p, k)}</em></button></li>`
     }
-    z.innerHTML = `<div class="sa-porte"><ul>${ORDRE_ARMES.map(a => place(ARMES_IC[a], ARMES[a].nom, e[a])).join('')}${Array.from({ length: NB_RELIQUES }, (_, i) => place(RELIQUE, 'Relique', e.reliques[i] ?? null)).join('')}</ul>
-      <p>${n ? `${pluriel(n, 'pièce retrouvée', 'pièces retrouvées')} sur ${NB_LEGENDAIRES}. Une pièce déjà possédée gagne un niveau.` : 'Les hérauts de Higgs portent ce qu’il a pris à Mike. Cherchez leurs étendards : qui les bat leur reprend une pièce.'}</p></div>
-      <div class="sa-pieces">${([...ORDRE_ARMES, 'relique'] as const).map(s => `<section><h3>${titres[s]}</h3><ul>${pieces.filter(p => LEGENDAIRES[p].sorte === s).map(fiche).join('')}</ul></section>`).join('')}</div>`
-    z.querySelectorAll<HTMLButtonElement>('[data-piece]').forEach(b => b.addEventListener('click', () => {
-      const p = b.dataset.piece as Legendaire, haut = z.querySelector('.sa-pieces')!.scrollTop
-      c.equiper(p)
-      // la page se redessine sur place : même défilement, même sélection
+    const leg = (Object.keys(LEGENDAIRES) as Legendaire[]).filter(p => LEGENDAIRES[p].sorte === L), n = Object.keys(c.pieces).length
+    const l = c.sac.filter(o => o.sorte === L).sort((a, b) => +estPorte(c, b) - +estPorte(c, a) || valeur(b) - valeur(a)), vieux = depassees(c)
+    z.innerHTML = `<div class="sa-porte"><ul>${([...ORDRE_SORTES, 'relique'] as Lieu[]).map(place).join('')}</ul></div>
+      <div class="sa-pieces"><p class="sa-sac">Sac ${c.sac.length} / ${SAC_MAX} · Résine ${c.resine}${vieux.length ? `<button type="button" data-lot>Recycler les moins bons<small>${pluriel(vieux.length, 'objet')}, rend ${vieux.reduce((s, o) => s + resineDe(o), 0)}</small></button>` : ''}</p>
+      ${leg.length ? `<section><h3>${L === 'relique' ? `Reliques, ${NB_RELIQUES} à la fois` : 'Légendaires'} · ${pluriel(n, 'pièce retrouvée', 'pièces retrouvées')} sur ${NB_LEGENDAIRES}</h3><ul>${leg.map(fiche).join('')}</ul></section>` : ''}
+      ${L === 'relique' ? '' : `<section><h3>${LIEUX[L]} : dans le sac</h3>${l.length ? `<ul class="sa-objets">${l.map(objet).join('')}</ul>` : '<p>Rien pour cet emplacement. Créatures, nids et quêtes laissent des objets, au style de leur zone.</p>'}</section>`}</div>`
+    // la page se redessine sur place : même défilement, et le clavier reste où il était
+    const refaire = (cible: string, haut = z.querySelector('.sa-pieces')!.scrollTop, page = z.scrollTop) => {
       this.pageEquipement(z, c)
       z.querySelector('.sa-pieces')!.scrollTop = haut
-      z.querySelector<HTMLElement>(`[data-piece="${p}"]`)?.focus({ preventScroll: true })
+      z.scrollTop = page
+      ;(z.querySelector<HTMLButtonElement>(`${cible}:not(:disabled)`) ?? z.querySelector<HTMLElement>(`[data-lieu="${this.lieu}"]`))?.focus({ preventScroll: true })
+    }
+    const sur = (attribut: string, agir: (v: string) => void) => z.querySelectorAll<HTMLButtonElement>(`[data-${attribut}]`).forEach(b => b.addEventListener('click', () => { const v = b.dataset[attribut]!; agir(v); refaire(`[data-${attribut}="${v}"]`) }))
+    z.querySelectorAll<HTMLButtonElement>('[data-lieu]').forEach(b => b.addEventListener('click', () => {
+      this.lieu = b.dataset.lieu as Lieu
+      refaire(`[data-lieu="${this.lieu}"]`, 0)
+      // au téléphone la liste est sous les emplacements : on y descend
+      if (z.scrollHeight > z.clientHeight + 40) z.scrollTop = z.querySelector<HTMLElement>('.sa-pieces')!.offsetTop - z.offsetTop
     }))
+    sur('piece', v => c.equiper(v as Legendaire))
+    sur('porter', v => c.porterObjet(+v))
+    sur('plus', v => c.ameliorer(+v))
+    this.confirmer(z, '[data-fondre]', 'Appuyez encore', b => { c.recycler([+b.dataset.fondre!]); refaire('[data-porter]') })
+    this.confirmer(z, '[data-lot]', 'Appuyez encore', () => { c.recycler(depassees(c).map(o => o.u)); refaire('[data-porter]') })
   }
 
   /** Le visage perdu : neuf éclats de masque, un par général. Ceux que l'on ne connaît pas encore restent dans l'ombre. */

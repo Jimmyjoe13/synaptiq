@@ -1,6 +1,7 @@
 /* Ce que le joueur choisit en montant de niveau : des points à placer dans trois facultés, et un talent tous les cinq niveaux.
    Module pur, testé par `npm test`. Les effets chiffrés passent par `profil`, les effets de règle sont appliqués dans combat.ts. */
 import { AFFINITE, CLASSES, type Classe } from './classes.ts'
+import { habits, type Habits } from './objets.ts'
 import { NIVEAU_MAX } from './regles.ts'
 import type { TypeArme } from './types.ts'
 
@@ -17,12 +18,12 @@ export const PALIERS: readonly Palier[] = [5, 10, 15, 20, 25, 30]
 export const ATTRIBUT_MAX = 15
 
 /** Ce que rapporte un point (part ajoutée, sauf `influx`, en unités). */
-export const PAR_POINT = { pouvoir: 0.02, arme: 0.02, influx: 2, regen: 0.015, parade: 0.02, esquive: 0.015, vie: 0.015, soin: 0.02, lecture: 0.03 }
+export const PAR_POINT = { pouvoir: 0.02, arme: 0.02, influx: 2, regen: 0.015, parade: 0.02, esquive: 0.015, vie: 0.015, soin: 0.02, lecture: 0.03, butin: 0.02 }
 
 export const ATTRIBUTS: Record<Attribut, { nom: string; dit: string }> = {
   raison: { nom: 'Raison', dit: 'Pouvoirs, bâton et influx' },
   instinct: { nom: 'Instinct', dit: 'Lame, arbalète, parade et esquive' },
-  memoire: { nom: 'Mémoire', dit: 'Vie, sève et lectures' },
+  memoire: { nom: 'Mémoire', dit: 'Vie, sève, lectures et butin' },
 }
 
 export const TALENTS: Record<Palier, Record<Attribut, { nom: string; effet: string }>> = {
@@ -93,6 +94,8 @@ export interface Profil {
   vie: number
   soin: number
   lecture: number
+  butin: number // chance qu'une créature ou un nid laisse un objet
+  resistance: number // part retirée aux coups reçus
   talents: ReadonlySet<Talent>
   classe: Classe | null
 }
@@ -101,18 +104,20 @@ export function totaux(a: Attributs, classe: Classe | null): Attributs {
   const i = classe ? CLASSES[classe].innes : vierge()
   return { raison: a.raison + i.raison, instinct: a.instinct + i.instinct, memoire: a.memoire + i.memoire }
 }
-export function profil(places: Attributs, t: Choisis, classe: Classe | null = null): Profil {
-  const P = PAR_POINT, a = totaux(places, classe), vif = 1 + P.arme * a.instinct, mieux = (w: TypeArme) => (classe && CLASSES[classe].arme === w ? AFFINITE : 1)
+export function profil(places: Attributs, t: Choisis, classe: Classe | null = null, porte: Habits = habits()): Profil {
+  const P = PAR_POINT, h = porte.stats, a = totaux(places, classe), vif = 1 + P.arme * a.instinct, mieux = (w: TypeArme) => (classe && CLASSES[classe].arme === w ? AFFINITE : 1)
   return {
     arme: { lame: vif * mieux('lame'), arbalete: vif * mieux('arbalete'), baton: (1 + P.arme * a.raison) * mieux('baton') },
-    pouvoir: 1 + P.pouvoir * a.raison,
-    influx: P.influx * a.raison,
-    regen: 1 + P.regen * a.raison,
-    parade: 1 + P.parade * a.instinct,
-    esquive: 1 - P.esquive * a.instinct,
-    vie: (1 + P.vie * a.memoire) * (classe && !CLASSES[classe].arme ? AFFINITE : 1),
-    soin: 1 + P.soin * a.memoire,
-    lecture: 1 + P.lecture * a.memoire,
+    pouvoir: (1 + P.pouvoir * a.raison) * (1 + h.pouvoir),
+    influx: P.influx * a.raison + h.influx,
+    regen: (1 + P.regen * a.raison) * (1 + h.regen),
+    parade: (1 + P.parade * a.instinct) * (1 + h.parade),
+    esquive: (1 - P.esquive * a.instinct) * (1 - h.esquive),
+    vie: (1 + P.vie * a.memoire) * (1 + h.vie) * (classe && !CLASSES[classe].arme ? AFFINITE : 1),
+    soin: (1 + P.soin * a.memoire) * (1 + h.soin),
+    lecture: (1 + P.lecture * a.memoire) * (1 + h.lecture),
+    butin: (1 + P.butin * a.memoire) * (1 + h.butin),
+    resistance: h.resistance,
     talents: new Set(PALIERS.flatMap(p => (t[p] ? [`${t[p]}${p}` as Talent] : []))),
     classe,
   }
@@ -123,5 +128,5 @@ export function apportAttribut(k: Attribut, n: number) {
   const P = PAR_POINT
   if (k === 'raison') return `+${pc(P.pouvoir * n)} aux pouvoirs et au bâton, +${P.influx * n}\u00a0d’influx`
   if (k === 'instinct') return `+${pc(P.arme * n)} à la lame et à l’arbalète, parade +${pc(P.parade * n)}, esquive −${pc(P.esquive * n)} d’influx`
-  return `+${pc(P.vie * n)} de vie, sève +${pc(P.soin * n)}, lectures +${pc(P.lecture * n)} d’expérience`
+  return `+${pc(P.vie * n)} de vie, sève +${pc(P.soin * n)}, lectures +${pc(P.lecture * n)} d’expérience, butin +${pc(P.butin * n)}`
 }

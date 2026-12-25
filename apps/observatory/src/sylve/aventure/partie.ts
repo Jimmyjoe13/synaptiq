@@ -4,6 +4,7 @@ import { nombre, objet, table, textes } from '../valider.ts'
 import { CLASSES, type Classe } from './classes.ts'
 import { DONS, GENERAUX, type Places } from './generaux.ts'
 import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
+import { lireSac, lireTenue, type Objet, type Tenue } from './objets.ts'
 import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
 import { lireAttributs, lireTalents, type Attributs, type Choisis } from './talents.ts'
 import type { Don, Equipement, Etape, General, Legendaire, Mode, QueteActive, TypeArme } from './types.ts'
@@ -37,6 +38,9 @@ export interface DonneesPartie {
   dons: Don[] // gestes rendus par les généraux
   pieces: Pieces // pièces légendaires possédées, et leur niveau
   equipement: Equipement // celles que l'on porte
+  sac: Objet[] // objets ordinaires trouvés
+  tenue: Tenue // ceux que l'on porte ; une arme légendaire équipée prend la place de l'arme ordinaire
+  resine: number // rendue par le recyclage, dépensée pour améliorer
   butins: ButinPose[] // celles qui attendent encore au sol
   herauts: Record<string, number> // hérauts vaincus il y a peu, et quand (ms) : ils reprennent leur poste plus tard
   duels: number // hérauts vaincus en tout
@@ -94,7 +98,7 @@ function lireButins(v: unknown): ButinPose[] {
 }
 
 export function lirePartie(brut: unknown): DonneesPartie {
-  const d = objet(brut), s = objet(d.sons), vues = new Set<string>(), pieces = lirePieces(d.pieces), maintenant = Date.now(), niveau = niveauDe(entier(d.xp)).niveau
+  const d = objet(brut), s = objet(d.sons), vues = new Set<string>(), pieces = lirePieces(d.pieces), equipement = lireEquipement(d.equipement, pieces), sac = lireSac(d.sac), maintenant = Date.now(), niveau = niveauDe(entier(d.xp)).niveau
   const actives = (Array.isArray(d.actives) ? d.actives : []).map(quete).filter((q): q is QueteActive => !!q && !vues.has(q.id) && !!vues.add(q.id))
   return {
     mode: d.mode === 'balade' || d.mode === 'aventure' ? d.mode : null,
@@ -117,7 +121,10 @@ export function lirePartie(brut: unknown): DonneesPartie {
     repris: connus(GENERAUX, d.repris),
     dons: connus(DONS, d.dons),
     pieces,
-    equipement: lireEquipement(d.equipement, pieces),
+    equipement,
+    sac,
+    tenue: lireTenue(objet(d.tenue), sac, equipement),
+    resine: entier(d.resine),
     butins: lireButins(d.butins),
     // un instant futur (horloge déréglée) ou trop ancien ne retient plus personne
     herauts: Object.fromEntries(Object.entries(objet(d.herauts)).filter(([, t]) => typeof t === 'number' && t <= maintenant && maintenant - t < HERAUT.revient)) as Record<string, number>,

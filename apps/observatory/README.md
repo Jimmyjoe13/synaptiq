@@ -108,7 +108,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | Fichier de `src/sylve/aventure/` | Rôle |
 | :--- | :--- |
 | `aventure.ts` | chef d'orchestre : relie quêtes, Voix, repères, expérience et combat au monde exploré |
-| `quetes.ts` · `nids.ts` · `regles.ts` · `talents.ts` · `classes.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
+| `quetes.ts` · `nids.ts` · `regles.ts` · `talents.ts` · `classes.ts` · `objets.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
 | `combat.ts` · `projectiles.ts` · `armes.ts` | frappes, esquive, verrouillage, tirs, modèles et sillages |
 | `creatures.ts` · `creatures-formes.ts` | comportement et rendu des quatre espèces, signaux au sol |
 | `voix.ts` · `reperes.ts` · `interface.ts` · `accueil.ts` | personnage qui confie les quêtes, colonnes de lumière, interface, écran d'entrée |
