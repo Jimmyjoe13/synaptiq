@@ -11,6 +11,7 @@ from threading import BoundedSemaphore
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query
+from psycopg2 import InterfaceError, OperationalError
 from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 
@@ -36,12 +37,29 @@ def _startup() -> None:
     _pool = pg_pool.ThreadedConnectionPool(1, CONNEXIONS, DATABASE_URL, options=OPTIONS_PG)
 
 
+def _connexion_vivante():
+    """Connexion du pool vérifiée avant usage. Un redémarrage de Postgres laisse des connexions
+    mortes dans le pool : on les jette, au lieu de faire échouer une demande pour chacune."""
+    for _ in range(CONNEXIONS + 1):  # au pire tout le pool est mort, puis une connexion neuve
+        try:
+            c = _pool.getconn()
+        except OperationalError as e:
+            raise HTTPException(503, "base indisponible") from e
+        try:
+            with c.cursor() as cur:
+                cur.execute("SELECT 1")
+            return c
+        except (OperationalError, InterfaceError):
+            _pool.putconn(c, close=True)
+    raise HTTPException(503, "base indisponible")
+
+
 @contextmanager
 def _conn():
     if _pool is None:
         raise HTTPException(503, "base indisponible")
     with _places:
-        c = _pool.getconn()
+        c = _connexion_vivante()
         try:
             yield c
             c.commit()

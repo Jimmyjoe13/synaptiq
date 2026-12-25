@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg2 import OperationalError
 
 SOURCE = Path(__file__).parents[2] / "apps" / "observatory" / "server" / "graph_api.py"
 
@@ -25,6 +26,8 @@ class _Curseur:
         return False
 
     def execute(self, sql, params=None):
+        if sql == "SELECT 1":  # vérification de la connexion, sans intérêt pour les contrats
+            return
         self.journal.append((sql, params))
 
     def fetchall(self):
@@ -233,3 +236,44 @@ def test_au_dela_des_places_du_pool_une_demande_attend_puis_aboutit(api):
     for t in (*occupants, dernier):
         t.join(5)
     assert entrees.count(2) == 1
+
+
+class _ConnexionMorte:
+    def cursor(self, **_):
+        raise OperationalError("server closed the connection unexpectedly")
+
+
+class _PoolApresPanne(_Pool):
+    """Pool qui rend d'abord des connexions mortes, comme après un redémarrage de Postgres."""
+
+    def __init__(self, lots, mortes):
+        super().__init__(lots)
+        self.mortes, self.jetees = mortes, 0
+
+    def getconn(self):
+        if self.mortes:
+            self.mortes -= 1
+            return _ConnexionMorte()
+        return super().getconn()
+
+    def putconn(self, _, close=False):
+        self.jetees += close
+
+
+def test_les_connexions_mortes_sont_jetees_sans_erreur_pour_le_joueur(api):
+    module, client = api
+    module._pool = _PoolApresPanne([], mortes=module.CONNEXIONS)
+    assert client.get("/health").status_code == 200
+    assert module._pool.jetees == module.CONNEXIONS
+
+
+def test_postgres_injoignable_repond_503_et_libere_la_place(api, monkeypatch):
+    module, client = api
+
+    def refuse():
+        raise OperationalError("the database system is not yet accepting connections")
+
+    monkeypatch.setattr(module._pool, "getconn", refuse)
+    # plus d'essais que de places : une place perdue bloquerait la dernière demande
+    for _ in range(module.CONNEXIONS + 1):
+        assert client.get("/health").status_code == 503
