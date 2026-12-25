@@ -94,7 +94,7 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
       titre: CHAPITRE_MAITRE,
       recit: 'Le Savant est démasqué. Mike a retrouvé sa bouche et peut enfin parler en son nom. Mais dans les Savoir-faire, quelqu’un s’entraîne avec ses gestes. Il commence toujours une fraction de seconde trop tôt.',
       piste: !lieu ? 'Chercher la trace du Maître d’Armes dans les Savoir-faire.'
-        : lieu === agent ? 'Parler à la Voix ici exercice’exercice du Maître, ou poursuivre l’exploration.'
+        : lieu === agent ? 'Parler à la Voix ici pour tenter l’exercice du Maître, ou poursuivre l’exploration.'
           : 'Prendre le portail vers ' + lieu + ', puis demander à la Voix où le Maître s’entraîne.',
     }
   }
