@@ -2,10 +2,11 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Cape } from './cape'
-import { GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
+import { matObjet, GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
 import { CATALOGUE, type Apparence } from './progression'
 import { ARMES, GRACE } from './aventure/regles'
 import type { TypeArme } from './aventure/types.ts'
+import type { General } from './aventure/types.ts'
 
 /** Proportions : jambes et buste allongés, tête réduite, pour quitter l'allure « jouet ». */
 const JAMBE = 1.5
@@ -112,9 +113,10 @@ export class Explorateur {
   private oeilGaucheRendu = false
   private boucheRendue = false
   private mainDroiteRendue = false
+  private mainGaucheRendue = false
   private oreilleGaucheRendue = false
   private oreilleDroiteRendue = false
-  private mainRendue: THREE.Group | null = null
+  private mainsRendues: { d: THREE.Group | null; g: THREE.Group | null } = { d: null, g: null }
   private penche = 0
   private roulis = 0
   private dernierCap = 0
@@ -138,6 +140,7 @@ export class Explorateur {
   private osMain: THREE.Object3D | null = null
   private osTronc: THREE.Object3D[] = []
   private osBras: THREE.Object3D | null = null
+  private osPoignetGauche: THREE.Object3D | null = null
   private osPoignet: THREE.Object3D | null = null
 
   /** Pose d'attente en mode combat. */
@@ -202,36 +205,46 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
-  restituerOeil(rendu: boolean, gauche = false, bouche = false, main = false, oreille = false, oreilleDroite = false) {
-    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche && this.mainDroiteRendue === main && this.oreilleGaucheRendue === oreille && this.oreilleDroiteRendue === oreilleDroite)) return
+  /** Traits rendus à Mike, d'après les généraux repris. */
+  restituer(repris: readonly General[]) {
+    const a = (g: General) => repris.includes(g)
+    const rendu = a('tocsin'), gauche = a('dilemme'), bouche = a('savant'), main = a('maitre'), oreille = a('oeil'), oreilleDroite = a('boucle'), mainGauche = a('fossoyeur')
+    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche && this.mainDroiteRendue === main && this.oreilleGaucheRendue === oreille && this.oreilleDroiteRendue === oreilleDroite && this.mainGaucheRendue === mainGauche)) return
     this.oeilRendu = rendu
     this.oeilGaucheRendu = gauche
     const visage = this.boucheRendue !== bouche || this.formeMasque
     this.boucheRendue = bouche
     this.mainDroiteRendue = main
+    this.mainGaucheRendue = mainGauche
     this.oreilleGaucheRendue = oreille
     this.oreilleDroiteRendue = oreilleDroite
     if (visage && this.formeMasque) this.refaireMasque()
-    this.actualiserMain()
+    this.actualiserMains()
   }
 
-  private actualiserMain() {
-    if (this.mainDroiteRendue && !this.mainRendue) {
-      const g = new THREE.Group()
-      const mat = new THREE.MeshStandardMaterial({ color: 0xc89268, emissive: 0x7d4924, emissiveIntensity: 0.12, roughness: 0.75 })
+  private actualiserMains() {
+    this.poserMain('d', this.mainDroiteRendue, this.osPoignet ?? this.osMain)
+    this.poserMain('g', this.mainGaucheRendue, this.osPoignetGauche)
+  }
+  private poserMain(cote: 'd' | 'g', rendue: boolean, os: THREE.Object3D | null) {
+    if (rendue && !this.mainsRendues[cote]) {
+      const g = new THREE.Group(), sens = cote === 'd' ? 1 : -1 // la main gauche est le miroir de la droite
+      const mat = matObjet(this.u, 0x8a5f40)
+      mat.uniforms.uEclatJoueur = { value: new THREE.Color(0.7, 0.5, 0.35) } // sa propre lueur, cyan, verdirait la peau
       const piece = (w: number, l: number, r: number, x: number, y: number, z: number) => {
         const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7).scale(w, l, r), mat)
-        m.position.set(x, y, z); g.add(m)
+        m.position.set(x * sens, y, z); g.add(m)
       }
-      piece(0.137, 0.15, 0.084, 0, -0.035, 0.045)
-      for (let i = 0; i < 4; i++) piece(0.032, 0.092 - Math.abs(i - 1.5) * 0.012, 0.034, -0.098 + i * 0.062, -0.16, 0.07)
-      piece(0.052, 0.07, 0.034, 0.127, -0.075, 0.066)
-      this.mainRendue = g
+      // le gant du modèle occupe y 0,03 → 0,26 et z -0,19 → 0,07 au-delà du poignet : la main le recouvre
+      piece(0.145, 0.128, 0.142, 0.008, 0.14, -0.058)
+      for (let i = 0; i < 4; i++) piece(0.034, 0.052, 0.115 - Math.abs(i - 1.5) * 0.012, -0.092 + i * 0.062, 0.235, -0.085)
+      piece(0.05, 0.075, 0.062, 0.13, 0.11, -0.13)
+      this.mainsRendues[cote] = g
     }
-    if (this.mainRendue) {
-      this.mainRendue.removeFromParent()
-      if (this.mainDroiteRendue) (this.osPoignet ?? this.osMain)?.add(this.mainRendue)
-    }
+    const g = this.mainsRendues[cote]
+    if (!g) return
+    g.removeFromParent()
+    if (rendue) os?.add(g)
   }
 
   private refaireMasque() {
@@ -295,7 +308,8 @@ export class Explorateur {
     this.osMain = os('handslotr') ?? null
     this.osBras = os('upperarmr') ?? null
     this.osPoignet = os('wristr') ?? null
-    this.actualiserMain()
+    this.osPoignetGauche = os('wristl') ?? null
+    this.actualiserMains()
     this.osTronc = ['spine', 'chest', 'head'].map(n => os(n)).filter((o): o is THREE.Object3D => !!o)
     this.jeux = []
     this.combatPret = false
@@ -310,8 +324,9 @@ export class Explorateur {
     this.corps.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.geometry.dispose(); m.skeleton.dispose() } })
     this.racine.remove(this.corps)
     this.corps = null
-    this.mainRendue?.removeFromParent()
-    this.osMain = this.osBras = this.osPoignet = null
+    this.mainsRendues.d?.removeFromParent()
+    this.mainsRendues.g?.removeFromParent()
+    this.osMain = this.osBras = this.osPoignet = this.osPoignetGauche = null
     this.bruts.clear()
     this.osTronc = []
   }
@@ -584,12 +599,12 @@ export class Explorateur {
     this.mat.uniforms.map.value?.dispose()
     this.mat.dispose()
     this.matMasque.dispose(); this.matRigide.dispose()
-    if (this.mainRendue) {
-      const meshes = this.mainRendue.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]
+    for (const g of [this.mainsRendues.d, this.mainsRendues.g]) {
+      const meshes = (g?.children ?? []) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]
       meshes[0]?.material.dispose()
       for (const mesh of meshes) mesh.geometry.dispose()
-      this.mainRendue = null
     }
+    this.mainsRendues = { d: null, g: null }
     this.cape.dispose()
     this.trainee.dispose()
   }

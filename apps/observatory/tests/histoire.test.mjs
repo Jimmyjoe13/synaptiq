@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filHistoire, filTocsin } from '../src/sylve/aventure/histoire.ts'
+import { filHistoire, filTocsin, numeroChapitre } from '../src/sylve/aventure/histoire.ts'
 import { lirePartie, Partie } from '../src/sylve/aventure/partie.ts'
 
 test('la piste suit le Tocsin sans modifier la partie ni créer de quête', () => {
@@ -36,4 +36,20 @@ test('Le Doute prend le relais dans le carnet après le Tocsin, sans changer la 
   assert.match(filHistoire(d, 'beta').piste, /Parler à la Voix ici/)
   assert.match(filHistoire(lirePartie({ repris: ['tocsin'] }), 'alpha').piste, /Chercher dans les Décisions/)
   assert.equal(JSON.stringify(d), avant)
+})
+
+test('après La Boucle, la piste mène au Fossoyeur, puis le récit nomme l’auteur de l’ordre', () => {
+  const repris = ['tocsin', 'dilemme', 'savant', 'maitre', 'oeil', 'boucle'], d = lirePartie({ generaux: { fossoyeur: 'gamma' }, repris })
+  assert.equal(filHistoire(d, 'alpha').titre, 'Le Fossoyeur')
+  assert.match(filHistoire(d, 'alpha').piste, /portail vers gamma/)
+  assert.match(filHistoire(d, 'gamma').piste, /veiller les stèles/)
+  assert.match(filHistoire(lirePartie({ repris }), 'alpha').piste, /Chercher dans les Archives/)
+  d.repris.push('fossoyeur')
+  assert.match(filHistoire(d, 'gamma').recit, /c’est Mike/)
+})
+
+test('le carnet numérote les sept chapitres dans l’ordre du récit', () => {
+  const d = lirePartie({}), n = () => numeroChapitre(filHistoire(d, 'alpha').titre), vus = [n()]
+  for (const g of ['tocsin', 'dilemme', 'savant', 'maitre', 'oeil', 'boucle']) { d.repris.push(g); vus.push(n()) }
+  assert.deepEqual(vus, ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'])
 })

@@ -16,7 +16,7 @@ import { Combat } from './combat'
 import { ID_GENERAL } from './foule.ts'
 import { DONS, GENERAUX, generalDe, placerGeneraux, type CerveauPese } from './generaux.ts'
 import { FICHES, nomHeraut } from './herauts.ts'
-import { CHAPITRE_BOUCLE, ARCHIVE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_SAVANT, filHistoire, SOUVENIR_BOUCLE, SOUVENIR_DOUTE, SOUVENIR_MAITRE, SOUVENIR_OEIL, SOUVENIR_SAVANT, SOUVENIR_VEILLE } from './histoire.ts'
+import { CHAPITRE_BOUCLE, CHAPITRE_FOSSOYEUR, ARCHIVE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_SAVANT, filHistoire, SOUVENIR_BOUCLE, SOUVENIR_DOUTE, SOUVENIR_FOSSOYEUR, SOUVENIR_MAITRE, SOUVENIR_OEIL, SOUVENIR_SAVANT, SOUVENIR_VEILLE, STELES_FOSSOYEUR } from './histoire.ts'
 import { debutDilemme, MANCHES, riposter, RIPOSTES, type DuelDilemme } from './dilemme.ts'
 import { DuelMaitre } from './duel-maitre'
 import { InterfaceAventure, pluriel, type Choix } from './interface'
@@ -26,6 +26,7 @@ import { MusiqueDuel } from './musique'
 import { debutOeil, avancerOeil, observatoireOeil, type ExerciceOeil } from './oeil.ts'
 import { debutBoucle, lireBoucle, identifierBoucle, ORIGINAL_BOUCLE, TOTAL_BOUCLE, type ExerciceBoucle } from './boucle.ts'
 import { RencontreBoucle, placerBoucle, OBJETS_BOUCLE } from './rencontre-boucle'
+import { placerVeille, RencontreFossoyeur } from './rencontre-fossoyeur'
 import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
@@ -104,6 +105,9 @@ export class Aventure {
   private maitre: DuelMaitre | null = null
   private boucle: RencontreBoucle | null = null
   private oeil: RencontreOeil | null = null
+  private veillee: RencontreFossoyeur | null = null
+  private stelesLues = new Set<number>()
+  private regleVeilleDite = false
   private echecsTocsin = 0
   private lancementTocsin = false
   readonly combat: Combat
@@ -151,7 +155,7 @@ export class Aventure {
   async entrer(m: Monde, g: BrainGraph) {
     this.sortir()
     this.monde = m
-    this.h.joueur.restituerOeil(this.d.repris.includes('tocsin'), this.d.repris.includes('dilemme'), this.d.repris.includes('savant'), this.d.repris.includes('maitre'), this.d.repris.includes('oeil'), this.d.repris.includes('boucle'))
+    this.h.joueur.restituer(this.d.repris)
     this.graphe = g
     this.parId = new Map(m.souvenirs.map(s => [s.node.id, s]))
     m.relier(this.d.liens[m.agent] ?? [])
@@ -189,6 +193,7 @@ export class Aventure {
     this.fermerDuelMaitre()
     this.fermerBoucle()
     this.fermerOeil()
+    this.fermerVeillee()
     this.tocsin?.dispose()
     this.tocsin = null
     this.voix?.dispose()
@@ -303,7 +308,7 @@ export class Aventure {
   /** Lance le duel contre le Tocsin (appelable depuis la cloche de défi ou un essai). */
   defierTocsin(sansIntro = false) {
     const t = this.tocsin, m = this.monde
-    if (!t || !m || this.boucle || this.oeil || !t.appelable || this.lancementTocsin) return false
+    if (!t || !m || this.boucle || this.oeil || this.veillee || !t.appelable || this.lancementTocsin) return false
     const demarrer = (court: boolean) => {
       if (this.finie || this.monde !== m || this.tocsin !== t) return false
       this.combat.calmer()
@@ -352,7 +357,7 @@ export class Aventure {
     this.ui.duel(null)
     if (premiere) {
       d.repris.push('tocsin')
-      this.h.joueur.restituerOeil(true, d.repris.includes('dilemme'), d.repris.includes('savant'), d.repris.includes('maitre'), d.repris.includes('oeil'), this.d.repris.includes('boucle'))
+      this.h.joueur.restituer(this.d.repris)
       if (!d.dons.includes('onde')) d.dons.push('onde')
       this.emettre({ type: 'repris', general: 'tocsin' })
       this.renouveler()
@@ -509,6 +514,11 @@ export class Aventure {
       else if (this.d.repris.includes('boucle')) choix.unshift({ texte: 'Relire la dernière version', agir: () => this.ouvrirSouvenirBoucle() })
       else choix.unshift({ texte: 'Entrer dans la pièce de La Boucle', agir: () => this.commencerBoucle() })
     }
+    if (this.agent === this.d.generaux.fossoyeur && this.d.repris.includes('boucle')) {
+      if (this.veillee) choix.unshift({ texte: 'Quitter la veille', agir: () => { this.fermerVeillee(); this.h.fermer() } })
+      else if (this.d.repris.includes('fossoyeur')) choix.unshift({ texte: 'Relire la minute enterrée', agir: () => this.ouvrirSouvenirFossoyeur() })
+      else choix.unshift({ texte: 'Veiller les stèles du Fossoyeur', sous: '« Il a fait effacer cette minute. Ne creusez pas. »', agir: () => this.commencerVeillee() })
+    }
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
   }
@@ -527,7 +537,7 @@ export class Aventure {
         this.d.repris.push('dilemme')
         this.gagner(xpGeneral(niveauGeneral(this.niveau)), GENERAUX.dilemme.nom)
         this.h.partie.ecrire()
-        this.h.joueur.restituerOeil(true, true, this.d.repris.includes('savant'), this.d.repris.includes('maitre'), this.d.repris.includes('oeil'), this.d.repris.includes('boucle'))
+        this.h.joueur.restituer(this.d.repris)
         this.emettre({ type: 'repris', general: 'dilemme' })
         this.renouveler()
         this.sons.jouer('visage')
@@ -546,7 +556,7 @@ export class Aventure {
   /** Lance un combat dans le monde, distinct de l’exercice de la Voix. */
   private defierMaitre() {
     const m = this.monde, j = this.h.joueur
-    if (!m || this.maitre || this.boucle || this.oeil || this.combat.duel || m.agent !== this.d.generaux.maitre || !this.d.repris.includes('savant')) return
+    if (!m || this.maitre || this.boucle || this.oeil || this.veillee || this.combat.duel || m.agent !== this.d.generaux.maitre || !this.d.repris.includes('savant')) return
     const origine = j.position.clone()
     const depart = DuelMaitre.placer(m, origine, j.cap)
     if (!depart) {
@@ -591,7 +601,7 @@ export class Aventure {
     d.repris.push('maitre')
     this.gagner(xpGeneral(niveauGeneral(this.niveau)), CHAPITRE_MAITRE)
     this.h.partie.ecrire()
-    this.h.joueur.restituerOeil(d.repris.includes('tocsin'), d.repris.includes('dilemme'), d.repris.includes('savant'), true, d.repris.includes('oeil'), this.d.repris.includes('boucle'))
+    this.h.joueur.restituer(this.d.repris)
     this.emettre({ type: 'repris', general: 'maitre' })
     this.renouveler()
     this.sons.jouer('visage')
@@ -622,7 +632,7 @@ export class Aventure {
   }
   private commencerBoucle() {
     const m = this.monde, d = this.d, j = this.h.joueur
-    if (!m || this.boucle || this.oeil || this.combat.duel || this.combat.enCombat || this.lancementTocsin
+    if (!m || this.boucle || this.oeil || this.veillee || this.combat.duel || this.combat.enCombat || this.lancementTocsin
       || m.agent !== d.generaux.boucle || !d.repris.includes('oeil') || d.repris.includes('boucle')) return
     const trace = placerBoucle(m, j.position, j.cap)
     if (!trace) {
@@ -678,7 +688,7 @@ export class Aventure {
     d.repris.push('boucle')
     this.gagner(xpGeneral(niveauGeneral(this.niveau)), CHAPITRE_BOUCLE)
     this.h.partie.ecrire()
-    this.h.joueur.restituerOeil(d.repris.includes('tocsin'), d.repris.includes('dilemme'), d.repris.includes('savant'), d.repris.includes('maitre'), d.repris.includes('oeil'), true)
+    this.h.joueur.restituer(this.d.repris)
     this.emettre({ type: 'repris', general: 'boucle' })
     this.renouveler()
     this.sons.jouer('visage')
@@ -690,9 +700,81 @@ export class Aventure {
       { texte: 'Fermer', agir: () => this.h.fermer() },
     ])
   }
+  private commencerVeillee() {
+    const m = this.monde, d = this.d, j = this.h.joueur
+    if (!m || this.veillee || this.boucle || this.oeil || this.maitre || this.combat.duel || this.combat.enCombat || this.lancementTocsin
+      || m.agent !== d.generaux.fossoyeur || !d.repris.includes('boucle') || d.repris.includes('fossoyeur')) return
+    const site = placerVeille(m, j.position, j.cap)
+    if (!site) {
+      this.h.fermer()
+      this.h.hud.noter('Le sol est trop accidenté pour les stèles. Abordez la Voix depuis un terrain plus dégagé.')
+      return
+    }
+    this.veillee = new RencontreFossoyeur(this.h.u, m, site)
+    this.stelesLues.clear()
+    this.regleVeilleDite = false
+    m.scene.add(this.veillee.groupe)
+    this.combat.calmer()
+    this.h.fermer()
+    this.h.replacer(site.entree.x, site.entree.z, site.cap)
+    this.ui.parole(CHAPITRE_FOSSOYEUR, 'Trois stèles, une minute perdue. Éveillez-les, et gardez-les éveillées ensemble jusqu’à l’aube.')
+    this.situer()
+  }
+  private fermerVeillee() {
+    if (!this.veillee) return
+    this.veillee.dispose()
+    this.veillee = null
+    this.ui.taire()
+    this.situer()
+  }
+  private occasionVeillee(): Occasion | null {
+    const r = this.veillee, p = this.h.joueur.position
+    if (!r) return null
+    const v = r.veille, i = v.proche(p)
+    if (i < 0) return null
+    if (v.lecture?.i === i) return { texte: 'Lecture… restez près de la stèle', agir: null }
+    return { texte: v.lues[i] === null ? 'Éveiller la stèle' : 'Relire la stèle', agir: () => { if (this.veillee === r && v.lire(p)) this.h.joueur.faire('Interact') } }
+  }
+  private majVeillee(dt: number) {
+    const r = this.veillee, p = this.h.joueur.position
+    if (!r) return
+    if (r.eloigne(p)) { this.fermerVeillee(); this.h.hud.noter('Veille interrompue. La Voix vous attend.'); return }
+    for (const e of r.maj(dt, p)) {
+      if (e.type === 'aube') { this.reprendreFossoyeur(); return }
+      if (e.type === 'enterree') {
+        this.sons.jouer('glasFele', { force: 0.5 })
+        this.h.hud.noter(this.regleVeilleDite ? 'Une stèle est recouverte.' : 'Il va vers ce que vous n’avez pas relu. Relire une stèle le détourne.')
+        this.regleVeilleDite = true
+      } else {
+        this.sons.jouer(e.type === 'relue' ? 'lire' : 'reveil')
+        if (!this.stelesLues.has(e.i)) { this.stelesLues.add(e.i); this.h.hud.noter(STELES_FOSSOYEUR[e.i]) }
+        else if (e.type === 'eveillee' && r.veille.lues.every(l => l !== null)) this.h.hud.noter('Les trois stèles veillent. Tenez jusqu’à l’aube.')
+      }
+      this.situer()
+    }
+  }
+  private reprendreFossoyeur() {
+    const d = this.d
+    if (!this.veillee?.veille.finie || d.repris.includes('fossoyeur')) return
+    this.fermerVeillee()
+    d.repris.push('fossoyeur')
+    this.gagner(xpGeneral(niveauGeneral(this.niveau)), CHAPITRE_FOSSOYEUR)
+    this.h.partie.ecrire()
+    this.h.joueur.restituer(d.repris)
+    this.emettre({ type: 'repris', general: 'fossoyeur' })
+    this.renouveler()
+    this.sons.jouer('visage')
+    this.h.panneau(() => this.ouvrirSouvenirFossoyeur())
+  }
+  private ouvrirSouvenirFossoyeur() {
+    this.ui.dialogue(SOUVENIR_FOSSOYEUR.titre, SOUVENIR_FOSSOYEUR.texte, [
+      { texte: 'Relire la dernière version', agir: () => this.ouvrirSouvenirBoucle() },
+      { texte: 'Fermer', agir: () => this.h.fermer() },
+    ])
+  }
   private commencerOeil() {
     const m = this.monde, d = this.d, j = this.h.joueur
-    if (!m || this.boucle || this.oeil || this.combat.duel || this.lancementTocsin || m.agent !== d.generaux.oeil
+    if (!m || this.boucle || this.oeil || this.veillee || this.combat.duel || this.lancementTocsin || m.agent !== d.generaux.oeil
       || !d.repris.includes('maitre') || d.repris.includes('oeil')) return
     const trace = placerOeil(m, j.position, j.cap)
     if (!trace) {
@@ -733,7 +815,7 @@ export class Aventure {
     d.repris.push('oeil')
     this.gagner(xpGeneral(niveauGeneral(this.niveau)), CHAPITRE_OEIL)
     this.h.partie.ecrire()
-    this.h.joueur.restituerOeil(d.repris.includes('tocsin'), d.repris.includes('dilemme'), d.repris.includes('savant'), d.repris.includes('maitre'), true)
+    this.h.joueur.restituer(this.d.repris)
     this.emettre({ type: 'repris', general: 'oeil' })
     this.renouveler()
     this.sons.jouer('visage')
@@ -840,7 +922,7 @@ export class Aventure {
     d.repris.push('savant')
     this.gagner(xpGeneral(niveauGeneral(this.niveau)), GENERAUX.savant.nom)
     this.h.partie.ecrire()
-    this.h.joueur.restituerOeil(d.repris.includes('tocsin'), d.repris.includes('dilemme'), true, d.repris.includes('maitre'), d.repris.includes('oeil'), this.d.repris.includes('boucle'))
+    this.h.joueur.restituer(this.d.repris)
     this.emettre({ type: 'repris', general: 'savant' })
     this.renouveler()
     this.sons.jouer('visage')
@@ -916,6 +998,8 @@ export class Aventure {
     const p = this.h.joueur.position
     const boucle = this.occasionBoucle()
     if (boucle) return boucle
+    const veillee = this.occasionVeillee()
+    if (veillee) return veillee
     if (this.oeil?.aPorteeBobine(p)) {
       if (!this.oeil.finAccessible) return { texte: 'Franchissez d’abord les trois abris', agir: null }
       if (this.oeil.estVu(p)) return { texte: 'Attendre que le faisceau tourne', agir: null }
@@ -1029,7 +1113,11 @@ export class Aventure {
     const reprendreSavant = this.d.archiveSavantTrouvee && !this.d.repris.includes('savant') && m.agent === this.d.generaux.savant
     this.cibles = l.sort((a, b) => d(a) - d(b)).slice(0, 6)
     if (this.boucle) { const b = this.boucle.trace.centre; this.cibles = [{ x: b.x, y: b.y + 2.8, z: b.z }, ...this.cibles].slice(0, 6) }
-    else if (this.oeil) { const o = this.oeil.objectif; this.cibles = [{ x: o.x, y: o.y + 1.8, z: o.z }, ...this.cibles].slice(0, 6) }
+    else if (this.veillee) {
+      // les stèles recouvertes, sinon le centre où l'aube se lève
+      const { veille: v, site: c } = this.veillee, dorment = c.steles.filter((_, i) => v.lues[i] === null).sort((a, b) => d({ ...a }) - d({ ...b }))
+      this.cibles = [...(dorment.length ? dorment.map(s => ({ x: s.x, y: s.y + 2.9, z: s.z })) : [{ x: c.centre.x, y: c.centre.y + 2.6, z: c.centre.z }]), ...this.cibles].slice(0, 6)
+    } else if (this.oeil) { const o = this.oeil.objectif; this.cibles = [{ x: o.x, y: o.y + 1.8, z: o.z }, ...this.cibles].slice(0, 6) }
     else if (archive) this.cibles = [{ x: archive.x, y: archive.y + archive.haut, z: archive.z }, ...this.cibles].slice(0, 6)
     else if (reprendreSavant && this.voix) this.cibles = [{ x: this.voix.x, y: this.voix.groupe.position.y + 2.9, z: this.voix.z }, ...this.cibles].slice(0, 6)
     this.reperes.poser(this.cibles)
@@ -1048,7 +1136,8 @@ export class Aventure {
       resume: `Niveau ${this.niveau} · ${pluriel(d.faites.length, 'quête accomplie', 'quêtes accomplies')}${d.duels ? ` · ${pluriel(d.duels, 'héraut vaincu', 'hérauts vaincus')}` : ''}`,
       histoire: {
         ...filHistoire(d, m.agent),
-        souvenir: d.repris.includes('boucle') ? { titre: SOUVENIR_BOUCLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirBoucle()) }
+        souvenir: d.repris.includes('fossoyeur') ? { titre: SOUVENIR_FOSSOYEUR.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirFossoyeur()) }
+          : d.repris.includes('boucle') ? { titre: SOUVENIR_BOUCLE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirBoucle()) }
           : d.repris.includes('oeil') ? { titre: SOUVENIR_OEIL.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirOeil()) }
           : d.repris.includes('maitre') ? { titre: SOUVENIR_MAITRE.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirMaitre()) }
           : d.repris.includes('savant') ? { titre: SOUVENIR_SAVANT.titre, lire: () => this.h.panneau(() => this.ouvrirSouvenirSavant()) }
@@ -1084,12 +1173,13 @@ export class Aventure {
     const p = this.h.joueur.position, panneau = this.h.hud.panneau, cine = this.cinemas.actif
     if (cine) this.cinemas.maj(dt)
     if (this.boucle && !occupe && !panneau && this.boucle.eloigne(p)) this.fermerBoucle()
-    this.combat.maj(dt, occupe || !!panneau || cine || !!this.boucle)
+    this.combat.maj(dt, occupe || !!panneau || cine || !!this.boucle || !!this.veillee)
     if (this.tocsin) {
       if (!occupe && !panneau && !cine) this.tocsin.maj(dt * this.combat.ralenti, this.combat.proie)
       if (this.combat.general === this.tocsin) this.ui.duel(occupe || panneau || cine || this.combat.occupe ? null : this.tocsin.etatBarre())
     }
     if (this.oeil && !occupe && !panneau && !cine && !this.combat.occupe) this.oeil.maj(dt, p)
+    if (this.veillee && !occupe && !panneau && !cine) this.majVeillee(dt)
     const maitre = this.maitre
     if (maitre && !occupe && !panneau && !cine && !this.combat.occupe) maitre.maj(dt * this.combat.ralenti, this.combat.proie)
     if (this.maitre) this.ui.duel(occupe || panneau || cine || this.combat.occupe ? null : this.maitre.etatBarre())
@@ -1117,7 +1207,7 @@ export class Aventure {
     this.fin.abort()
     this.sortir()
     this.cinemas.dispose()
-    this.h.joueur.restituerOeil(false)
+    this.h.joueur.restituer([])
     this.musique.dispose()
     this.combat.dispose()
     this.sons.dispose()

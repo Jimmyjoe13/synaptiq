@@ -161,6 +161,32 @@ export function matVie(u: UniformesMonde, sol: Sol, o: { portee?: number; vent?:
   })
 }
 
+/** Objet posé dans le monde (non instancié) : éclairé par la lune et pris dans la brume comme le reste.
+    La Sylve n'a aucune lampe three.js : un MeshStandardMaterial y serait noir. */
+export function matObjet(u: UniformesMonde, teinte: THREE.ColorRepresentation, o: { reflet?: number; grain?: number } = {}) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, defines: o.grain ? { GRAIN: '' } : {},
+    uniforms: { ...u, uTeinte: { value: new THREE.Color(teinte) }, uReflet: { value: o.reflet ?? 0 }, uGrain: { value: o.grain ?? 1 } },
+    vertexShader: 'varying vec3 vMonde, vN; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * m; }',
+    fragmentShader: /* glsl */`
+      ${GLSL_MONDE}
+      uniform vec3 uTeinte; uniform float uReflet, uGrain; varying vec3 vMonde, vN;
+      void main() {
+        vec3 v = normalize(cameraPosition - vMonde), n = vN / max(length(vN), 1e-4), t = uTeinte;
+        if (dot(n, v) < 0.0) n = -n;
+        #ifdef GRAIN
+          vec3 pente = vec3(0.0);
+          t *= 0.45 + 0.9 * repli(vMonde * uGrain, axes(n), 0.6, pente).b;
+          n = normalize(n + pente);
+        #endif
+        float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0), h = max(0.0, dot(n, normalize(v + uLune)));
+        vec3 c = t * eclairer(n) + vec3(0.62, 0.78, 1.0) * (fr * (0.05 + 0.2 * uReflet) + pow(h, 40.0) * uReflet);
+        c += (t + 0.03) * (uEclatJoueur * lueurJoueur(vMonde) * 0.7 + lueurBraise(vMonde, n));
+        gl_FragColor = vec4(brume(c, vMonde), 1.0);
+      }`,
+  })
+}
+
 /** Semis : éléments instanciés dont seuls les visibles et proches sont envoyés au GPU. */
 export class Semis {
   readonly mesh: THREE.InstancedMesh

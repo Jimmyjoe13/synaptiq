@@ -9,6 +9,7 @@ import { FICHES, ORDRE_HERAUTS } from './herauts.ts'
 import { apport, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, porte, type Pieces } from './legendaires.ts'
 import { ARMES, ORDRE_ARMES } from './regles.ts'
 import type { Element, Equipement, Fusion, General, GenreQuete, Legendaire, Quete, QueteActive, TypeArme, Visee } from './types.ts'
+import { numeroChapitre } from './histoire.ts'
 
 const OR = '#ffd36a'
 const GENRES: Record<GenreQuete, [string, string]> = {
@@ -399,7 +400,7 @@ export class InterfaceAventure {
 
   private pageHistoire(z: HTMLElement, c: Carnet) {
     const h = c.histoire
-    z.innerHTML = `<article style="--c:var(--sy-or, #ffd36a)"><p class="sy-meta">Chapitre I</p><h3>${esc(h.titre)}</h3>
+    z.innerHTML = `<article style="--c:var(--sy-or, #ffd36a)"><p class="sy-meta">Chapitre ${numeroChapitre(h.titre)}</p><h3>${esc(h.titre)}</h3>
       <p class="sa-recit">${esc(h.recit)}</p><p><strong>Piste : </strong>${esc(h.piste)}</p>
       ${h.souvenir ? `<div class="sy-actions"><button type="button" data-souvenir-veille>${esc(h.souvenir.titre)}</button></div>` : ''}</article>`
     z.querySelector('[data-souvenir-veille]')?.addEventListener('click', () => h.souvenir?.lire())

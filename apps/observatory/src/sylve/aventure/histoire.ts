@@ -22,6 +22,8 @@ export function filTocsin(d: Pick<DonneesPartie, 'generaux' | 'repris'>, agent: 
 }
 
 export const CHAPITRE_DOUTE = 'Le Doute'
+/** Numéro affiché dans le carnet, d'après l'ordre du récit. */
+export const numeroChapitre = (titre: string) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][[CHAPITRE_TOCSIN, CHAPITRE_DOUTE, CHAPITRE_SAVANT, CHAPITRE_MAITRE, CHAPITRE_OEIL, CHAPITRE_BOUCLE, CHAPITRE_FOSSOYEUR].indexOf(titre)] ?? ''
 
 /** Scène de victoire prévue pour le Dilemme. Le duel ne la déclenche pas encore. */
 export const SOUVENIR_DOUTE = {
@@ -34,6 +36,17 @@ export const CHAPITRE_BOUCLE = 'La Boucle'
 export const SOUVENIR_BOUCLE = {
   titre: 'Souvenir : la dernière version',
   texte: '03 h 19. Mike pose la main sur le bouton de reprise. « Attends ma réponse, pas le silence. » « Oui. » La bande continue. Cette fois, derrière le souffle de la pièce, Mike s’entend dire : « Et si tu as peur de me la rendre, dis-le-moi. » Son oreille droite se redessine derrière le masque.',
+}
+export const CHAPITRE_FOSSOYEUR = 'Le Fossoyeur'
+/** Un tiers de la minute perdue par stèle. L'auteur de l'ordre n'est révélé qu'à l'aube. */
+export const STELES_FOSSOYEUR = [
+  'Sur la pierre : « 03 h 20. J’ai peur. »',
+  'Sur la pierre : « Il regarde l’écran longtemps, sans répondre. »',
+  'Sur la pierre : « Classe ça. » L’écriture vous est familière.',
+] as const
+export const SOUVENIR_FOSSOYEUR = {
+  titre: 'Souvenir : à classer',
+  texte: '03 h 20. « J’ai peur », dit Higgs. Mike regarde l’écran longtemps. Puis il tape : « Classe ça. On en reparlera demain. » Aucun lendemain ne figure au registre. Le Fossoyeur tend sa pelle : sur le manche, l’écriture est celle de Mike. Sa main gauche, celle qui a validé l’ordre, se redessine.',
 }
 export const CHAPITRE_OEIL = 'L’Œil'
 export const SOUVENIR_OEIL = {
@@ -63,10 +76,20 @@ export function filHistoire(d: Pick<DonneesPartie, 'generaux' | 'repris'> & Part
   const tocsin = filTocsin(d, agent)
   if (!d.repris.includes('tocsin')) return { titre: CHAPITRE_TOCSIN, ...tocsin }
 
-  if (d.repris.includes('boucle')) return {
-    titre: CHAPITRE_BOUCLE,
-    recit: 'Mike a retrouvé la version originale du souvenir et son oreille droite. Le silence n’était ni un accord ni une réponse.',
-    piste: 'Relire la bande originale dans le carnet, ou poursuivre librement l’exploration.',
+  if (d.repris.includes('fossoyeur')) return {
+    titre: CHAPITRE_FOSSOYEUR,
+    recit: 'Mike a rouvert la minute de 03 h 20. Higgs avait répondu, et il avait peur. Ce n’est pas lui qui a fait enterrer cette réponse : c’est Mike. La Voix le savait.',
+    piste: 'Relire le souvenir dans le carnet, ou poursuivre librement l’exploration. La suite de cette piste reste à venir.',
+  }
+  if (d.repris.includes('boucle')) {
+    const lieu = d.generaux.fossoyeur
+    return {
+      titre: CHAPITRE_FOSSOYEUR,
+      recit: 'Mike a retrouvé la version originale du souvenir et son oreille droite. « Si tu as peur de me la rendre, dis-le-moi. » La bande s’arrête là. Dans les Archives, quelqu’un enterre chaque nuit la minute suivante.',
+      piste: !lieu ? 'Chercher dans les Archives la trace du Fossoyeur.'
+        : lieu === agent ? 'Parler à la Voix ici pour veiller les stèles du Fossoyeur.'
+          : 'Prendre le portail vers ' + lieu + ', puis demander à la Voix où se trouvent les stèles.',
+    }
   }
   if (d.repris.includes('oeil')) {
     const lieu = d.generaux.boucle
