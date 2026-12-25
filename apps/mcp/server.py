@@ -714,6 +714,109 @@ def contest_belief(belief_id: str, reason: str | None = None) -> str:
         return _echec("Echec de la contestation", e)
 
 
+def proteger_transport_http_mcp() -> bool:
+    """Empêche une fermeture de session (`DELETE /mcp/`) de tuer le TaskGroup global.
+
+    Incident observé en prod le 23/11/2026 sur `fastmcp==2.9.2` / `mcp==1.9.4` : lors d'un
+    `DELETE /mcp/`, `StreamableHTTPServerTransport._terminate_session` ferme `self._read_stream`
+    pendant que `session._receive_loop` itère dessus → `anyio.ClosedResourceError` remonte
+    hors de `run_server`, tue le `TaskGroup` global de `StreamableHTTPSessionManager` et met
+    tout le serveur HTTP en 500 permanent (« Task group is not initialized ») sans redémarrer
+    uvicorn. Double garde-fou : fermeture par extrémité productrice (`EndOfStream` propre) et
+    isolation des exceptions par session dans `run_server`.
+    """
+    from http import HTTPStatus
+    from uuid import uuid4
+
+    import anyio
+    from anyio.abc import TaskStatus
+    from mcp.server.streamable_http import StreamableHTTPServerTransport
+    from mcp.server.streamable_http_manager import MCP_SESSION_ID_HEADER, StreamableHTTPSessionManager
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    if getattr(StreamableHTTPSessionManager, "_synaptiq_guarded", False):
+        return False
+
+    async def _terminate_session_sain(self) -> None:
+        self._terminated = True
+        logger.info("Terminating session: %s", self.mcp_session_id)
+        for key in list(self._request_streams.keys()):
+            streams = self._request_streams.get(key)
+            if streams:
+                try:
+                    await streams[0].aclose()
+                except Exception as exc:
+                    logger.debug("Error closing stream %s during termination: %s", key, exc)
+            self._request_streams.pop(key, None)
+        for stream in (self._read_stream_writer, self._write_stream):
+            if stream is not None:
+                try:
+                    await stream.aclose()
+                except Exception as exc:
+                    logger.debug("Error closing transport stream during termination: %s", exc)
+
+    async def _handle_stateful_request_isole(self, scope, receive, send) -> None:
+        request = Request(scope, receive)
+        request_mcp_session_id = request.headers.get(MCP_SESSION_ID_HEADER)
+
+        if request_mcp_session_id is not None and request_mcp_session_id in self._server_instances:
+            transport = self._server_instances[request_mcp_session_id]
+            await transport.handle_request(scope, receive, send)
+            return
+
+        if request_mcp_session_id is None:
+            async with self._session_creation_lock:
+                new_session_id = uuid4().hex
+                http_transport = StreamableHTTPServerTransport(
+                    mcp_session_id=new_session_id,
+                    is_json_response_enabled=self.json_response,
+                    event_store=self.event_store,
+                )
+                self._server_instances[new_session_id] = http_transport
+                logger.info("Created new transport with session ID: %s", new_session_id)
+
+                async def run_server(*, task_status: TaskStatus[None] = anyio.TASK_STATUS_IGNORED) -> None:
+                    started = False
+                    try:
+                        async with http_transport.connect() as streams:
+                            read_stream, write_stream = streams
+                            task_status.started()
+                            started = True
+                            await self.app.run(
+                                read_stream,
+                                write_stream,
+                                self.app.create_initialization_options(),
+                                stateless=False,
+                            )
+                    except Exception as exc:
+                        logger.warning(
+                            "Session MCP HTTP %s interrompue sans affecter le serveur global : %s",
+                            new_session_id,
+                            exc,
+                        )
+                        if not started:
+                            raise
+                    finally:
+                        self._server_instances.pop(new_session_id, None)
+
+                if self._task_group is None:
+                    raise RuntimeError("Task group is not initialized. Make sure to use run().")
+                await self._task_group.start(run_server)
+                await http_transport.handle_request(scope, receive, send)
+        else:
+            response = Response(
+                "Bad Request: No valid session ID provided",
+                status_code=HTTPStatus.BAD_REQUEST,
+            )
+            await response(scope, receive, send)
+
+    StreamableHTTPServerTransport._terminate_session = _terminate_session_sain
+    StreamableHTTPSessionManager._handle_stateful_request = _handle_stateful_request_isole
+    StreamableHTTPSessionManager._synaptiq_guarded = True
+    return True
+
+
 if __name__ == "__main__":
     transport = os.getenv("MCP_TRANSPORT", "stdio")
 
@@ -750,6 +853,7 @@ if __name__ == "__main__":
         # 0.0.0.0 est intentionnel : en conteneur, se lier a 127.0.0.1 rendrait le serveur
         # injoignable depuis l'hote. Le port n'est publie que sur 127.0.0.1 par Compose,
         # et ce transport exige SYNAPTIQ_API_KEY (verifie ci-dessus).
+        proteger_transport_http_mcp()
         host = os.getenv("MCP_HOST", "0.0.0.0")  # noqa: S104
         port = int(os.getenv("MCP_PORT", "8765"))
         logger.info(f"Démarrage du serveur MCP en transport '{transport}' sur {host}:{port}")
