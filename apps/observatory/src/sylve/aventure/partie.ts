@@ -1,13 +1,14 @@
 /* Sauvegarde de l'aventure : uniquement dans ce navigateur, jamais écrite dans SynaptiQ (ADR-010).
    Module pur : le stockage lui est passé, ce qui permet de le tester et d'importer une partie. */
 import { nombre, objet, table, textes } from '../valider.ts'
+import type { Arrivees } from './chroniques.ts'
 import { CLASSES, type Classe } from './classes.ts'
 import { DONS, GENERAUX, type Places } from './generaux.ts'
 import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
-import { lireSac, lireTenue, type Objet, type Tenue } from './objets.ts'
+import { lireSac, lireTenue, ORDRE_SORTES, type Objet, type Sorte, type Tenue } from './objets.ts'
 import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
 import { lireAttributs, lireTalents, type Attributs, type Choisis } from './talents.ts'
-import type { Don, Equipement, Etape, General, Legendaire, Mode, QueteActive, TypeArme } from './types.ts'
+import type { Don, Equipement, Etape, General, Legendaire, Mode, Penchant, QueteActive, TypeArme } from './types.ts'
 
 const CLE = 'synaptiq-sylve-aventure:v1'
 const SIGNATURE = 'synaptiq-sylve'
@@ -48,6 +49,9 @@ export interface DonneesPartie {
   talents: Choisis // talent choisi à chaque palier
   classe: Classe | null // choisie une fois ; seule une Sève blanche permet d'en changer
   mues: number // Sèves blanches déjà bues
+  arrivees: Record<string, Arrivees> // par cerveau : ce que l'on connaissait à la dernière visite, et les arrivées sans quête
+  sagas: Record<string, number> // par cerveau : quand la dernière chronique a été acceptée (ms)
+  penchants: Record<Penchant, number> // ce que Mike a fait des ombres
   scenes: string[] // cinématiques déjà vues : elles ne se relancent pas seules
   sons: { effets: number; ambiance: number }
 }
@@ -58,6 +62,8 @@ const connu = <K extends string>(t: Record<K, unknown>, v: unknown): v is K => t
 /** Liste sans doublon, réduite aux clés connues de la table. */
 const connus = <K extends string>(t: Record<K, unknown>, v: unknown) => [...new Set(textes(v).filter((x): x is K => connu(t, x)))]
 
+const ombre = (v: unknown) => { const o = objet(v); return ['bretteur', 'bourreau', 'chantre'].includes(String(o.heraut)) && [o.nom, o.titre, o.defi, o.chute, o.pres].every(texte) && nombre(o.vie, 0, 0, 5) > 0 && nombre(o.degats, 0, 0, 5) > 0 }
+const jouable = (e: Record<string, unknown>): boolean => texte(e.texte) && Object.hasOwn(ETAPES, String(e.type)) && ETAPES[e.type as Etape['type']](e)
 /** Ce que chaque type d'étape doit contenir pour être jouable. */
 const ETAPES: Record<Etape['type'], (e: Record<string, unknown>) => boolean> = {
   parler: () => true,
@@ -70,7 +76,9 @@ const ETAPES: Record<Etape['type'], (e: Record<string, unknown>) => boolean> = {
   confier: e => texte(e.souvenir) && texte(e.agent) && texte(e.cible),
   question: e => texte(e.question) && textes(e.choix).length > 1 && entier(e.bon, 99) < textes(e.choix).length,
   vaincre: e => entier(e.besoin) > 0,
-  defier: e => texte(e.heraut),
+  defier: e => texte(e.heraut) && (e.ombre === undefined || ombre(e.ombre)),
+  geste: e => ['parade', 'frole', 'relais', 'fusion'].includes(String(e.geste)) && entier(e.besoin) > 0,
+  dilemme: e => texte(e.question) && Array.isArray(e.choix) && e.choix.length > 1 && e.choix.map(objet).every(i => texte(i.texte) && texte(i.sous) && Array.isArray(i.suite) && i.suite.map(objet).every(s => s.type !== 'dilemme' && jouable(s))),
   reprendre: e => connu(GENERAUX, e.general) && texte(e.agent),
 }
 
@@ -78,7 +86,9 @@ const ETAPES: Record<Etape['type'], (e: Record<string, unknown>) => boolean> = {
 function quete(v: unknown): QueteActive | null {
   const q = objet(v), etapes = Array.isArray(q.etapes) ? q.etapes.map(objet) : []
   if (![q.id, q.agent, q.genre, q.titre, q.recit, q.merci].every(texte) || !etapes.length) return null
-  if (!etapes.every(e => texte(e.texte) && Object.hasOwn(ETAPES, String(e.type)) && ETAPES[e.type as Etape['type']](e))) return null
+  if (!etapes.every(jouable)) return null
+  const u = objet(q.unique)
+  if (q.unique !== undefined && !(ORDRE_SORTES.includes(u.sorte as Sorte) && texte(u.nom))) return null
   const etape = entier(q.etape)
   if (etape >= etapes.length) return null
   return { ...(q as unknown as QueteActive), comp: texte(q.comp) ? q.comp : null, xp: entier(q.xp), etape, faits: textes(q.faits), bonus: q.bonus !== false }
@@ -133,6 +143,9 @@ export function lirePartie(brut: unknown): DonneesPartie {
     talents: lireTalents(objet(d.talents), niveau),
     classe: connu(CLASSES, d.classe) ? d.classe : null,
     mues: entier(d.mues),
+    arrivees: Object.fromEntries(Object.entries(objet(d.arrivees)).map(([a, v]) => [a, objet(v)] as const).filter(([, v]) => typeof v.vu === 'number' && Number.isFinite(v.vu)).map(([a, v]) => [a, { vu: v.vu as number, ids: [...new Set(textes(v.ids))] }])),
+    sagas: Object.fromEntries(Object.entries(objet(d.sagas)).filter(([, t]) => typeof t === 'number' && t <= maintenant)) as Record<string, number>,
+    penchants: { detruire: entier(objet(d.penchants).detruire), enfermer: entier(objet(d.penchants).enfermer), accepter: entier(objet(d.penchants).accepter) },
     scenes: [...new Set(textes(d.scenes))],
     sons: { effets: nombre(s.effets, 0.6, 0, 1), ambiance: nombre(s.ambiance, 0.45, 0, 1) },
   }

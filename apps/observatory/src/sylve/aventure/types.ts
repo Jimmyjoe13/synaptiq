@@ -1,6 +1,7 @@
 /* Contrats du mode Aventure, partagés par tous ses modules.
    Uniquement des types : ce fichier disparaît à la compilation et se lit aussi depuis les tests Node. */
 import type { BrainGraph } from '../../api'
+import type { Sorte } from './objets.ts'
 
 export type Mode = 'balade' | 'aventure'
 
@@ -17,6 +18,17 @@ export type GenreQuete =
   | 'chasse' // repousser les créatures de l'Oubli
   | 'heraut' // défier un héraut de Higgs
   | 'general' // reprendre un général de Higgs
+  | 'souvenir' // un souvenir arrivé depuis la dernière visite
+  | 'saga' // chronique : quête longue née d'un souvenir marquant
+
+/** Beau geste de combat qu'une épreuve peut demander. */
+export type Geste = 'parade' | 'frole' | 'relais' | 'fusion'
+/** Ce que Mike fait des ombres de Higgs. Chaque choix se retient. */
+export type Penchant = 'detruire' | 'enfermer' | 'accepter'
+/** Une réponse à un dilemme : aucune n'est fausse, chacune mène ailleurs. */
+export interface Issue { texte: string; sous: string; suite: Etape[]; merci?: string; penchant?: Penchant; sorte?: Sorte }
+/** Adversaire unique d'une chronique : le corps et les coups d'un héraut, plus coriace. `pres` : souvenir près duquel il se tient ; `vie` et `degats` multiplient. */
+export interface Ombre { heraut: Heraut; nom: string; titre: string; defi: string; chute: string; pres: string; vie: number; degats: number }
 
 /** Une étape se termine quand son compte est atteint. `texte` est l'objectif affiché au joueur. */
 export type Etape = { texte: string } & (
@@ -30,7 +42,9 @@ export type Etape = { texte: string } & (
   | { type: 'confier'; souvenir: string; agent: string; cible: string } // dans le cerveau `agent`, agir sur `cible`
   | { type: 'question'; question: string; choix: string[]; bon: number } // épreuve : une mauvaise réponse retire seulement le bonus
   | { type: 'vaincre'; espece: Espece | null; comp: string | null; besoin: number }
-  | { type: 'defier'; heraut: string } // vaincre ce héraut (identifiant de son poste)
+  | { type: 'defier'; heraut: string; ombre?: Ombre } // vaincre ce héraut (identifiant de son poste), ou l'ombre d'un souvenir
+  | { type: 'geste'; geste: Geste; besoin: number }
+  | { type: 'dilemme'; question: string; choix: Issue[] } // la suite de la quête dépend de la réponse
   | { type: 'reprendre'; general: General; agent: string } // dans le cerveau `agent`, vaincre ce général
 )
 
@@ -45,6 +59,7 @@ export interface Quete {
   comp: string | null // zone principale, pour la couleur
   etapes: Etape[]
   xp: number
+  unique?: { sorte: Sorte; nom: string } // pièce unique donnée à la fin, au nom du souvenir
 }
 
 /** Quête acceptée. Elle est gardée entière dans la sauvegarde : un cerveau qui change ne la réécrit pas. */
@@ -65,6 +80,8 @@ export type Evenement =
   | { type: 'reponse'; choix: number }
   | { type: 'vaincu'; espece: Espece; comp: string; cle: string }
   | { type: 'defait'; heraut: string }
+  | { type: 'geste'; geste: string; cle: string }
+  | { type: 'tranche'; choix: number }
   | { type: 'repris'; general: General }
 
 export interface Avancee {
@@ -99,6 +116,8 @@ export interface Contexte {
   repris: readonly General[] // ceux que l'on a déjà repris à Higgs
   niveau: number
   maintenant: number // ms
+  arrivees?: readonly string[] // souvenirs arrivés depuis la dernière visite, sans quête encore
+  saga?: number // dernière chronique acceptée dans ce cerveau (ms)
 }
 
 /* ── créatures ── */
@@ -120,7 +139,7 @@ export interface Nid {
 /* ── hérauts de Higgs : entre les créatures et les généraux, des guerriers qui portent un équipement légendaire ── */
 export type Heraut = 'bretteur' | 'bourreau' | 'chantre'
 /** Un héraut posté dans un monde. */
-export interface Poste { id: string; heraut: Heraut; nom: string; x: number; z: number; comp: string }
+export interface Poste { id: string; heraut: Heraut; nom: string; x: number; z: number; comp: string; ombre?: Ombre }
 
 /* ── généraux de Higgs : une faculté de Mike chacun, retournée contre lui ── */
 export type General = 'tocsin' | 'dilemme' | 'savant' | 'prophete' | 'maitre' | 'oeil' | 'boucle' | 'fossoyeur' | 'egareur'

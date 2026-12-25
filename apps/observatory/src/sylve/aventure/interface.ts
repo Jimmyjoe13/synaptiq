@@ -26,6 +26,8 @@ const GENRES: Record<GenreQuete, [string, string]> = {
   nouvelles: ['Souvenirs récents', '<path d="M12 3.5v5M12 15.5v5M3.5 12h5M15.5 12h5M6.5 6.5l2.5 2.5M15 15l2.5 2.5M17.5 6.5 15 9M9 15l-2.5 2.5"/>'],
   chasse: ['Chasse à l’Oubli', '<path d="M5 4.5 16.5 16M19 4.5 7.5 16M5.5 13.5l5 5M13.5 18.5l5-5M5 19.5l2.3-2.3M19 19.5l-2.3-2.3"/>'],
   heraut: ['Défi d’un héraut', '<path d="M7 4.5c3.3 1.2 6.7 1.2 10 0v6.5c0 4-2 6.8-5 8.5-3-1.7-5-4.5-5-8.5Z M8.8 10.2l2 .8M15.2 10.2l-2 .8M12 5.3v13"/>'],
+  souvenir: ['Souvenir arrivé', '<path d="M12 21V11M12 11c0-4 3-6.5 7-6.5 0 4.5-2.5 6.5-7 6.5ZM12 14c0-3-2.5-5-6-5 0 3.5 2 5 6 5Z"/>'],
+  saga: ['Chronique, quête difficile', '<path d="M5 5.5c3-1.5 5-1.5 7 0 2-1.5 4-1.5 7 0v13c-3-1.5-5-1.5-7 0-2-1.5-4-1.5-7 0ZM12 5.5v13"/>'],
   general: ['Général de Higgs', '<path d="M6 4.5c4 1.5 8 1.5 12 0v8c0 4-2.5 6.5-6 8-3.5-1.5-6-4-6-8Z M8.5 10.5c1-1 2-1 3 0M12.5 10.5c1-1 2-1 3 0M12 4v6l-1.5 3 2.5 2-1.5 5"/>'],
 }
 const GOUTTE = '<path d="M12 3.5c4 5 6 7.8 6 11a6 6 0 0 1-12 0c0-3.2 2-6 6-11Z"/>'
@@ -396,7 +398,7 @@ export class InterfaceAventure {
     return p
   }
   /** Présentation d'une quête : récit puis objectifs. */
-  detailsDe(q: Quete) { return `<ol class="sa-etapes">${q.etapes.map(e => `<li>${esc(e.texte)}</li>`).join('')}</ol><p class="sy-vide">${GENRES[q.genre][0]} · ${q.xp} points d’expérience</p>` }
+  detailsDe(q: Quete) { return `<ol class="sa-etapes">${q.etapes.map(e => `<li>${esc(e.texte)}</li>`).join('')}</ol><p class="sy-vide">${GENRES[q.genre][0]} · ${q.xp} points d’expérience${q.unique ? ' · une pièce unique, au nom de ce souvenir. Une défaite ne coûte rien' : ''}</p>` }
   choixDe(q: Quete, agir: () => void): Choix { return { texte: q.titre, sous: GENRES[q.genre][0], picto: pictoDe(q.genre), droite: `${q.xp} xp`, agir } }
 
   /** Après une réponse : la bonne s'allume, l'autre s'éteint. */
@@ -441,7 +443,7 @@ export class InterfaceAventure {
   private pageQuetes(z: HTMLElement, c: Carnet, choisie: string | null) {
     const q = c.actives.find(a => a.id === choisie) ?? c.actives[0]
     if (!q) { z.innerHTML = '<p class="sa-rien">Aucune quête en cours. Parlez à la Voix, au pied du grand tronc de chaque cerveau.</p>'; return }
-    const compte = c.compte(q), question = q.etapes[q.etape].type === 'question'
+    const compte = c.compte(q), question = q.etapes[q.etape].type === 'question' || q.etapes[q.etape].type === 'dilemme'
     z.innerHTML = `<ul class="sa-liste">${c.actives.map(a => `<li><button type="button" data-id="${esc(a.id)}" aria-current="${a === q}"${a === q ? ' data-premier' : ''}>${pictoDe(a.genre)}<span>${esc(a.titre)}<small>${esc(a.agent)}${a.id === c.suivie ? ' · suivie' : ''}</small></span></button></li>`).join('')}</ul>
       <article style="--c:${q.comp ? regionColor(q.comp) : OR}"><h3>${esc(q.titre)}</h3><p class="sy-meta">${GENRES[q.genre][0]} · ${esc(q.agent)} · ${q.xp} points d’expérience</p><p class="sa-recit">${esc(q.recit)}</p>
         <ol class="sa-etapes">${q.etapes.map((e, i) => `<li class="${i < q.etape ? 'fait' : i === q.etape ? 'encours' : ''}">${esc(e.texte)}${i === q.etape && compte.total > 1 ? ` <b>${compte.fait} / ${compte.total}</b>` : ''}</li>`).join('')}</ol>

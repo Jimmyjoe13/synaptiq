@@ -29,9 +29,10 @@ import { RencontreBoucle, placerBoucle, OBJETS_BOUCLE } from './rencontre-boucle
 import { placerVeille, RencontreFossoyeur } from './rencontre-fossoyeur'
 import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
-import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
+import { accepter, accorderGeneral, avancer, compte, reparer, reperes } from './quetes.ts'
 import { niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
-import { accorder, ameliorer, nomObjet, porterObjet, ranger, RARETES, recycler, tirer, type Source } from './objets.ts'
+import { annonce, proposerTout, relever } from './chroniques.ts'
+import { accorder, ameliorer, nomObjet, porterObjet, ranger, RARETES, recycler, tirer, zoneConnue, type Source } from './objets.ts'
 import { prendreClasse, SEVE_BLANCHE, sevesBlanches } from './classes.ts'
 import { apprendre, paliersLibres, placer, pointsLibres, vierge } from './talents.ts'
 import { Reperes } from './reperes'
@@ -69,6 +70,8 @@ export interface Hote {
 export interface Occasion { texte: string; agir: (() => void) | null } // null : rien à faire ici, seulement une explication
 
 const MAX_ACTIVES = 5
+/** La Voix attend une réponse : épreuve ou dilemme. */
+const interroge = (q: QueteActive) => q.etapes[q.etape].type === 'question' || q.etapes[q.etape].type === 'dilemme'
 const PORTEE_VOIX = 3.4 // mètres
 const PORTEE_CLOCHE = 3.6 // mètres
 const OR = '#ffd36a'
@@ -183,7 +186,9 @@ export class Aventure {
     // les autres cerveaux servent aux quêtes de messager ; un échec de chargement n'empêche rien
     this.autres = this.h.cerveaux.filter(c => c.agent !== m.agent).map(c => ({ agent: c.agent, graphe: null }))
     void Promise.all(this.autres.map(async a => { a.graphe = await this.h.charger(a.agent).catch(() => null) })).then(() => { if (this.monde === m) this.renouveler() })
+    this.relever(m.agent, g.nodes)
     this.renouveler()
+    this.convoquer()
     this.seves = sevesBlanches(this.d)
     if (!this.rappele && this.d.guideVu && this.aChoisir) this.h.hud.noter(`${this.aChoisir[0].toUpperCase()}${this.aChoisir.slice(1)} : ouvrez le carnet, onglet Talents`)
     this.rappele = true
@@ -413,6 +418,13 @@ export class Aventure {
   /** Un héraut est tombé : il lâche une pièce légendaire à l'endroit du duel. */
   private vaincre(p: Poste, x: number, z: number) {
     const d = this.d, m = this.monde!, n = niveauHeraut(this.niveau)
+    if (p.ombre) { // l'ombre d'une chronique : la récompense vient de la quête
+      this.ui.titre('Ombre dissipée', p.ombre.nom, p.ombre.titre, '#ffb3c7')
+      this.gagner(xpHeraut(n) * 2, p.ombre.nom)
+      this.emettre({ type: 'defait', heraut: p.id })
+      this.h.partie.ecrire()
+      return
+    }
     d.duels++
     // ce qui attend déjà au sol compte comme possédé : deux duels ne laissent pas deux fois la même pièce
     const b = lacher(p.heraut, { ...d.pieces, ...Object.fromEntries(d.butins.map(o => [o.piece, o.niveau])) })
@@ -443,6 +455,19 @@ export class Aventure {
   }
 
   /* ── quêtes ── */
+  /** Compare le cerveau à la dernière visite, et annonce ce qui est arrivé. */
+  private relever(agent: string, noeuds: BrainGraph['nodes']) {
+    const avant = Object.hasOwn(this.d.arrivees, agent) ? this.d.arrivees[agent] : undefined, r = relever(avant, noeuds, Date.now())
+    this.d.arrivees = { ...this.d.arrivees, [agent]: r.etat }
+    this.arrivees = r.etat.ids
+    const dit = annonce(r.frais, noeuds, !avant)
+    if (dit && this.d.faites.includes('eveil:gestes')) this.h.hud.noter(dit)
+  }
+  private arrivees: readonly string[] = []
+  /** L'ombre d'une chronique n'est là que pendant son étape. */
+  private convoquer() {
+    this.combat.convoquer(this.d.actives.flatMap(q => { const e = q.etapes[q.etape]; return q.agent === this.agent && e?.type === 'defier' && e.ombre ? [{ id: e.heraut, ombre: e.ombre, comp: q.comp ?? 'archives' }] : [] }))
+  }
   private emettre(e: Evenement) {
     if (e.type === 'vaincu') this.trouver('creature', e.comp)
     for (const q of [...this.d.actives]) this.appliquer(q, e)
@@ -464,7 +489,12 @@ export class Aventure {
     if (!a) return
     if (a.note) this.h.hud.noter(a.note)
     if (a.finie) this.terminer(q)
-    else if (a.etapeFinie) this.sons.jouer('etape', { hauteur: q.etape })
+    else if (a.etapeFinie) {
+      this.sons.jouer('etape', { hauteur: q.etape })
+      if (q.genre === 'saga') this.ui.titre(q.titre, q.etapes[q.etape].texte, `Étape ${q.etape + 1}`, q.comp ? regionColor(q.comp) : OR)
+      this.convoquer()
+      if (q.etapes[q.etape].type === 'dilemme') this.attente = Math.max(this.attente, 1.6) // la Voix pose la question d'elle-même
+    }
     this.h.partie.sauver()
     this.situer()
   }
@@ -478,17 +508,24 @@ export class Aventure {
     this.ui.titre('Quête accomplie', q.titre, `${q.xp + plus} points d’expérience${plus ? `, dont ${plus} pour un sans-faute` : ''}`, q.comp ? regionColor(q.comp) : OR, () => this.sons.jouer('queteFinie'))
     this.ui.parole(`La Voix ${deAgent(q.agent)}`, q.merci)
     this.gagner(q.xp + plus, '')
-    this.trouver('quete', q.comp)
+    if (q.unique) {
+      const r = ranger(d, { sorte: q.unique.sorte, rarete: 'unique', zone: zoneConnue(q.comp), niveau: this.niveau, plus: 0, nom: q.unique.nom })
+      if (r.porte) this.combat.ajuster()
+      this.ui.titre('Pièce unique', nomObjet(r.objet), r.porte ? 'Portée aussitôt' : 'Elle vous attend dans le carnet, onglet Équipement', '#ffb3c7', () => this.sons.jouer('trouvaille'))
+      if (r.fondu) this.h.hud.noter(`Sac plein : ${nomObjet(r.fondu)} devient de la résine`)
+    } else this.trouver('quete', q.comp)
+    this.convoquer()
     this.renouveler()
   }
 
   /** Recalcule les quêtes que la Voix peut proposer ici. */
   private renouveler() {
     const m = this.monde!
-    this.offres = proposer({
+    this.offres = proposerTout({
       agent: m.agent, graphe: this.graphe, autres: this.autres, faites: new Set(this.d.faites), actives: this.d.actives,
       eveilles: this.h.prog.ensemble('eveilles', m.agent), lus: this.h.prog.ensemble('lus', m.agent), nids: this.combat.nids, herauts: this.combat.herauts.debout,
       generaux: this.d.generaux, repris: this.d.repris, niveau: this.niveau, maintenant: Date.now(),
+      arrivees: this.arrivees, saga: Object.hasOwn(this.d.sagas, m.agent) ? this.d.sagas[m.agent] : undefined,
     })
     this.voix?.appeler(this.offres.length > 0 && this.d.actives.length < MAX_ACTIVES)
     this.situer()
@@ -498,6 +535,7 @@ export class Aventure {
     const a = accepter(q)
     avancer(a, { type: 'parle' }, this.agent) // une quête qui commence par « parler à la Voix » : c'est ce que l'on fait
     this.d.actives.push(a)
+    if (q.genre === 'saga') this.d.sagas = { ...this.d.sagas, [q.agent]: Date.now() }
     this.d.suivie = a.id
     this.sons.jouer('queteAcceptee')
     this.h.partie.sauver()
@@ -509,7 +547,7 @@ export class Aventure {
     const d = this.d, agent = this.agent, n = this.graphe.nodes.length, premiere = !d.rencontres.includes(agent)
     this.ui.taire()
     this.emettre({ type: 'parle' })
-    const q = d.actives.find(a => a.agent === agent && a.etapes[a.etape].type === 'question')
+    const q = d.actives.find(a => a.agent === agent && interroge(a))
     if (q) { this.epreuve(q); return }
     let texte = SALUTS[Math.floor(Math.random() * SALUTS.length)]
     if (premiere) {
@@ -1010,8 +1048,20 @@ export class Aventure {
   /** Épreuve : la réponse est prise en compte à la fermeture, même par Échap. */
   private epreuve(q: QueteActive) {
     const e = q.etapes[q.etape]
+    if (e.type === 'dilemme') {
+      this.ouvertes.add(`${q.id}:${q.etape}`)
+      this.h.panneau(() => this.ui.dialogue(`La Voix ${deAgent(q.agent)}`, e.question, e.choix.map((c, i) => ({
+        texte: c.texte, sous: c.sous, agir: () => {
+          if (c.penchant) this.d.penchants = { ...this.d.penchants, [c.penchant]: this.d.penchants[c.penchant] + 1 }
+          this.apres.push(() => this.appliquer(q, { type: 'tranche', choix: i }))
+          this.sons.jouer('choix')
+          this.h.fermer()
+        },
+      })), { panneau: 'epreuve', couleur: q.comp ? regionColor(q.comp) : OR }))
+      return
+    }
     if (e.type !== 'question') return
-    this.ouvertes.add(q.id)
+    this.ouvertes.add(`${q.id}:${q.etape}`)
     this.h.panneau(() => this.ui.dialogue(`Épreuve de la Voix ${deAgent(q.agent)}`, e.question, e.choix.map((c, i) => ({
       texte: c, agir: () => {
         this.apres.push(() => this.appliquer(q, { type: 'reponse', choix: i }))
@@ -1197,7 +1247,10 @@ export class Aventure {
       actives: d.actives, suivie: d.suivie, compte,
       suivre: id => { d.suivie = id; this.h.partie.sauver(); this.situer(); this.h.fermer() },
       abandonner: id => {
+        const q = d.actives.find(q => q.id === id)
+        if (q?.genre === 'saga') d.sagas = Object.fromEntries(Object.entries(d.sagas).filter(([a]) => a !== q.agent)) // abandonner ne coûte pas une semaine d'attente
         d.actives = d.actives.filter(q => q.id !== id)
+        this.convoquer()
         if (d.suivie === id) d.suivie = d.actives[0]?.id ?? null
         this.h.partie.sauver()
         this.renouveler()
@@ -1260,8 +1313,9 @@ export class Aventure {
     // une onde au sol signale l'objectif quand il est proche
     this.ping -= dt
     if (c && d < 26 && d > 2 && this.ping <= 0 && !panneau) { this.ping = 1.7; this.h.joueur.poserPas(c.x, c.z, m.terrain.hauteur(c.x, c.z)) }
-    if (this.attente > 0 && !panneau && (this.attente -= dt) <= 0) {
-      const q = this.d.actives.find(a => a.etapes[a.etape].type === 'question' && !this.ouvertes.has(a.id))
+    // jamais au milieu d'un combat
+    if (this.attente > 0 && !panneau && !this.combat.duel && this.combat.danger < 0.2 && (this.attente -= dt) <= 0) {
+      const q = this.d.actives.find(a => interroge(a) && !this.ouvertes.has(`${a.id}:${a.etape}`))
       if (q) this.epreuve(q)
     }
   }

@@ -143,7 +143,7 @@ export const HERAUTS: Record<Heraut, RegleHeraut> = {
   bourreau: { vie: 2400, degats: 20, rupture: 170, genou: 3.8, fort: 1.8, vitesse: 2.9, taille: 1.62, faible: 'baton' },
   chantre: { vie: 1550, degats: 13, rupture: 115, genou: 3.4, fort: 1.7, vitesse: 3.2, taille: 1.38, faible: 'arbalete' },
 }
-export const HERAUT = { niveauMin: 2, vue: 13, laisse: 32, revient: 8 * 3600e3, durcit: 1.15, phase: 0.5 } // `revient` : délai réel avant qu'un héraut vaincu reprenne son poste (ms) ; `phase` : part de vie où il s'emporte
+export const HERAUT = { niveauMin: 2, vue: 13, laisse: 32, laisseOmbre: 52, revient: 8 * 3600e3, durcit: 1.15, phase: 0.5 } // `revient` : délai réel avant qu'un héraut vaincu reprenne son poste (ms) ; `phase` : part de vie où il s'emporte
 export const niveauHeraut = (joueur: number) => Math.max(HERAUT.niveauMin, joueur)
 /** Un héraut vaut à peu près un cinquième de niveau. */
 export const xpHeraut = (n: number) => Math.round((xpPour(Math.min(n, NIVEAU_MAX - 1)) * 0.2) / 10) * 10

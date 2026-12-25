@@ -28,7 +28,9 @@ export class JaugeElan {
   }
   /** Un coup a porté. `cle` dit lequel : varier rapporte plus que répéter. */
   frapper(cle: string) { this.gagner(cle === this.dernier ? ELAN.coup : ELAN.varie); this.dernier = cle }
-  beau(q: Beau) { this.gagner(ELAN[q]) }
+  /** Prévenu de chaque belle action : les épreuves de gestes les comptent. */
+  onBeau: (q: Beau) => void = () => {}
+  beau(q: Beau) { this.gagner(ELAN[q]); this.onBeau(q) }
   /** Un coup reçu de plein fouet. */
   perdre() { this.valeur = Math.max(0, this.valeur - ELAN.perte) }
   /** Le combat commence. */

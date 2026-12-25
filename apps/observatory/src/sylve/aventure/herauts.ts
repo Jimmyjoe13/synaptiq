@@ -19,7 +19,7 @@ export const FICHES: Record<Heraut, FicheHeraut> = {
 }
 export const ORDRE_HERAUTS = Object.keys(FICHES) as Heraut[]
 /** Nom complet, tel qu'il s'affiche. */
-export const nomHeraut = (p: Pick<Poste, 'heraut' | 'nom'>) => `${p.nom}, ${FICHES[p.heraut].nom} de Higgs`
+export const nomHeraut = (p: Pick<Poste, 'heraut' | 'nom' | 'ombre'>) => (p.ombre ? p.ombre.nom : `${p.nom}, ${FICHES[p.heraut].nom} de Higgs`)
 
 /** Hasard reproductible tiré d'un texte. */
 function hasard(texte: string) {

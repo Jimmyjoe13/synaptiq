@@ -155,6 +155,8 @@
 .sy-dialogue, .sy-epreuve { left: 50%; bottom: 24px; translate: -50% 0; width: min(720px, calc(100vw - 32px)); max-height: min(62vh, 560px); }
 .sa-dit { font-size: 17px; line-height: 1.55; margin-bottom: 14px; text-wrap: pretty; }
 .sa-choix { display: grid; gap: 4px; margin: 0 -10px; }
+/* sous une longue liste d'objectifs, accepter reste à portée de main */
+.sa-etapes ~ .sa-choix { position: sticky; bottom: -22px; padding: 10px 0 14px; background: linear-gradient(transparent, rgb(6, 11, 22) 14px); }
 #sylve-hud .sa-choix button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px; border-radius: 10px; text-align: left; line-height: 1.35; }
 #sylve-hud .sa-choix button:focus-visible { background: rgba(160, 200, 240, .14); }
 .sa-choix svg { flex: none; color: var(--or); }
@@ -228,7 +230,7 @@
 .sa-pieces .absente span { font-size: 13px; }
 
 /* équipement : emplacements à gauche, objets comparés à droite. La rareté est toujours écrite, la couleur ne fait que l'appuyer */
-[data-rarete="commun"] { --r: #c3d0e2; } [data-rarete="rare"] { --r: #82bbff; } [data-rarete="epique"] { --r: #cfa3ff; } [data-rarete="legendaire"] { --r: var(--or, #ffd36a); }
+[data-rarete="commun"] { --r: #c3d0e2; } [data-rarete="rare"] { --r: #82bbff; } [data-rarete="epique"] { --r: #cfa3ff; } [data-rarete="legendaire"] { --r: var(--or, #ffd36a); } [data-rarete="unique"] { --r: #ffb3c7; }
 .sa-gains [data-rarete] { color: var(--r); font-weight: 600; }
 #sylve-hud .sa-porte button { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 50px; padding: 6px 10px; border-radius: 10px; text-align: left; color: var(--sy-doux); line-height: 1.3; }
 #sylve-hud .sa-porte [aria-pressed="true"] { background: rgba(160, 200, 240, .1); box-shadow: inset 0 0 0 1.5px rgba(160, 200, 240, .4); }

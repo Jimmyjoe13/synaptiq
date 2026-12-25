@@ -35,7 +35,7 @@ test('chaque zone a son style, chaque nom est lisible', () => {
   assert.equal(elementDe(o({ sorte: 'lame', rarete: 'epique' })), 'brulure')
   assert.equal(elementDe(o({ rarete: 'epique' })), null)
   assert.equal(nomObjet(o({ rarete: 'rare' })), 'Cape doublée des Alertes')
-  assert.equal(new Set(ORDRE_SORTES.flatMap(s => Object.values(NOMS[s]))).size, 21)
+  assert.equal(new Set(ORDRE_SORTES.flatMap(s => Object.values(NOMS[s]))).size, 28)
 })
 test('une arme ordinaire, même au maximum, reste sous une légendaire de même rang', () => {
   const max = habits([o({ sorte: 'lame', rarete: 'epique', niveau: 30, plus: PLUS_MAX })], { lame: 1 }).arme.lame
@@ -105,4 +105,11 @@ test('sauvegarde : relue à l’identique, abîmée elle ne perd que l’objet a
   const c = lirePartie({ sac: [o(), o(), o({ u: 2, rarete: 'constructor' }), 'x', o({ u: 3, zone: '__proto__', plus: 99 })], tenue: { cape: 3, gants: 1, lame: 'x' }, resine: -4 })
   assert.deepEqual([c.sac.map(x => x.u), c.sac[1].zone, c.sac[1].plus, c.tenue, c.resine], [[1, 3], 'archives', PLUS_MAX, { cape: 3 }, 0])
   assert.deepEqual([lirePartie({}).sac, lirePartie({}).tenue, lirePartie({}).resine], [[], {}, 0])
+})
+test('une pièce unique ne fond jamais sans qu’on le demande', () => {
+  const o = (u, rarete, niveau) => ({ u, sorte: 'masque', rarete, zone: 'savoirs', niveau, plus: 0 })
+  const d = { sac: [o(1, 'epique', 30), { ...o(2, 'unique', 1), nom: 'Un souvenir' }, ...Array.from({ length: 38 }, (_, i) => o(3 + i, 'rare', 20))], tenue: { masque: 1 }, equipement: {}, resine: 0 }
+  assert.ok(!depassees(d).some(x => x.u === 2))
+  const { fondu } = ranger(d, { sorte: 'cape', rarete: 'rare', zone: 'savoirs', niveau: 30, plus: 0 })
+  assert.equal(fondu.rarete, 'rare'); assert.ok(d.sac.some(x => x.u === 2)); assert.equal(d.sac.length, SAC_MAX)
 })

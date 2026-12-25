@@ -4,9 +4,9 @@
 import type { Element, Equipement, TypeArme } from './types.ts'
 
 export type Sorte = TypeArme | 'masque' | 'cape' | 'gants' | 'bottes'
-export type Rarete = 'commun' | 'rare' | 'epique'
+export type Rarete = 'commun' | 'rare' | 'epique' | 'unique'
 export type Stat = 'degats' | 'pouvoir' | 'influx' | 'regen' | 'parade' | 'esquive' | 'vie' | 'soin' | 'resistance' | 'lecture' | 'butin'
-export interface Objet { u: number; sorte: Sorte; rarete: Rarete; zone: string; niveau: number; plus: number }
+export interface Objet { u: number; sorte: Sorte; rarete: Rarete; zone: string; niveau: number; plus: number; nom?: string }
 /** Objet porté à chaque emplacement, par son numéro. */
 export type Tenue = Partial<Record<Sorte, number>>
 
@@ -20,18 +20,20 @@ export const RARETES: Record<Rarete, { nom: string; force: [number, number]; zon
   commun: { nom: 'Commun', force: [2, 4], zone: 0, resine: 1 },
   rare: { nom: 'Rare', force: [3, 6], zone: 0.5, resine: 3 },
   epique: { nom: 'Épique', force: [4.5, 9], zone: 0.8, resine: 8 },
+  unique: { nom: 'Unique', force: [5.5, 11], zone: 0.8, resine: 12 }, // au bout d'une chronique, au nom du souvenir
 }
 /** Ce que vaut une unité de force (part, sauf `influx`, en points). */
 const UNITE: Record<Stat, number> = { degats: 0.011, pouvoir: 0.01, influx: 2, regen: 0.012, parade: 0.016, esquive: 0.014, vie: 0.011, soin: 0.02, resistance: 0.004, lecture: 0.025, butin: 0.025 }
 const PRINCIPAL: Record<Sorte, Stat> = { lame: 'degats', baton: 'degats', arbalete: 'degats', masque: 'influx', cape: 'vie', gants: 'parade', bottes: 'esquive' }
+const haut = (o: Pick<Objet, 'rarete'>) => o.rarete === 'epique' || o.rarete === 'unique'
 export const NOMS: Record<Sorte, Record<Rarete, string>> = {
-  lame: { commun: 'Lame ébréchée', rare: 'Lame affûtée', epique: 'Grande lame' },
-  baton: { commun: 'Bâton noueux', rare: 'Bâton cerclé', epique: 'Grand bâton' },
-  arbalete: { commun: 'Arbalète usée', rare: 'Arbalète réglée', epique: 'Grande arbalète' },
-  masque: { commun: 'Masque d’écorce', rare: 'Masque verni', epique: 'Haut masque' },
-  cape: { commun: 'Cape de voyage', rare: 'Cape doublée', epique: 'Haute cape' },
-  gants: { commun: 'Gants de toile', rare: 'Gants cousus', epique: 'Hauts gants' },
-  bottes: { commun: 'Bottes de marche', rare: 'Bottes ferrées', epique: 'Hautes bottes' },
+  lame: { commun: 'Lame ébréchée', rare: 'Lame affûtée', epique: 'Grande lame', unique: 'Lame' },
+  baton: { commun: 'Bâton noueux', rare: 'Bâton cerclé', epique: 'Grand bâton', unique: 'Bâton' },
+  arbalete: { commun: 'Arbalète usée', rare: 'Arbalète réglée', epique: 'Grande arbalète', unique: 'Arbalète' },
+  masque: { commun: 'Masque d’écorce', rare: 'Masque verni', epique: 'Haut masque', unique: 'Masque' },
+  cape: { commun: 'Cape de voyage', rare: 'Cape doublée', epique: 'Haute cape', unique: 'Cape' },
+  gants: { commun: 'Gants de toile', rare: 'Gants cousus', epique: 'Hauts gants', unique: 'Gants' },
+  bottes: { commun: 'Bottes de marche', rare: 'Bottes ferrées', epique: 'Hautes bottes', unique: 'Bottes' },
 }
 /** Style de chaque zone : son chiffre, un second pour les pièces épiques, et l'élément que portent ses armes épiques. */
 export const STYLES: Record<string, { de: string; stat: Stat; second: Stat; element: Element }> = {
@@ -47,7 +49,7 @@ export const STYLES: Record<string, { de: string; stat: Stat; second: Stat; elem
   archives: { de: 'des Archives', stat: 'butin', second: 'lecture', element: 'givre' },
 }
 export const zoneConnue = (z: unknown) => (typeof z === 'string' && Object.hasOwn(STYLES, z) ? z : 'archives')
-export const nomObjet = (o: Objet) => `${NOMS[o.sorte][o.rarete]} ${STYLES[o.zone].de}`
+export const nomObjet = (o: Objet) => `${NOMS[o.sorte][o.rarete]} ${o.nom ? `de «\u00a0${o.nom}\u00a0»` : STYLES[o.zone].de}`
 
 /* ── chute ── */
 export type Source = 'creature' | 'nid' | 'quete'
@@ -67,18 +69,18 @@ export function tirer(source: Source, zone: string | null, niveau: number, faveu
 /* ── chiffres ── */
 const force = (o: Objet) => { const [a, b] = RARETES[o.rarete].force; return (a + (b - a) * Math.min(1, o.niveau / 30)) * (1 + 0.12 * o.plus) }
 /** Valeur d'ensemble, pour trier et dire laquelle est la meilleure. */
-export const valeur = (o: Objet) => force(o) * (1 + RARETES[o.rarete].zone * (o.rarete === 'epique' && !estArme(o.sorte) ? 1.5 : 1))
+export const valeur = (o: Objet) => force(o) * (1 + RARETES[o.rarete].zone * (haut(o) && !estArme(o.sorte) ? 1.5 : 1))
 /** Tous les chiffres d'un objet, le principal d'abord. */
 export function stats(o: Objet): Partial<Record<Stat, number>> {
   const f = force(o), S = STYLES[o.zone], z = RARETES[o.rarete].zone, r: Partial<Record<Stat, number>> = {}
   const ajouter = (s: Stat, part: number) => { r[s] = (r[s] ?? 0) + UNITE[s] * f * part }
   ajouter(PRINCIPAL[o.sorte], 1)
   if (z) ajouter(S.stat, z)
-  if (o.rarete === 'epique' && !estArme(o.sorte)) ajouter(S.second, z / 2)
+  if (haut(o) && !estArme(o.sorte)) ajouter(S.second, z / 2)
   return r
 }
 /** Une arme épique porte l'élément de sa zone, un coup sur quatre. */
-export const elementDe = (o: Objet): Element | null => (o.rarete === 'epique' && estArme(o.sorte) ? STYLES[o.zone].element : null)
+export const elementDe = (o: Objet): Element | null => (haut(o) && estArme(o.sorte) ? STYLES[o.zone].element : null)
 export const CADENCE_ELEMENT = 4
 
 /** Somme de ce que l'on porte. Les dégâts d'une arme ne servent qu'à elle. */
@@ -127,7 +129,8 @@ export function ranger(d: Sac, neuf: Omit<Objet, 'u'>): { objet: Objet; porte: b
   if (porte) d.tenue[s] = objet.u
   let fondu: Objet | null = null
   if (d.sac.length > SAC_MAX) {
-    fondu = d.sac.filter(o => !estPorte(d, o)).reduce((a, b) => (valeur(b) < valeur(a) ? b : a))
+    const libres = d.sac.filter(o => !estPorte(d, o)), ordinaires = libres.filter(o => o.rarete !== 'unique') // une pièce unique ne se regagne pas
+    fondu = (ordinaires.length ? ordinaires : libres).reduce((a, b) => (valeur(b) < valeur(a) ? b : a))
     recycler(d, [fondu.u])
   }
   return { objet, porte, fondu }
@@ -147,17 +150,17 @@ export function ameliorer(d: Sac, u: number): boolean {
   return true
 }
 /** Pièces moins bonnes que celle que l'on porte au même endroit. Sans rien d'ordinaire à comparer, on n'y touche pas. */
-export const depassees = (d: { sac: readonly Objet[]; tenue: Tenue }) => d.sac.filter(o => { const p = porteA(d.sac, d.tenue, o.sorte); return !!p && p !== o && valeur(o) <= valeur(p) })
+export const depassees = (d: { sac: readonly Objet[]; tenue: Tenue }) => d.sac.filter(o => { if (o.rarete === 'unique') return false; const p = porteA(d.sac, d.tenue, o.sorte); return !!p && p !== o && valeur(o) <= valeur(p) })
 
 /** Relit une sauvegarde : un objet abîmé disparaît seul. */
 export function lireSac(v: unknown): Objet[] {
   const vus = new Set<number>(), ent = (n: unknown, min: number, max: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : min)
   return (Array.isArray(v) ? v : []).flatMap((x): Objet[] => {
     if (!x || typeof x !== 'object') return []
-    const { u, sorte, rarete, zone, niveau, plus } = x as Record<string, unknown>
+    const { u, sorte, rarete, zone, niveau, plus, nom } = x as Record<string, unknown>
     if (typeof u !== 'number' || !Number.isSafeInteger(u) || u < 1 || vus.has(u) || !ORDRE_SORTES.includes(sorte as Sorte) || typeof rarete !== 'string' || !Object.hasOwn(RARETES, rarete)) return []
     vus.add(u)
-    return [{ u, sorte: sorte as Sorte, rarete: rarete as Rarete, zone: zoneConnue(zone), niveau: ent(niveau, 1, 30), plus: ent(plus, 0, PLUS_MAX) }]
+    return [{ u, sorte: sorte as Sorte, rarete: rarete as Rarete, zone: zoneConnue(zone), niveau: ent(niveau, 1, 30), plus: ent(plus, 0, PLUS_MAX), ...(typeof nom === 'string' && nom ? { nom: nom.slice(0, 60) } : {}) }]
   }).slice(0, SAC_MAX)
 }
 export function lireTenue(v: Record<string, unknown>, sac: readonly Objet[], e: Equipement): Tenue {

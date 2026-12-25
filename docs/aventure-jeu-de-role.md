@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | 1. Niveaux, talents et classes | Points à placer, talents, quatre classes, équilibrage, décors des chapitres 4 à 6 | Codé en local, à montrer |
 | 2. Butin et inventaire | Six emplacements (arme, masque, cape, gants, bottes, reliques), quatre raretés, butin des créatures, nids et quêtes, recyclage | Codé en local, à montrer |
-| 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis quêtes scénarisées en 3 à 5 actes avec boss et pièce unique | À faire |
+| 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis chroniques : quêtes longues avec un choix, un boss et une pièce unique | Codé en local, à montrer |
 | 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | À faire |
 | 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | À faire |
 
@@ -59,3 +59,25 @@ La classe se choisit une fois, dans le carnet ou auprès d'une Voix. Seule une *
 - **Code** : `objets.ts` (module pur). La somme de ce que l'on porte entre dans `profil`.
 
 **Vérifié en local** : 135 tests, typage, deux builds. Dans Chrome, au bureau et en 390 × 844 : chutes, port, comparaison, amélioration, recyclage, effets mesurés en combat et rechargement. Fréquences et équilibrage pas encore jugés par un joueur humain.
+
+## Lot 3 : quêtes des nouveaux souvenirs
+
+À l'entrée dans un cerveau, le jeu compare ses souvenirs à la dernière visite et annonce ce qui est arrivé. La première fois, seuls les sept derniers jours comptent. Douze arrivées au plus sont gardées, pendant trente jours ; la Voix en propose deux à la fois.
+
+| Zone du souvenir | Quête |
+| :--- | :--- |
+| Alertes | Traque : le lire, puis repousser quatre créatures |
+| Décisions, Croyances | Dilemme : le défendre par des gestes, ou l'éprouver en relisant ce qui l'entoure |
+| Savoir-faire, Réflexes | Épreuve : trois gestes précis (parade, esquive, relais ou fusion) |
+| Autres | Enquête : lire ce qui l'entoure, puis répondre à une question |
+
+### Chroniques
+
+- **Déclenchement** : niveau 3, souvenir arrivé et classé dans les 15 % les plus importants de son cerveau. Une par semaine et par cerveau ; l'abandonner n'impose pas d'attendre.
+- **Quatre trames** écrites à la main : « Ce qui a failli casser », « Le chemin que l'on n'a pas pris », « La main qui se trompe », « La version de Higgs ». Enquête, combat, choix, duel contre l'ombre du souvenir, retour à la Voix.
+- **Le choix** : détruire (duel immédiat, ombre à 1,7 fois la vie d'un héraut, une arme), enfermer (un combat de plus, 1,35 fois, une cape), accepter (d'autres lectures, 1,35 fois, un masque). Il est retenu pour le lot 5.
+- **L'ombre** reprend le corps et les coups d'un héraut. Elle n'est là que pendant son étape, sur un sol propre à un duel proche du souvenir. Au relief serré, elle peut déborder sur la zone voisine. Une défaite ne coûte rien.
+- **Pièce unique** : rareté au-dessus d'épique, au nom du souvenir. Elle ne tombe jamais au hasard et ne fond jamais d'elle-même.
+- **Code** : `chroniques.ts` (module pur), étapes `geste` et `dilemme` dans `quetes.ts`, ombres dans `garde.ts` et `combat.ts`. Rien n'est écrit dans SynaptiQ.
+
+**Vérifié en local** : 147 tests, typage, deux builds. Dans Chrome, une chronique (« La version de Higgs ») menée au bout au bureau et en 390 × 844, rechargement compris. Seul le duel et l'interface y sont joués ; lectures et créatures des étapes sont simulées. Duels d'un robot au niveau 12 : 31 à 57 s, gagnés. Équilibrage pas encore jugé par un joueur humain.

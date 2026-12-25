@@ -392,7 +392,7 @@ const famille = (id: string) => id.split('#')[0]
 const borne = (xp: number) => Math.max(60, Math.min(260, Math.round(xp)))
 const cerveau = (agent: string) => `le cerveau ${de(agent)}`
 // niveau 1 : les gestes simples ; les autres genres s'ouvrent ensuite
-const NIVEAU_GENRE: Record<GenreQuete, number> = { eveil: 1, graines: 1, nouvelles: 1, chasse: 1, projet: 2, rattacher: 2, ordre: 2, messager: 3, fil: 3, heraut: 2, general: 1 }
+const NIVEAU_GENRE: Record<GenreQuete, number> = { eveil: 1, graines: 1, nouvelles: 1, chasse: 1, projet: 2, rattacher: 2, ordre: 2, messager: 3, fil: 3, heraut: 2, general: 1, souvenir: 1, saga: 3 }
 const NIVEAU_ESPECE: Record<Espece, number> = { brumelle: 1, mirage: 2, ronce: 3, fievre: 4 }
 
 type Brouillon = { id: string; genre: GenreQuete; titre: string; recit: string; merci: string; comp: string | null; etapes: Etape[]; xp: number }
@@ -936,14 +936,14 @@ export function accepter(q: Quete): QueteActive {
 /** Dans quel cerveau se joue l'étape ? null : n'importe lequel (gestes, épreuves, éclat à rapporter). */
 function lieu(q: Quete, e: Etape): string | null {
   if (e.type === 'confier' || e.type === 'reprendre') return e.agent
-  return q.id === 'eveil:gestes' || q.genre === 'general' || e.type === 'question' ? null : q.agent
+  return q.id === 'eveil:gestes' || q.genre === 'general' || e.type === 'question' || e.type === 'dilemme' ? null : q.agent
 }
 
 export function compte(q: QueteActive): { fait: number; total: number } {
   const e = q.etapes[q.etape]
   if (!e) return { fait: 0, total: 0 }
   switch (e.type) {
-    case 'lire': case 'reveiller': case 'vaincre': return { fait: Math.min(q.faits.length, e.besoin), total: e.besoin }
+    case 'lire': case 'reveiller': case 'vaincre': case 'geste': return { fait: Math.min(q.faits.length, e.besoin), total: e.besoin }
     case 'ordre': return { fait: q.faits.length, total: e.cibles.length }
     case 'rattacher': return { fait: q.faits.includes(e.de) ? 1 : 0, total: 2 }
     default: return { fait: 0, total: 1 }
@@ -1004,6 +1004,19 @@ export function avancer(q: QueteActive, e: Evenement, agent: string): Avancee | 
       q.bonus = false; q.faits.push(String(e.choix)) // les mauvais choix restent notés ; seul le bonus est perdu
       return { ...encore, note: 'Pas tout à fait. Relisez, puis essayez un autre choix.' }
     }
+    case 'geste': {
+      if (e.type !== 'geste' || e.geste !== et.geste || q.faits.includes(e.cle)) return null
+      q.faits.push(e.cle)
+      return q.faits.length >= et.besoin ? conclure(q, null) : { ...encore }
+    }
+    case 'dilemme': {
+      const i = e.type === 'tranche' ? et.choix[e.choix] : undefined
+      if (!i) return null
+      q.etapes.splice(q.etape + 1, 0, ...structuredClone(i.suite))
+      if (i.merci) q.merci = i.merci
+      if (i.sorte && q.unique) q.unique = { ...q.unique, sorte: i.sorte }
+      return conclure(q, null)
+    }
     case 'vaincre': {
       if (e.type !== 'vaincu' || (et.espece !== null && e.espece !== et.espece) || (et.comp !== null && e.comp !== et.comp) || q.faits.includes(e.cle)) return null
       q.faits.push(e.cle)
@@ -1028,7 +1041,8 @@ export function reperes(q: QueteActive, agent: string): Repere[] {
     case 'rattacher': return [{ type: 'souvenir', id: e.de }, { type: 'souvenir', id: e.vers }]
     case 'glisser': return e.vers ? [{ type: 'souvenir', id: e.vers }] : []
     case 'confier': return [{ type: 'souvenir', id: e.cible }]
-    case 'question': return []
+    case 'question': case 'dilemme': return []
+    case 'geste': return [{ type: 'nids', comp: null, espece: null }]
     case 'vaincre': return [{ type: 'nids', comp: e.comp, espece: e.espece }]
     case 'defier': return [{ type: 'heraut', id: e.heraut }]
     case 'reprendre': return [{ type: 'arene' }]
@@ -1063,7 +1077,7 @@ export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: read
   q.etapes.slice(q.etape).forEach((e, k) => {
     const actuelle = k === 0, faits = actuelle ? q.faits : []
     const garder = (x: Etape) => { restantes.push(x); if (actuelle) courantGarde = true }
-    if (lieu(q, e) !== agent) { garder(e); return }
+    if (lieu(q, e) !== agent && !(e.type === 'dilemme' && q.agent === agent)) { garder(e); return }
     switch (e.type) {
       case 'lire': {
         const manquants = e.cibles.filter(id => !existe(id))
@@ -1132,13 +1146,22 @@ export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: read
       }
       case 'defier': {
         // le cerveau a changé et plus personne ne tient ce poste : un autre héraut fera l'affaire
-        if (postes.some(p => p.id === e.heraut)) { garder(e); return }
+        if (e.ombre || postes.some(p => p.id === e.heraut)) { garder(e); return }
         const p = postes[0]
         if (!p) { retire = true; return }
         deplace = true
         garder({ ...e, heraut: p.id, texte: `Vaincre ${p.nom}, ${FICHES[p.heraut].nom} de Higgs, ${ZONES[zoneDe(p.comp)].dans}` })
         return
       }
+      case 'geste': if (nids.length) garder(e); else retire = true; return
+      case 'dilemme':
+        // les suites possibles ne gardent que des souvenirs encore là
+        garder({ ...e, choix: e.choix.map(i => ({ ...i, suite: i.suite.flatMap((s): Etape[] => {
+          if (s.type !== 'lire') return [s]
+          const cibles = s.cibles.filter(existe)
+          return cibles.length ? [{ ...s, cibles, besoin: Math.min(s.besoin, cibles.length) }] : []
+        }) })) })
+        return
       default: garder(e)
     }
   })
@@ -1148,3 +1171,6 @@ export function reparer(q: QueteActive, g: BrainGraph, agent: string, nids: read
   if (deplace && !remplace && !retire) return 'L’Oubli s’est déplacé : la Voix a revu votre chasse.'
   return retire ? 'Un souvenir de cette quête a disparu : la Voix a raccourci votre route.' : 'Des souvenirs de cette quête ont été fusionnés ou archivés : la Voix en a désigné d’autres, tout proches.'
 }
+
+/* Briques partagées avec chroniques.ts. */
+export { court, effectif, enc, guil, hache, Maj, nb, parImportance, prep, question, similaires, titre, variante, zoneDe, ZONES, type Prep }

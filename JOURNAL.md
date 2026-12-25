@@ -24,7 +24,8 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Chapitre 7** : veille des trois stèles, souvenir et main gauche. 106 tests, builds et parcours dans Chrome local. Corrige aussi la main droite du chapitre 4, presque noire et mal orientée, et le numéro de chapitre du carnet, toujours affiché « I ».
 - **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, quatre classes et Sève blanche pour en changer, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 121 tests.
 - **Lot 2, en local** : objets communs, rares et épiques, inventaire comparé, résine. 135 tests.
-- **Suite** : surveiller Postgres quelques jours, essai des lots 1 et 2 par Jimmy, puis lot 3 (quêtes des nouveaux souvenirs).
+- **Lot 3, en local** : quêtes nées des nouveaux souvenirs, chroniques avec choix, ombre et pièce unique. 147 tests.
+- **Suite** : surveiller Postgres quelques jours, essai des lots 1 à 3 par Jimmy, puis lot 4 (personnalisation).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 

@@ -21,7 +21,7 @@ import type { Son, Sons } from './sons'
 import { CADENCE_ELEMENT, habits, type Habits } from './objets.ts'
 import { TRAIT } from './classes.ts'
 import { profil, vierge, type Profil, type Talent } from './talents.ts'
-import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee } from './types.ts'
+import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee, Ombre } from './types.ts'
 
 /** Ce que le combat impose au déplacement pendant une image. */
 export interface Elan {
@@ -134,6 +134,7 @@ export class Combat {
       get intouchable() { return c.chute || !!c.mise || c.grace > 0 || (!!c.esquive && c.esquive.t < ESQUIVE.intouchable) || !!h.glisse() },
       recevoir: r => this.recevoir(r),
     }
+    this.jauge.onBeau = q => this.on.emettre({ type: 'geste', geste: q, cle: `g${this.serie++}` })
     this.creatures.onMort = m => {
       this.cote('mortCreature', m.x, m.z)
       this.h.joueur.trainee.eclat(this.p.set(m.x, m.y, m.z), 26, 0.9)
@@ -210,6 +211,27 @@ export class Combat {
     this.rhabiller()
   }
 
+  /** Fait venir les ombres des chroniques en cours, chacune près de son souvenir, là où le sol permet un duel. */
+  convoquer(l: readonly { id: string; ombre: Ombre; comp: string }[]) {
+    const m = this.monde
+    if (!m) return
+    this.herauts.ombres(l.map(o => {
+      const s = m.souvenirs.find(s => s.node.id === o.ombre.pres) ?? m.souvenirs.find(s => s.comp === o.comp) ?? m.souvenirs[0], t = m.terrain, zone = t.secteurs.find(q => q.comp === s?.comp)
+      const chezLui = (px: number, pz: number) => { if (!zone) return true; const tour = Math.PI * 2, a = ((Math.atan2(pz, px) - zone.debut) % tour + tour) % tour; return a < zone.fin - zone.debut }
+      let x = s?.x ?? 0, z = s?.z ?? 0
+      if (!this.herauts.aOmbre(o.id)) {
+        let note = Infinity
+        // spirale régulière : même souvenir, même endroit. D'abord un sol propre à un duel, ensuite la distance
+        for (let i = 0; i < 260; i++) {
+          const a = i * 2.4, r = 7 + i * 0.26, px = (s?.x ?? 0) + Math.cos(a) * r, pz = (s?.z ?? 0) + Math.sin(a) * r, c = Math.hypot(px, pz)
+          if (c > t.limite - 10 || c < t.rayonCentre + 8 || Math.hypot(px - t.lave.x, pz - t.lave.z) < t.vide + 12 || m.portails.some(p => Math.hypot(p.x - px, p.z - pz) < 14) || this.herauts.postes.some(p => Math.hypot(p.x - px, p.z - pz) < 34)) continue
+          const n = this.defaut(px, pz) + r * 0.03 + (chezLui(px, pz) ? 0 : 3) + (this.nids.some(q => Math.hypot(q.x - px, q.z - pz) < 16) ? 3 : 0)
+          if (n < note) { note = n; x = px; z = pz }
+        }
+      }
+      return { id: o.id, heraut: o.ombre.heraut, nom: o.ombre.nom, x, z, comp: o.comp, ombre: o.ombre }
+    }))
+  }
   /** Modèles et animations, chargés avec le mode Aventure seulement. */
   async charger() { await Promise.all([this.armes.charger(), this.h.joueur.armer(true)]) }
 
@@ -940,7 +962,7 @@ export class Combat {
     const rang = !v || v.espece in ESPECES ? '' : v.espece in GENERAUX ? 'general' : 'heraut'
     this.ui.ennemi(masque ? null : v, !v ? '' : rang === '' ? ESPECES[v.espece as Espece].nom : rang === 'general' ? GENERAUX[v.espece as General].nom : this.herauts.nomDe(v.id), this.verrou !== null, rang)
     const h = this.herauts.adversaire
-    if (!this.general?.actif) this.ui.duel(h && !masque ? { nom: this.herauts.nomDe(h.id), titre: FICHES[h.espece as Heraut].titre, vie: h.vie / h.vieMax, seuils: [HERAUT.phase], rupture: h.rupture, genou: h.rupture >= 1, heraut: true, faible: h.faible, element: h.element } : null)
+    if (!this.general?.actif) this.ui.duel(h && !masque ? { nom: this.herauts.nomDe(h.id), titre: this.herauts.titreDe(h.id), vie: h.vie / h.vieMax, seuils: [HERAUT.phase], rupture: h.rupture, genou: h.rupture >= 1, heraut: true, faible: h.faible, element: h.element } : null)
     this.ui.seve(this.h.partie.d.seve, this.seveMax)
     this.ui.elan(this.jauge.part, this.jauge.palier, this.jauge.enEveil, this.alerte || this.jauge.part > 0.02)
     this.ui.frole(1 - this.ralenti, this.contre > 0)

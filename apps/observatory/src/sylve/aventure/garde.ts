@@ -108,7 +108,7 @@ class Garde {
   get vulnerable() { return this.vivant && this.mode !== 'retour' && this.etat.uDiss.value < 0.5 && this.d < VIF }
   get enDuel() { return this.mode === 'duel' || this.mode === 'genou' }
   get objets() { return [this.corps.racine, this.corps.cape.mesh, ...this.armes.objets, this.etendard] }
-  private get degats() { return degatsGeneral(this.regle.degats, this.s.niveau) * (this.phase > 1 ? HERAUT.durcit : 1) }
+  private get degats() { return degatsGeneral(this.regle.degats, this.s.niveau) * (this.phase > 1 ? HERAUT.durcit : 1) * (this.poste.ombre?.degats ?? 1) }
 
   montrer(oui: boolean) { this.corps.racine.visible = this.corps.cape.mesh.visible = oui; for (const o of this.armes.objets) o.visible = oui }
 
@@ -119,7 +119,7 @@ class Garde {
     this.script = null
     this.mode = present ? 'poste' : 'absent'
     this.phase = 1
-    this.vie = this.vieMax = vieGeneral(this.regle.vie, n)
+    this.vie = this.vieMax = Math.round(vieGeneral(this.regle.vie, n) * (this.poste.ombre?.vie ?? 1))
     this.rupture = this.genou = this.repit = this.air = this.enGarde = this.aura = 0
     this.capacite = this.regle.rupture
     this.acheve = this.invincible = false
@@ -181,7 +181,7 @@ class Garde {
       this.tour = 2
       if (this.d < HERAUT.vue && !p.intouchable) this.defier()
       if ((this.braise += dt) > 0.22) { this.braise = 0; s.menaces.jaillir(this.x, this.hy + 0.2, this.z, 1, { coul: this.allure.eclat, vitesse: 0.5, monte: 1.1, pesanteur: -0.3, duree: 2.6, taille: 0.07, etendue: 1.4 }) }
-    } else if (this.enDuel && Math.hypot(p.x - this.poste.x, p.z - this.poste.z) > HERAUT.laisse) this.lacher()
+    } else if (this.enDuel && Math.hypot(p.x - this.poste.x, p.z - this.poste.z) > (this.poste.ombre ? HERAUT.laisseOmbre : HERAUT.laisse)) this.lacher()
     if (this.script?.next(dt).done) this.script = this.mode === 'duel' ? this.vivre() : null
     this.bouger(dt)
   }
@@ -782,7 +782,7 @@ class Garde {
     this.corps.tomber()
     this.s.menaces.jaillir(this.x, this.y + this.haut * 0.85, this.z, 70, { coul: BLANC, vitesse: 6, monte: 3, duree: 1.4, taille: 0.11 }) // le masque éclate
     this.s.son('brise', this.x, this.z, 0.8)
-    this.s.parole(this.nom, FICHES[this.poste.heraut].chute)
+    this.s.parole(this.nom, this.poste.ombre?.chute ?? FICHES[this.poste.heraut].chute)
     for (let t = 0; t < 0.9; t += yield);
     for (let t = 0, b = 0; t < 1.8;) {
       const dt = yield
@@ -846,7 +846,8 @@ export class Herauts implements Groupe {
   get adversaire() { const g = this.duelliste; return g ? g.visee(this.vis2) : null }
   nomDe(id: number) { return this.l.find(g => g.id === id)?.nom ?? 'Un héraut de Higgs' }
   /** Hérauts debout : les quêtes ne visent que ceux-là. */
-  get debout() { return this.l.filter(g => g.vivant).map(g => g.poste) }
+  get debout() { return this.l.filter(g => g.vivant && !g.poste.ombre).map(g => g.poste) }
+  titreDe(id: number) { const p = this.l.find(g => g.id === id)?.poste; return p ? p.ombre?.titre ?? FICHES[p.heraut].titre : '' }
   ou(id: string) { const g = this.l.find(g => g.poste.id === id); return g ? { x: g.vivant ? g.x : g.poste.x, y: g.etendard.position.y, z: g.vivant ? g.z : g.poste.z, haut: g.haut } : null }
 
   /** @param vaincus instant de la défaite de chaque héraut, gardé dans la sauvegarde */
@@ -866,18 +867,37 @@ export class Herauts implements Groupe {
       secousse: (x: number, z: number, f: number) => this.onSecousse(x, z, f),
       rupture: (x: number, y: number, z: number) => this.onRupture(x, y, z),
       parole: (n: string, t: string) => this.onParole(n, t),
-      defi: (g: Garde) => this.onDefi(g.id, g.nom, FICHES[g.poste.heraut].defi),
+      defi: (g: Garde) => this.onDefi(g.id, g.nom, g.poste.ombre?.defi ?? FICHES[g.poste.heraut].defi),
       lache: () => { this.menaces.vider(); this.onLache() },
-      mort: (g: Garde) => { this.menaces.vider(); this.vaincus[g.poste.id] = Date.now(); this.onMort(g.poste, g.x, g.y, g.z) },
+      mort: (g: Garde) => { this.menaces.vider(); if (!g.poste.ombre) this.vaincus[g.poste.id] = Date.now(); this.onMort(g.poste, g.x, g.y, g.z) },
       brule: (g: Garde, n: number) => this.onBrulure(Object.assign(this.touche, { id: g.id, espece: g.poste.heraut, x: g.x, y: g.y + g.haut * 0.6, z: g.z, degats: n, mort: g.vie <= 0, fort: false, faible: false, fusion: null })),
     }
-    postes.forEach((p, i) => {
-      const g = new Garde(p, ID_HERAUT + i, scene, this.u)
+    this.poster = p => {
+      const g = new Garde(p, ID_HERAUT + this.serie++, scene, this.u)
       g.installer(!this.parti(p.id))
       this.groupe.add(...g.objets)
       this.l.push(g)
+      return g
+    }
+    this.serie = 0
+    postes.forEach(p => {
+      const g = this.poster!(p)
       m.obstacle(g.etendard.position.x, g.etendard.position.z, 0.25)
     })
+  }
+  private poster: ((p: Poste) => Garde) | null = null
+  private serie = 0
+  /** Les ombres des chroniques en cours : celles qui manquent apparaissent, les autres s'effacent. Une ombre qui tombe finit sa chute. */
+  ombres(l: readonly Poste[]) {
+    if (!this.monde) return
+    for (const g of this.l.filter(g => g.poste.ombre && g.mode !== 'mort' && !l.some(p => p.id === g.poste.id))) this.effacer(g)
+    for (const p of l) if (!this.l.some(g => g.poste.id === p.id)) this.poster!(p)
+  }
+  aOmbre(id: string) { return this.l.some(g => g.poste.id === id) }
+  private effacer(g: Garde) {
+    if (g.enDuel) { this.menaces.vider(); this.onLache() }
+    g.dispose()
+    this.l = this.l.filter(x => x !== g)
   }
   private parti(id: string) { return Date.now() - (this.vaincus[id] ?? -Infinity) < HERAUT.revient }
   vider() {
@@ -897,6 +917,7 @@ export class Herauts implements Groupe {
     // un héraut revient à son poste quand le délai est passé et que personne ne regarde
     if ((this.verif -= dt) > 0) return
     this.verif = 5
+    for (const g of this.l.filter(g => g.poste.ombre && g.mode === 'absent')) this.effacer(g) // une ombre vaincue ne revient pas
     for (const g of this.l) if (g.mode === 'absent' && g.d > VIF && !this.parti(g.poste.id)) g.installer(true)
   }
   /** Deux corps ne se traversent pas. */
