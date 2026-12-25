@@ -27,7 +27,8 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Lot 3, en local** : quêtes nées des nouveaux souvenirs, chroniques avec choix, ombre et pièce unique. 147 tests.
 - **Lot 4, en local** : nom, taille, carrure, couleurs par pièce, motifs, équipement visible. 152 tests.
 - **Lot 5, en local** : origine, huit entretiens avec la Voix, penchant envers Higgs. 157 tests.
-- **Suite** : surveiller Postgres quelques jours, essai des cinq lots par Jimmy, livraison sur accord, puis conception du chapitre 8 (L’Égareur).
+- **Cinq lots livrés** (`7485cac`), front seul, site et mobile. Fichiers servis identiques au build, API non redémarrée. Contrôle en ligne par l’interface, au bureau et en 390 × 844 : entrée, annonce des souvenirs, atelier, carnet. Pas de partie complète en production.
+- **Suite** : surveiller Postgres quelques jours, retours de jeu de Jimmy sur les cinq lots, puis conception du chapitre 8 (L’Égareur).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 

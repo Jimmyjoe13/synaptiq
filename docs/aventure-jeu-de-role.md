@@ -1,14 +1,15 @@
 # SynaptiQ Aventure · Jeu de rôle en cinq lots
 
 > **Validé par Jimmy le 25/12/2026.** Chaque lot se joue seul, se teste en local et se montre avant toute mise en ligne.
+> **En ligne depuis le 25/12/2026 (`7485cac`)**, sur accord de Jimmy. Équilibrage et vrai téléphone restent à juger par un joueur.
 
 | Lot | Contenu | État |
 | :--- | :--- | :--- |
-| 1. Niveaux, talents et classes | Points à placer, talents, quatre classes, équilibrage, décors des chapitres 4 à 6 | Codé en local, à montrer |
-| 2. Butin et inventaire | Six emplacements (arme, masque, cape, gants, bottes, reliques), quatre raretés, butin des créatures, nids et quêtes, recyclage | Codé en local, à montrer |
-| 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis chroniques : quêtes longues avec un choix, un boss et une pièce unique | Codé en local, à montrer |
-| 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | Codé en local, à montrer |
-| 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | Codé en local, à montrer |
+| 1. Niveaux, talents et classes | Points à placer, talents, quatre classes, équilibrage, décors des chapitres 4 à 6 | En prod, `7485cac` |
+| 2. Butin et inventaire | Six emplacements (arme, masque, cape, gants, bottes, reliques), quatre raretés, butin des créatures, nids et quêtes, recyclage | En prod, `7485cac` |
+| 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis chroniques : quêtes longues avec un choix, un boss et une pièce unique | En prod, `7485cac` |
+| 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | En prod, `7485cac` |
+| 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | En prod, `7485cac` |
 
 ## Règles retenues
 
