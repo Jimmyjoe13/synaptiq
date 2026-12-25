@@ -14,6 +14,14 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ---
 
+## 25/12/2026 — Audit, stabilisation de Postgres et conception du chapitre 7
+
+- **Livré en production** : `init: true` sur Postgres, après sauvegarde. La base s'était réinitialisée 10 fois en décembre, très probablement à cause de sondes `pg_isready` orphelines. Coupure d'environ 22 s, 5 542 souvenirs avant et après.
+- **Committé, pas déployé** : reprise de l'API de l'Observatoire après une coupure de Postgres, faute dans la piste du Maître d'Armes, garde-fou MCP `DELETE /mcp/`, job CI du jeu. La version mobile, en ligne depuis le 18/12, est maintenant versionnée.
+- **Validation** : 524 tests unitaires, 98 tests du jeu, ruff, mypy, typage et builds sur une copie propre. Tests d'intégration non relancés (Docker arrêté).
+- **Lore** : note détaillée des lots 2 à 6 introuvable. [Proposition pour Le Fossoyeur](docs/aventure-chapitre-7.md) à valider.
+- **Suite** : surveiller Postgres quelques jours, livrer l'API et le front de l'Observatoire, valider le chapitre 7.
+
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 
 - **Livré** : fil rouge Mike–Higgs, six chapitres jouables, équipement et légendaires chez les Hérauts. [Détail et reprise](docs/aventure-plan.md).

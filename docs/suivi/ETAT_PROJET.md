@@ -12,7 +12,7 @@
 | **API REST** | [`apps/api`](../../apps/api/README.md) | `v0.5.0` · `/v1/*`, auth Bearer + scopes, `/metrics` | ✅ Production | [`apps/api/README.md`](../../apps/api/README.md) |
 | **Worker & Sommeil** | [`apps/worker`](../../apps/worker/README.md) | `v0.5.0` · Redis Streams + DLQ, `sommeil.py` nocturne | ✅ Production | [`apps/worker/README.md`](../../apps/worker/README.md) |
 | **Relay Outbox** | [`apps/relay`](../../apps/relay) | `v0.5.0` · publication transactionnelle outbox → Redis | ✅ Production | [`EXPLOITATION.md`](EXPLOITATION.md) |
-| **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ⚠️ Correctif local en attente | [`docs/mcp-server.md`](../mcp-server.md) |
+| **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ✅ Production | [`docs/mcp-server.md`](../mcp-server.md) |
 | **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–6, front `0f5f9ff` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
 | **SDK Python & TS** | [`packages/`](../../packages) | `synaptiq-sdk` · `@synaptiq/sdk` | ✅ Maintenu | [`docs/agent-integration.md`](../agent-integration.md) |
 
@@ -34,7 +34,7 @@
 
 | Priorité | Sujet | État exact | Action attendue |
 | :---: | :--- | :--- | :--- |
-| **P0** | Garde-fou MCP `DELETE /mcp/` | Modifications locales non commitées dans `apps/mcp/server.py` et `tests/unit/test_mcp_server.py` | Lancer les tests ciblés puis committer séparément |
+| **P1** | API de l'Observatoire | Reprise après un redémarrage de Postgres corrigée et testée, pas encore déployée | Livrer `server/graph_api.py`, puis le front (faute corrigée dans la piste du Maître d'Armes) |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
 | **P1** | Sylve, mode Aventure | Six chapitres en production ; tests de La Boucle validés en local | Concevoir Le Fossoyeur, puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |

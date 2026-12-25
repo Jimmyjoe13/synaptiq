@@ -14,7 +14,7 @@
 | 4. Le Maître d’Armes | En prod, `cfa0d28` | Main droite. Répétition bloquée, garde rouverte en variant, et sauvegarde testées ; ressenti et difficulté encore à juger à la main. |
 | 5. L’Œil | En prod, `5411581` | Oreille gauche. Dernier abri, bobine et rechargement vérifiés dans Chrome local. |
 | 6. La Boucle | En prod, `0f5f9ff` | Oreille droite. Salle à trois passages ; erreur = retour au seuil du même passage. Souvenir, XP et trait vérifiés après rechargement. Le prototype `ace911d` reste un exercice facultatif et la version précédente est sauvegardée. |
-| 7. Le Fossoyeur | À concevoir | Prochain chantier, dans les Archives. Définir la rencontre, le souvenir et le trait avant implantation. |
+| 7. Le Fossoyeur | Conception à valider | [Proposition du 25/12/2026](aventure-chapitre-7.md) : veille des trois stèles, main gauche. Aucun code écrit. |
 | 8. L’Égareur | À faire | Rencontre autour de la perte d’orientation ; conception à confirmer. |
 | 9. Le Faux Prophète | À faire | Rencontre autour de la confiance ; conclusion de l’arc Mike-Higgs à concevoir. |
 

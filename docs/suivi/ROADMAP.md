@@ -6,7 +6,7 @@
 
 ## P0 — Actions immédiates (stabilisation & hygiène dépôt)
 
-- [ ] **Valider et committer le garde-fou HTTP MCP (`DELETE /mcp/`)** : vérifier `apps/mcp/server.py` + `tests/unit/test_mcp_server.py` (`proteger_transport_http_mcp`, incident `TaskGroup` sous `fastmcp`) puis livrer en prod.
+- [x] **Garde-fou HTTP MCP (`DELETE /mcp/`)**, committé le 25/12/2026 ; la prod porte déjà une version équivalente : vérifier `apps/mcp/server.py` + `tests/unit/test_mcp_server.py` (`proteger_transport_http_mcp`, incident `TaskGroup` sous `fastmcp`) puis livrer en prod.
 - [ ] **Trier les scripts non suivis** : nettoyer les scripts de diagnostic temporaires à la racine et décider du suivi de `scripts/deploy_observatory.sh` / `scripts/start_oracle_tunnel.ps1`.
 
 ---
@@ -31,11 +31,11 @@
 ### Observatoire des Cerveaux (`apps/observatory`)
 - [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (en production depuis le 17/12/2026).
 - [x] Chapitres 1–6, progression narrative, souvenirs et traits ; équipement et légendaires après les Hérauts. En production sur Oracle.
-- [ ] **Prochaine session Aventure : Le Fossoyeur** (chapitre 7), puis L’Égareur et Le Faux Prophète. Voir le [plan Aventure](../aventure-plan.md).
+- [ ] **Prochaine session Aventure : valider puis coder [Le Fossoyeur](../aventure-chapitre-7.md)** (chapitre 7), puis L’Égareur et Le Faux Prophète. Voir le [plan Aventure](../aventure-plan.md).
 - [ ] Élargir le bestiaire et enrichir les quêtes au-delà des rencontres déjà livrées.
 - [ ] Aventure, étape 4 : compétences par famille de régions, un gardien par zone, final au centre.
 - [ ] Aventure, étape 5 : équilibrage (niveaux gagnés trop vite, fièvre sans danger à distance), manette et tactile, documentation, relecture complète.
-- [ ] Ajouter les 98 tests actuels de l’Observatoire à la CI si elle ne les exécute pas encore.
+- [x] Tests du jeu, typage et builds ajoutés à la CI le 25/12/2026 (premier passage à vérifier après le push).
 - [ ] Sylve : essai sur un vrai téléphone et une vraie manette (les deux ne sont testés que simulés).
 - [ ] Recherche sémantique vectorielle optionnelle côté BFF (en complément du plein texte FTS actuel).
 - [ ] Visualisation des transitions de sommeil (`archives` et liens `supersedes_by`).
