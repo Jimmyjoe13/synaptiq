@@ -1,6 +1,7 @@
 /* Le combat vu du joueur : frappes, pouvoir, relais, esquive, parade, coup de grâce, sève, élan, verrouillage, projectiles, vie et défaite.
    Les chiffres viennent de regles.ts. Les ennemis vivent ailleurs (creatures.ts, garde.ts, duel.ts) : ici, ils ne sont qu'une foule. */
 import * as THREE from 'three'
+import { regionColor } from '../../api'
 import type { Geste } from '../explorateur'
 import type { Monde } from '../monde'
 import { NIVEAU_EAU } from '../terrain'
@@ -18,7 +19,7 @@ import { placerNids } from './nids.ts'
 import { Projectiles, type Tir } from './projectiles'
 import { ARMES, ESPECES, ESQUIVE, EVEIL, FOUDRE, FROLE, FUSIONS, GRACE, HERAUT, influxMax, ONDE, ORDRE_ARMES, PARADE, puissance, REGEN, RELAIS, SEVE, vieMax, VISEE } from './regles.ts'
 import type { Son, Sons } from './sons'
-import { CADENCE_ELEMENT, habits, type Habits } from './objets.ts'
+import { CADENCE_ELEMENT, habits, porteA, type Habits } from './objets.ts'
 import { TRAIT } from './classes.ts'
 import { profil, vierge, type Profil, type Talent } from './talents.ts'
 import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee, Ombre } from './types.ts'
@@ -209,6 +210,7 @@ export class Combat {
     this.h.partie.d.seve = Math.min(this.h.partie.d.seve, this.seveMax)
     this.jauge.tenace = this.a('masqueSansNom')
     this.rhabiller()
+    this.h.habiller()
   }
 
   /** Fait venir les ombres des chroniques en cours, chacune près de son souvenir, là où le sol permet un duel. */
@@ -338,9 +340,15 @@ export class Combat {
   private equiper(oui: boolean) {
     this.arme = oui
     this.h.joueur.enGarde = oui ? this.type : null
-    this.armes.equiper(oui ? this.type : null, this.h.u.uEclatJoueur.value, !!this.equipement[this.type])
+    this.armes.equiper(oui ? this.type : null, this.eclatArme(), !!this.equipement[this.type])
     if (oui) this.range = TENUE
   }
+  /** Une arme trouvée brille de la couleur de sa zone, si l'équipement se montre. */
+  private eclatArme() {
+    const d = this.h.partie.d, o = this.h.prog.d.montrer ? porteA(d.sac, d.tenue, this.type) : null
+    return o ? this.teinteArme.set(regionColor(o.zone)) : this.h.u.uEclatJoueur.value
+  }
+  private teinteArme = new THREE.Color()
   private ranger() { this.equiper(false) }
   private degainer() {
     this.range = TENUE

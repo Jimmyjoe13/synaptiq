@@ -7,7 +7,7 @@
 | 1. Niveaux, talents et classes | Points à placer, talents, quatre classes, équilibrage, décors des chapitres 4 à 6 | Codé en local, à montrer |
 | 2. Butin et inventaire | Six emplacements (arme, masque, cape, gants, bottes, reliques), quatre raretés, butin des créatures, nids et quêtes, recyclage | Codé en local, à montrer |
 | 3. Quêtes des nouveaux souvenirs | Type de quête selon la zone du souvenir, puis chroniques : quêtes longues avec un choix, un boss et une pièce unique | Codé en local, à montrer |
-| 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | À faire |
+| 4. Personnalisation | Nom, morphologie, couleurs par partie, motifs, équipement visible | Codé en local, à montrer |
 | 5. Rôle | Origine, choix de dialogue, penchant vers « détruire », « enfermer » ou « accepter » | À faire |
 
 ## Règles retenues
@@ -81,3 +81,17 @@ La classe se choisit une fois, dans le carnet ou auprès d'une Voix. Seule une *
 - **Code** : `chroniques.ts` (module pur), étapes `geste` et `dilemme` dans `quetes.ts`, ombres dans `garde.ts` et `combat.ts`. Rien n'est écrit dans SynaptiQ.
 
 **Vérifié en local** : 147 tests, typage, deux builds. Dans Chrome, une chronique (« La version de Higgs ») menée au bout au bureau et en 390 × 844, rechargement compris. Seul le duel et l'interface y sont joués ; lectures et créatures des étapes sont simulées. Duels d'un robot au niveau 12 : 31 à 57 s, gagnés. Équilibrage pas encore jugé par un joueur humain.
+
+## Lot 4 : personnalisation
+
+Tout se règle dans l'Atelier. Sans rien toucher, l'apparence reste celle d'avant.
+
+- **Nom** : il remplace « Mike » dans l'histoire, élision comprise (« la main d'Alice »). Les vrais souvenirs ne sont jamais modifiés. Les accords restent au masculin.
+- **Corps** : trois tailles et trois carrures, à l'œil seulement. Les coups portent pareil.
+- **Couleurs** : tunique, gants, bottes et cape se teignent à part, ou suivent la tunique. Trois teintes de plus pour les pièces (encre, ocre, lagon).
+- **Motifs** : galons, losanges ou nervures sur la tunique, en plus des cinq motifs de cape.
+- **Équipement visible** : en Aventure, gants, bottes et cape prennent la couleur de leur zone, plus vive avec la rareté. Le masque prend une forme selon sa zone et l'arme brille de sa couleur. Une case de l'Atelier garde l'apparence choisie.
+- **Visage** : non modifiable.
+- **Code** : `tenue.ts` (module pur) ; gants et bottes sont repérés par les os du modèle dans `explorateur.ts`.
+
+**Vérifié en local** : 152 tests, typage, deux builds. Dans Chrome, au bureau et en 390 × 844 : chaque réglage, rechargement, équipement montré ou caché, nom dans un dialogue. Les quatre silhouettes ont été photographiées.

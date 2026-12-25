@@ -58,6 +58,7 @@ test('l’annonce dit combien, et où', () => {
   assert.equal(annonce(['s-0'], g.nodes, false), 'Un souvenir est arrivé depuis votre dernière visite : un dans les Alertes. La Voix vous en parlera.')
   assert.equal(annonce(['s-0', 's-8'], g.nodes, true), 'Deux souvenirs sont arrivés ces derniers jours dans les Alertes. La Voix vous en parlera.')
   assert.match(annonce(['s-0', 's-8', 's-1'], g.nodes, false), /: deux dans les Alertes, un dans les Décisions\./)
+  assert.match(annonce(['s-0', 's-1', 's-2', 's-3'], g.nodes, false), /^Quatre .*, le reste ailleurs\. La Voix/)
 })
 test('la zone du souvenir décide de sa quête', () => {
   assert.deepEqual(ZONES.map(trameDe), ['traque', 'dilemme', 'gestes', 'enquete', 'enquete', 'dilemme', 'gestes', 'enquete'])

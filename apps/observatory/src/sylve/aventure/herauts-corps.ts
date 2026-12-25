@@ -200,7 +200,7 @@ export function creerCorps(u: UniformesMonde, h: Heraut) {
   const seul = { ...u, uEclatJoueur: { value: new THREE.Color() }, uPas: { value: Array.from({ length: NB_PAS }, () => new THREE.Vector4(0, 0, 0, -99)) } } as UniformesMonde
   const corps = new Explorateur(seul, { echelle: HERAUTS[h].taille, corps: matCorps(u, etat), masque: matVisage(u, etat, a.type), visage: formerVisage(h), cacher: h === 'bourreau' ? /Helmet/ : undefined }) // le Bourreau porte déjà sa cagoule
   corps.repos = h === 'chantre' ? 'Idle' : h === 'bourreau' ? '2H_Melee_Idle' : 'Idle'
-  const habiller = async () => { await Promise.all([corps.habiller({ silhouette: a.silhouette, etoffe: '', eclat: '', masque: h, cape: 'unie', trainee: 'aucune', compagnon: '' }, { etoffe: a.etoffe, eclat: a.eclat }), corps.armer(true)]) }
+  const habiller = async () => { await Promise.all([corps.habiller({ taille: 'moyenne', carrure: 'normale', motif: 'uni', gants: 'accord', bottes: 'accord', teinteCape: 'accord', silhouette: a.silhouette, etoffe: '', eclat: '', masque: h, cape: 'unie', trainee: 'aucune', compagnon: '' }, { etoffe: a.etoffe, eclat: a.eclat }), corps.armer(true)]) }
   return { corps, etat, habiller }
 }
 

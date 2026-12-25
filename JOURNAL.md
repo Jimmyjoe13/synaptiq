@@ -25,7 +25,8 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, quatre classes et Sève blanche pour en changer, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 121 tests.
 - **Lot 2, en local** : objets communs, rares et épiques, inventaire comparé, résine. 135 tests.
 - **Lot 3, en local** : quêtes nées des nouveaux souvenirs, chroniques avec choix, ombre et pièce unique. 147 tests.
-- **Suite** : surveiller Postgres quelques jours, essai des lots 1 à 3 par Jimmy, puis lot 4 (personnalisation).
+- **Lot 4, en local** : nom, taille, carrure, couleurs par pièce, motifs, équipement visible. 152 tests.
+- **Suite** : surveiller Postgres quelques jours, essai des lots 1 à 4 par Jimmy, puis lot 5 (rôle).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
 

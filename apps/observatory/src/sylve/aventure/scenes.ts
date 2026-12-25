@@ -166,7 +166,8 @@ export class Cinemas {
     })
     if (active) {
       const r = active as Replique
-      if (this.elTexte.textContent !== r.texte) this.elTexte.textContent = r.texte
+      const dit = this.hud.nommer(r.texte)
+      if (this.elTexte.textContent !== dit) this.elTexte.textContent = dit
       this.elTexte.classList.toggle('higgs', !!r.higgs)
       this.elTexte.classList.add('visible')
     } else {

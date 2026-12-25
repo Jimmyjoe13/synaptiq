@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Cape } from './cape'
 import { matObjet, GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
-import { CATALOGUE, type Apparence } from './progression'
+import { ACCORD, CATALOGUE, type Apparence } from './progression'
+import { CARRURES, TAILLES, type Vetement } from './tenue.ts'
 import { ARMES, GRACE } from './aventure/regles'
 import type { TypeArme } from './aventure/types.ts'
 import type { General } from './aventure/types.ts'
@@ -88,6 +89,19 @@ const Q_TANGAGE = new THREE.Quaternion()
 const Q_PARENT = new THREE.Quaternion()
 const couleurDe = (k: keyof Apparence, id: string) => new THREE.Color(CATALOGUE[k].choix.find(c => c.id === id)?.couleur ?? '#ffffff')
 
+/** Couleurs et formes choisies dans l'atelier, sans équipement. */
+export function choisir(a: Apparence): Vetement {
+  const c = (k: 'gants' | 'bottes' | 'teinteCape') => (a[k] === ACCORD ? CATALOGUE.etoffe.choix.find(c => c.id === a.etoffe) : CATALOGUE[k].choix.find(c => c.id === a[k]))?.couleur ?? '#26365c'
+  return { cape: c('teinteCape'), gants: c('gants'), bottes: c('bottes'), masque: a.masque, motifCape: a.cape }
+}
+/** Repère gants, bottes, et ce qui reste sans motif (tête, cuisses) d'après les os qui tiennent chaque sommet : le modèle n'a qu'une matière. */
+function decouper(m: THREE.SkinnedMesh) {
+  const g = m.geometry, j = g.getAttribute('skinIndex'), w = g.getAttribute('skinWeight'), noms = m.skeleton.bones.map(b => b.name), part = new Float32Array(j.count * 3)
+  const de = noms.map(n => (/^(wrist|hand)/.test(n) ? 0 : /^(foot|toes|lowerleg)/.test(n) ? 1 : /^(head|upperleg)/.test(n) ? 2 : -1))
+  for (let i = 0; i < j.count; i++) for (let k = 0; k < 4; k++) { const p = de[j.getComponent(i, k)]; if (p >= 0) part[i * 3 + p] += w.getComponent(i, k) }
+  g.setAttribute('aPart', new THREE.BufferAttribute(part, 3))
+}
+
 export class Explorateur {
   readonly racine = new THREE.Group()
   readonly cape: Cape
@@ -105,6 +119,7 @@ export class Explorateur {
   private masque = new THREE.Group()
   private buste: THREE.Object3D | null = null
   private bassin: THREE.Object3D | null = null
+  private carrure = CARRURE
   private silhouette = '' // silhouette réellement chargée
   private voulue = '' // dernier choix demandé : il gagne si plusieurs chargements se croisent
   private libre = false
@@ -153,13 +168,15 @@ export class Explorateur {
     this.trainee = new Trainee(u)
     this.racine.rotation.order = 'YXZ'
     if (o) this.racine.scale.setScalar(o.echelle)
-    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uEveil: this.eveil }
+    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uGants: { value: new THREE.Color() }, uBottes: { value: new THREE.Color() }, uMotif: { value: 0 }, uEveil: this.eveil }
     this.mat = o?.corps ?? new THREE.ShaderMaterial({
       uniforms, side: THREE.DoubleSide,
       vertexShader: /* glsl */`
         #include <skinning_pars_vertex>
+        attribute vec3 aPart; varying vec3 vPart, vLoc; // part de gant, de botte et d'uni, d'après les os
         varying vec3 vMonde, vN; varying vec2 vUv;
         void main() {
+          vPart = aPart; vLoc = position;
           vec3 objectNormal = normal, transformed = position;
           #include <skinbase_vertex>
           #include <skinnormal_vertex>
@@ -170,24 +187,38 @@ export class Explorateur {
         }`,
       fragmentShader: /* glsl */`
         ${GLSL_MONDE}
-        uniform sampler2D map; uniform vec3 uEtoffe, uEclat; uniform float uEveil;
-        varying vec3 vMonde, vN; varying vec2 vUv;
+        uniform sampler2D map; uniform vec3 uEtoffe, uEclat, uGants, uBottes; uniform float uEveil, uMotif;
+        varying vec3 vMonde, vN, vPart, vLoc; varying vec2 vUv;
+        float fil(float x, float l) { float w = min(fwidth(x), 0.25); return smoothstep(l + w, l, abs(fract(x) - 0.5)); } // une ligne par unité
         void main() {
           vec3 t = texture2D(map, vUv).rgb, v = normalize(cameraPosition - vMonde), n = normalize(vN);
           if (dot(n, v) < 0.0) n = -n;
           float l = dot(t, vec3(0.3, 0.59, 0.11)), s = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b));
           // la texture d'origine ne sert plus qu'à distinguer étoffe, cuir et métal
-          vec3 c = mix(uEtoffe * (0.25 + 1.1 * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * 0.7);
-          c = mix(c, uEtoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
+          float gant = smoothstep(0.42, 0.58, vPart.x), botte = smoothstep(0.42, 0.58, vPart.y);
+          vec3 etoffe = mix(mix(uEtoffe, uGants, gant), uBottes, botte);
+          float teint = max(gant, botte) * step(0.01, distance(etoffe, uEtoffe)); // une pièce à sa propre couleur la montre même sur le métal
+          vec3 c = mix(etoffe * (0.25 + (1.1 - 0.3 * teint) * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * (0.7 - 0.6 * teint));
+          c = mix(c, etoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
           float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
           c = c * (eclairer(n) + appoint(n, v) + lueurBraise(vMonde, n) * 1.5) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
+          #ifndef RIGIDE
+          if (uMotif > 0.5) {
+            float a = atan(vLoc.x, vLoc.z), m = 0.0;
+            if (uMotif < 1.5) m = max(fil(vLoc.y * 2.6, 0.045), fil(vLoc.y * 2.6 - 0.14, 0.016));   // galons
+            else if (uMotif < 2.5) { vec2 g = vec2(a * 1.273, vLoc.y * 2.4); m = max(fil(g.x + g.y, 0.035), fil(g.x - g.y, 0.035)); } // losanges
+            else m = fil(a * 1.909 + 0.55 * bruitSol(vLoc.xy * vec2(3.0, 4.5)), 0.04);                    // nervures
+            m *= (1.0 - gant) * (1.0 - botte) * smoothstep(0.5, 0.2, vPart.z);
+            c = mix(c, uEclat * (0.22 + 0.30 * l), m * 0.6);
+          }
+          #endif
           // éveil : l'influx court sur tout le corps
           if (uEveil > 0.0) c += uEclat * uEveil * (fr * 1.5 + 0.35 * smoothstep(0.72, 1.0, bruitSol(vMonde.xz * 3.0 + vMonde.y * vec2(2.3, 5.1) - uTemps * vec2(0.6, 2.4))));
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
     })
     const { side, uniforms: communs, vertexShader, fragmentShader } = this.mat
-    this.matRigide = new THREE.ShaderMaterial({ side, uniforms: communs, vertexShader, fragmentShader }) // mêmes couleurs, même texture
+    this.matRigide = new THREE.ShaderMaterial({ defines: { RIGIDE: '' }, side, uniforms: communs, vertexShader, fragmentShader }) // mêmes couleurs, même texture
     this.matMasque = o?.masque ?? new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: { ...u, uEclat: uniforms.uEclat },
       vertexShader: 'attribute float aLum; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vLoc = position; vNl = normal; vN = mat3(modelMatrix) * normal; vLum = aLum; gl_Position = projectionMatrix * viewMatrix * m; }',
@@ -254,15 +285,26 @@ export class Explorateur {
   }
 
   /** @param teintes couleurs hors catalogue (hérauts) */
-  async habiller(a: Apparence, teintes?: { etoffe: THREE.Color; eclat: THREE.Color }) {
+  async habiller(a: Apparence, teintes?: { etoffe: THREE.Color; eclat: THREE.Color }, porte?: Vetement) {
     const etoffe = teintes?.etoffe ?? couleurDe('etoffe', a.etoffe), eclat = teintes?.eclat ?? couleurDe('eclat', a.eclat)
     this.mat.uniforms.uEtoffe.value.copy(etoffe)
     this.mat.uniforms.uEclat.value.copy(eclat)
+    const v = porte ?? choisir(a), masque = v.masque
+    if (!this.o) {
+      this.mat.uniforms.uGants.value.set(v.gants)
+      this.mat.uniforms.uBottes.value.set(v.bottes)
+      this.mat.uniforms.uMotif.value = Math.max(0, CATALOGUE.motif.choix.findIndex(c => c.id === a.motif))
+      const taille = TAILLES[a.taille] ?? 1
+      this.racine.scale.setScalar(taille)
+      this.cape.tailler(taille)
+      this.carrure = CARRURE * (CARRURES[a.carrure] ?? 1)
+      this.corps?.scale.set(this.carrure, 1.04, this.carrure)
+    }
     this.u.uEclatJoueur.value.copy(eclat)
-    this.cape.habiller(etoffe, eclat, a.cape)
+    this.cape.habiller(teintes ? etoffe : new THREE.Color(v.cape), eclat, v.motifCape)
     this.trainee.habiller(a.trainee, eclat)
-    if (a.masque !== this.formeMasque) {
-      this.formeMasque = a.masque
+    if (masque !== this.formeMasque) {
+      this.formeMasque = masque
       this.refaireMasque()
     }
     this.voulue = a.silhouette
@@ -285,6 +327,7 @@ export class Explorateur {
       if (src.map) this.mat.uniforms.map.value = src.map
       // chapeau et casque sont des pièces rigides posées sur la tête : même matière, mais compilée sans os
       m.material = m.isSkinnedMesh ? this.mat : this.matRigide
+      if (m.isSkinnedMesh && !this.o) decouper(m)
       m.frustumCulled = false
       if (this.o?.cacher?.test(m.name)) m.visible = false
     })
@@ -294,7 +337,7 @@ export class Explorateur {
     if (hanches) hanches.position.y = HANCHES * JAMBE
     os('head')?.scale.setScalar(TETE)
     os('head')?.add(this.masque)
-    corps.scale.set(CARRURE, 1.04, CARRURE)
+    corps.scale.set(this.carrure, 1.04, this.carrure)
     this.buste = os('chest') ?? corps
     this.bassin = hanches ?? corps
     this.corps = corps

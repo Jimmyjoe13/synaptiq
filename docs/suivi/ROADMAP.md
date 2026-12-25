@@ -32,7 +32,7 @@
 - [x] Sylve, mode Aventure, étapes 1 et 2 : quêtes tirées des souvenirs, carnet, combat (en production depuis le 17/12/2026).
 - [x] Chapitres 1–6, progression narrative, souvenirs et traits ; équipement et légendaires après les Hérauts. En production sur Oracle.
 - [x] Aventure, chapitre 7 : [Le Fossoyeur](../aventure-chapitre-7.md), en production le 25/12/2026.
-- [ ] **Aventure : [cinq lots du jeu de rôle](../aventure-jeu-de-role.md)** (lots 1 à 3 codés en local), puis concevoir L’Égareur et Le Faux Prophète. Voir le [plan Aventure](../aventure-plan.md).
+- [ ] **Aventure : [cinq lots du jeu de rôle](../aventure-jeu-de-role.md)** (lots 1 à 4 codés en local), puis concevoir L’Égareur et Le Faux Prophète. Voir le [plan Aventure](../aventure-plan.md).
 - [ ] Élargir le bestiaire et enrichir les quêtes au-delà des rencontres déjà livrées.
 - [ ] Aventure, étape 4 : compétences par famille de régions, un gardien par zone, final au centre.
 - [ ] Aventure, étape 5 : équilibrage (niveaux gagnés trop vite, fièvre sans danger à distance), manette et tactile, documentation, relecture complète.

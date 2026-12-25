@@ -82,7 +82,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | `monde.ts` · `terrain.ts` · `formes.ts` | plantation des souvenirs, relief et textures de sol cuites, géométries générées |
 | `commun.ts` · `matieres.ts` · `bruit.ts` | lumière et brume partagées, texture de replis, hasard reproductible |
 | `explorateur.ts` · `cape.ts` · `compagnon.ts` | personnage, masques, tissu simulé, créature guide |
-| `commandes.ts` · `hud.ts` · `progression.ts` | clavier, souris, manette, tactile ; interface ; déblocages |
+| `commandes.ts` · `hud.ts` · `progression.ts` · `tenue.ts` | clavier, souris, manette, tactile ; interface ; déblocages ; personnalisation |
 | `index.ts` | point d'entrée, chargé à la demande par `main.ts` |
 
 ### Mode Aventure (`#sylve=<agent>&mode=aventure`)

@@ -383,16 +383,17 @@ export class InterfaceAventure {
     this.minParole = l ? window.setTimeout(() => this.direSuite(), 2600 + l.texte.length * 52) : 0
     if (!l) return
     z.querySelector('strong')!.textContent = l.nom
-    z.querySelector('p')!.textContent = l.texte
+    z.querySelector('p')!.textContent = this.hud.nommer(l.texte)
   }
   get parle() { return this.minParole > 0 }
   taire() { clearTimeout(this.minParole); this.paroles = []; this.direSuite() }
 
   /* ── dialogue ── */
   dialogue(nom: string, texte: string, choix: Choix[], o: { details?: string; couleur?: string; panneau?: 'dialogue' | 'epreuve' } = {}) {
+    const dire = (t: string) => (o.details || o.panneau === 'epreuve' ? t : this.hud.nommer(t)) // les vrais souvenirs restent tels quels
     const p = this.hud.ouvrir(o.panneau ?? 'dialogue', nom, `
-      <p class="sa-dit">${esc(texte)}</p>${o.details ?? ''}
-      <div class="sa-choix">${choix.map((c, i) => `<button type="button"${i ? '' : ' data-premier'}><kbd>${i + 1}</kbd>${c.picto ?? ''}<span>${esc(c.texte)}${c.sous ? `<small>${esc(c.sous)}</small>` : ''}</span>${c.droite ? `<em>${esc(c.droite)}</em>` : ''}</button>`).join('')}</div>`)
+      <p class="sa-dit">${esc(dire(texte))}</p>${o.details ?? ''}
+      <div class="sa-choix">${choix.map((c, i) => `<button type="button"${i ? '' : ' data-premier'}><kbd>${i + 1}</kbd>${c.picto ?? ''}<span>${esc(dire(c.texte))}${c.sous ? `<small>${esc(c.sous)}</small>` : ''}</span>${c.droite ? `<em>${esc(c.droite)}</em>` : ''}</button>`).join('')}</div>`)
     if (o.couleur) p.style.setProperty('--c', o.couleur)
     p.querySelectorAll<HTMLButtonElement>('.sa-choix button').forEach((b, i) => b.addEventListener('click', () => choix[i].agir()))
     return p
@@ -419,7 +420,7 @@ export class InterfaceAventure {
   carnet(c: Carnet, onglet: Onglet = 'histoire', choisie = c.suivie) {
     const p = this.hud.ouvrir('carnet', 'Carnet', `
       <div class="sa-onglets" role="tablist">${([['histoire', 'Histoire'], ['quetes', 'Quêtes'], ['talents', 'Talents'], ['equipement', 'Équipement'], ['visage', 'Visage'], ['recueil', 'Recueil']] as const).map(([k, n]) => `<button type="button" role="tab" aria-selected="${k === onglet}" data-onglet="${k}"${k === 'talents' && this.reste(c) ? ' class="sa-attend"' : ''}>${n}</button>`).join('')}
-        <span>${esc(c.resume)}</span></div>
+        <span>${esc(`${this.hud.nommer('Mike')} · ${c.resume}`)}</span></div>
       <div class="sa-pages" role="tabpanel"></div>`)
     p.querySelectorAll<HTMLButtonElement>('[data-onglet]').forEach(b => b.addEventListener('click', () => { this.carnet(c, b.dataset.onglet as Onglet, choisie); this.hud.racine.querySelector<HTMLElement>(`[data-onglet="${b.dataset.onglet}"]`)?.focus() }))
     const z = p.querySelector<HTMLElement>('.sa-pages')!
@@ -435,7 +436,7 @@ export class InterfaceAventure {
   private pageHistoire(z: HTMLElement, c: Carnet) {
     const h = c.histoire
     z.innerHTML = `<article style="--c:var(--sy-or, #ffd36a)"><p class="sy-meta">Chapitre ${numeroChapitre(h.titre)}</p><h3>${esc(h.titre)}</h3>
-      <p class="sa-recit">${esc(h.recit)}</p><p><strong>Piste : </strong>${esc(h.piste)}</p>
+      <p class="sa-recit">${esc(this.hud.nommer(h.recit))}</p><p><strong>Piste : </strong>${esc(this.hud.nommer(h.piste))}</p>
       ${h.souvenir ? `<div class="sy-actions"><button type="button" data-souvenir-veille>${esc(h.souvenir.titre)}</button></div>` : ''}</article>`
     z.querySelector('[data-souvenir-veille]')?.addEventListener('click', () => h.souvenir?.lire())
   }

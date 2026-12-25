@@ -1,21 +1,23 @@
 /* Boucle de la Sylve : déplacement, caméra, interactions, portails et rendu. */
 import * as THREE from 'three'
-import { api, type BrainGraph } from '../api'
+import { api, regionColor, type BrainGraph } from '../api'
 import { Chaine } from '../rendu/chaine'
 import { cuireCiel, semerEtoiles } from '../rendu/ciel'
 import { Qualite } from '../rendu/qualite'
 import { borner, lisse } from './bruit'
 import type { Aventure } from './aventure/aventure'
 import { ecranTitre, reglagesPause, type GestesAccueil } from './aventure/accueil'
+import { porteA } from './aventure/objets.ts'
 import { Partie } from './aventure/partie.ts'
 import type { Mode } from './aventure/types.ts'
 import { Commandes } from './commandes'
 import { creerUniformes } from './commun'
 import { Compagnon } from './compagnon'
-import { Explorateur, type Allure } from './explorateur'
+import { choisir, Explorateur, type Allure } from './explorateur'
 import { Hud, type Invite, type Panneau } from './hud'
 import { Monde, type Portail, type Souvenir, type Voisin } from './monde'
 import { CATALOGUE, Progression } from './progression'
+import { vetir } from './tenue.ts'
 import { NIVEAU_EAU } from './terrain'
 
 export interface OptionsSylve {
@@ -161,7 +163,9 @@ export class Jeu {
 
   private async habiller(a = this.prog.d.apparence) {
     this.compagnon.habiller(a.compagnon, new THREE.Color(CATALOGUE.eclat.choix.find(c => c.id === a.eclat)?.couleur))
-    await this.joueur.habiller(a)
+    const d = this.partie.d, visible = this.mode === 'aventure' && this.prog.d.montrer
+    const porte = visible ? Object.fromEntries((['masque', 'cape', 'gants', 'bottes'] as const).flatMap(s => { const o = porteA(d.sac, d.tenue, s); return o ? [[s, o]] : [] })) : null
+    await this.joueur.habiller(a, undefined, vetir(choisir(a), porte, regionColor))
   }
 
   async demarrer() {
@@ -201,6 +205,7 @@ export class Jeu {
         couleur: a => this.o.couleur(a), charger: a => this.o.charger(a), panneau: f => this.montrer(f), fermer: () => this.fermerPanneau(), lire: s => this.lire(s, false),
         get lacet() { return jeu.lacet },
         get tangage() { return jeu.tangage },
+        habiller: () => { this.habiller().catch(() => {}) }, // une silhouette absente est déjà signalée par l'atelier
         glisse: () => !!this.glissade,
         auSol: () => this.auSol,
         secouer: f => { this.secousse = Math.max(this.secousse, f) },
@@ -214,6 +219,7 @@ export class Jeu {
     }
     this.mode = this.partie.d.mode = m
     this.partie.sauver()
+    this.habiller().catch(() => {}) // l'équipement ne se montre qu'en Aventure
     this.cmd.aventure = this.cmd.menus = m === 'aventure'
     this.hud.extraPause = reglagesPause(this.partie, this.prog, m, this.gestesAccueil)
   }

@@ -37,7 +37,7 @@
 | **P1** | API de l'Observatoire | Reprise après un redémarrage de Postgres corrigée et testée, pas encore déployée | Livrer `server/graph_api.py`, puis le front (faute corrigée dans la piste du Maître d'Armes) |
 | **P1** | Déploiement stack « ports internes » | En attente côté infra | Arbitrage avant bascule |
 | **P1** | Scripts ad hoc non suivis | Scripts de diagnostic à la racine et dans `scripts/` | Trier / archiver ou committer le nécessaire |
-| **P1** | Sylve, mode Aventure | Sept chapitres en production ; lots 1 à 3 du jeu de rôle codés en local | [Lots 1 à 5](../aventure-jeu-de-role.md), puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |
+| **P1** | Sylve, mode Aventure | Sept chapitres en production ; lots 1 à 4 du jeu de rôle codés en local | [Lots 1 à 5](../aventure-jeu-de-role.md), puis L’Égareur et Le Faux Prophète. Partie complète en prod et équilibrage encore à vérifier. |
 | **P1** | Connexion agent | Codex CLI : Oracle via Tailscale, lecture MCP confirmée ; Dot : pas de connecteur direct | Écriture non testée ; aucune migration de mémoire Dot. |
 | **P1** | Observatoire sur vrai matériel | Téléphone et manette testés en simulation seulement | Essai réel |
 | **P1** | Benchmark LOCOMO complet | 10 conversations (~1 990 questions) non exécuté | Exécuter `make bench` avec endpoint LLM joignable |

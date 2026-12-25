@@ -108,6 +108,15 @@ export class Cape {
     u.uMotif.value = MOTIFS.indexOf(motif)
   }
 
+  /** Taille du porteur : les longueurs du tissu suivent. */
+  tailler(e: number) {
+    if (e === this.e) return
+    const k = e / this.e
+    for (const r of this.repos) { r[2] *= k; r[3] *= k }
+    this.e = e
+    this.reposer()
+  }
+
   /** Ligne d'attache : un arc autour des épaules, ouvert devant. `degage` (0 à 1) ramène le bord droit vers la colonne :
       la cape ne tient plus que par l'épaule gauche et libère le bras qui porte l'arme. */
   private placer(degage: number) {

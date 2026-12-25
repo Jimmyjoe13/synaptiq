@@ -51,6 +51,7 @@ export interface Hote {
   readonly prog: Progression
   readonly partie: Partie
   readonly joueur: Explorateur
+  habiller(): void // l'équipement porté a changé
   readonly compagnon: Compagnon
   readonly cerveaux: readonly CerveauPese[]
   readonly lacet: number // direction de la caméra
