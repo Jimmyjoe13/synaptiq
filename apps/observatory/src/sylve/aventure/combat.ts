@@ -18,6 +18,7 @@ import { placerNids } from './nids.ts'
 import { Projectiles, type Tir } from './projectiles'
 import { ARMES, ESPECES, ESQUIVE, EVEIL, FOUDRE, FROLE, FUSIONS, GRACE, HERAUT, influxMax, ONDE, ORDRE_ARMES, PARADE, puissance, REGEN, RELAIS, SEVE, vieMax, VISEE } from './regles.ts'
 import type { Son, Sons } from './sons'
+import { TRAIT } from './classes.ts'
 import { profil, vierge, type Profil, type Talent } from './talents.ts'
 import type { Adversaire, Choc, CoupRecu, Element, Espece, Evenement, General, Heraut, Legendaire, Nid, Poste, Proie, Reaction, Touche, TypeArme, Visee } from './types.ts'
 
@@ -115,7 +116,7 @@ export class Combat {
   readonly cibles = new Foule()
 
   constructor(private h: Hote, private ui: InterfaceAventure, private sons: Sons, private on: { gagner(n: number, texte: string): void; emettre(e: Evenement): void; libere(n: Nid): void; defaite(de: Adversaire): void; heraut(p: Poste, x: number, z: number): void }) {
-    this.profil = profil(h.partie.d.attributs, h.partie.d.talents)
+    this.profil = profil(h.partie.d.attributs, h.partie.d.talents, h.partie.d.classe)
     this.vie = this.vieMax
     this.influx = this.influxMax
     this.creatures = new Creatures(h.u, (x, z) => this.monde!.terrain.hauteur(x, z), (p, r) => this.monde!.contenir(p, r))
@@ -184,7 +185,7 @@ export class Combat {
   /** Influx que demande le pouvoir de l'arme en main. */
   private get coutPouvoir() {
     if (this.jauge.enEveil && this.sait('raison30')) return 0
-    return Math.round(this.regle.pouvoir.cout * (this.sait('raison15') && this.jauge.palier >= 2 ? 0.5 : 1))
+    return Math.round(this.regle.pouvoir.cout * (this.sait('raison15') && this.jauge.palier >= 2 ? 0.5 : 1) * (this.profil.classe === 'tisseur' ? TRAIT.cout : 1))
   }
   /** Un ennemi vient de tomber. */
   private vaincre() {
@@ -194,7 +195,7 @@ export class Combat {
   get seveMax() { return SEVE.max + (this.a('gourde') ? 1 : 0) }
   /** Le joueur vient de changer de pièces, de points ou de talents : ses jauges suivent. */
   ajuster() {
-    this.profil = profil(this.h.partie.d.attributs, this.h.partie.d.talents)
+    this.profil = profil(this.h.partie.d.attributs, this.h.partie.d.talents, this.h.partie.d.classe)
     this.vie = Math.min(this.vie, this.vieMax)
     this.influx = Math.min(this.influx, this.influxMax)
     this.h.partie.d.seve = Math.min(this.h.partie.d.seve, this.seveMax)
@@ -438,6 +439,9 @@ export class Combat {
     if (piece === 'longueNuit' && !c.pouvoir && ++this.orbes % 3 === 0) element ??= 'givre'
     if (this.enFievre) element ??= 'brulure'
     if (this.sait('raison5')) { if (c.pouvoir) this.fixe = element; else { element ??= this.fixe; this.fixe = null } }
+    // Traqueur : un tir porte mieux de loin
+    const loin = this.profil.classe === 'traqueur' && r.projectile && c.cible !== null ? this.cibles.suivre(c.cible) : null
+    if (loin && Math.hypot(loin.x - p.x, loin.z - p.z) > TRAIT.loin.distance) fort *= TRAIT.loin.force
     const base = f.degats * (c.pouvoir ? this.force(this.type) / this.profil.arme[this.type] * this.profil.pouvoir : this.force(this.type)) * this.jauge.degats * fort
     const choc: Choc = { degats: Math.round(base * (0.93 + Math.random() * 0.14)), recul: f.recul, etourdit: c.pouvoir ? r.pouvoir.etourdit : 0.1, rupture: f.rupture * Math.min(fort, 1.7) + (c.relais ? RELAIS.rupture : 0), arme: this.type, element }
     if (this.gen?.general === 'maitre') choc.lectureMaitre = {
@@ -707,6 +711,7 @@ export class Combat {
     this.h.secouer(0.2)
     this.sons.jouer('parade')
     this.jauge.beau('parade')
+    if (this.profil.classe === 'duelliste' && this.vie < this.vieMax) { this.vie = Math.min(this.vieMax, this.vie + this.vieMax * TRAIT.parade); this.ui.soin() }
     if (this.sait('instinct10')) this.contre = Math.max(this.contre, FROLE.contre)
     if (this.type === 'lame' && this.a('contretemps')) this.entailler(c.x, c.z)
   }
@@ -740,7 +745,8 @@ export class Combat {
       this.ui.marquer('Souvenir gardien')
       return
     }
-    const degats = Math.max(1, Math.round(c.degats * garde * this.clemence)), pare = garde < 1
+    const mur = this.profil.classe === 'rempart' && this.vie < this.vieMax * TRAIT.mur.seuil ? TRAIT.mur.part : 1
+    const degats = Math.max(1, Math.round(c.degats * garde * this.clemence * mur)), pare = garde < 1
     const p = this.h.joueur.position, dx = p.x - c.x, dz = p.z - c.z, d = Math.max(0.1, Math.hypot(dx, dz)), part = degats / this.vieMax
     this.vie = Math.max(0, this.vie - degats)
     if (!pare) this.jauge.perdre()

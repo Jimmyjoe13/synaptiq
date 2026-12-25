@@ -31,6 +31,7 @@ import { placerOeil, RencontreOeil } from './rencontre-oeil'
 import type { ButinPose, Partie } from './partie.ts'
 import { accepter, accorderGeneral, avancer, compte, proposer, reparer, reperes } from './quetes.ts'
 import { niveauGeneral, niveauHeraut, TOCSIN, XP, xpGeneral, xpHeraut } from './regles.ts'
+import { prendreClasse, SEVE_BLANCHE, sevesBlanches } from './classes.ts'
 import { apprendre, paliersLibres, placer, pointsLibres, vierge } from './talents.ts'
 import { Reperes } from './reperes'
 import { CATALOGUE_SCENES, Cinemas, type IdScene } from './scenes'
@@ -182,10 +183,12 @@ export class Aventure {
     this.autres = this.h.cerveaux.filter(c => c.agent !== m.agent).map(c => ({ agent: c.agent, graphe: null }))
     void Promise.all(this.autres.map(async a => { a.graphe = await this.h.charger(a.agent).catch(() => null) })).then(() => { if (this.monde === m) this.renouveler() })
     this.renouveler()
-    if (!this.rappele && this.aChoisir) this.h.hud.noter(`${this.aChoisir} : ouvrez le carnet, onglet Talents`)
+    this.seves = sevesBlanches(this.d)
+    if (!this.rappele && this.d.guideVu && this.aChoisir) this.h.hud.noter(`${this.aChoisir[0].toUpperCase()}${this.aChoisir.slice(1)} : ouvrez le carnet, onglet Talents`)
     this.rappele = true
     this.h.partie.sauver()
   }
+  private seves = -1 // Sèves blanches déjà annoncées ; -1 tant que l'on n'est pas entré
   private rappele = false // le rappel des points à placer n'est dit qu'une fois par visite
 
   /** Retire tout ce que l'aventure a posé dans le monde. */
@@ -249,6 +252,10 @@ export class Aventure {
     const avant = this.niveau
     this.d.xp += n
     this.ui.gain(`+${n} xp${texte ? ` · ${texte}` : ''}`)
+    // hérauts et généraux passent tous par ici : c'est là qu'une Sève blanche gagnée s'annonce
+    const seves = sevesBlanches(this.d)
+    if (this.seves >= 0 && seves > this.seves) this.h.hud.noter(`${SEVE_BLANCHE.nom} trouvée : elle permet de changer de classe, dans le carnet, onglet Talents`)
+    this.seves = seves
     const niv = this.niveau
     if (niv > avant) {
       this.combat.grandir()
@@ -266,18 +273,18 @@ export class Aventure {
   /** Ce qui attend un choix du joueur dans le carnet. */
   private get aChoisir() {
     const n = pointsLibres(this.d.attributs, this.niveau), t = paliersLibres(this.d.talents, this.niveau).length
-    return [n && `${pluriel(n, 'point')} à placer`, t && `${pluriel(t, 'talent')} à choisir`].filter(Boolean).join(', ')
+    return [!this.d.classe && 'une classe à choisir', n && `${pluriel(n, 'point')} à placer`, t && `${pluriel(t, 'talent')} à choisir`].filter(Boolean).join(', ')
   }
   /** Rend tous les points et tous les talents : la Voix ne fait rien payer. */
   private redistribuer() {
     const nom = `La Voix ${deAgent(this.agent)}`
-    this.ui.dialogue(nom, 'Vous voulez être quelqu’un d’autre ? Rien n’est plus facile, ici. Vos points et vos talents seront de nouveau à choisir.', [
+    this.ui.dialogue(nom, 'Vous voulez vous y prendre autrement ? Vos points et vos talents seront de nouveau à choisir. Votre classe, elle, reste la vôtre : seule une Sève blanche la change.', [
       { texte: 'Tout reprendre à zéro', sous: 'Gratuit, votre niveau ne change pas', agir: () => {
         this.d.attributs = vierge(); this.d.talents = {}
         this.combat.ajuster(); this.sons.jouer('niveau'); this.h.partie.sauver()
         this.carnet('talents')
       } },
-      { texte: 'Rester comme je suis', agir: () => this.h.fermer() },
+      { texte: 'Tout garder', agir: () => this.h.fermer() },
     ], { couleur: this.h.couleur(this.agent) })
   }
 
@@ -541,6 +548,7 @@ export class Aventure {
       else if (this.d.repris.includes('fossoyeur')) choix.unshift({ texte: 'Relire la minute enterrée', agir: () => this.ouvrirSouvenirFossoyeur() })
       else choix.unshift({ texte: 'Veiller les stèles du Fossoyeur', sous: '« Il a fait effacer cette minute. Ne creusez pas. »', agir: () => this.commencerVeillee() })
     }
+    if (!this.d.classe) choix.unshift({ texte: 'Choisir ma classe', sous: 'Un seul choix, pour toute la partie', agir: () => this.carnet('talents') })
     if (pointsLibres(this.d.attributs, this.niveau) < this.niveau - 1 || Object.keys(this.d.talents).length) choix.push({ texte: 'Redistribuer mes points et mes talents', sous: 'Gratuit', agir: () => this.redistribuer() })
     choix.push({ texte: 'Au revoir', agir: () => this.h.fermer() })
     this.ui.dialogue(nom, texte, choix, { couleur: this.h.couleur(this.agent) })
@@ -1188,11 +1196,14 @@ export class Aventure {
       get attributs() { return d.attributs },
       get talents() { return d.talents },
       get niveau() { return moi.niveau },
+      get classe() { return d.classe },
+      get seves() { return sevesBlanches(d) },
+      prendreClasse: k => { if (prendreClasse(d, k)) { this.seves = sevesBlanches(d); choisi(); this.h.partie.ecrire(); this.sons.jouer('niveau') } },
       placer: k => { d.attributs = placer(d.attributs, k, this.niveau); choisi() },
       apprendre: (p, k) => { d.talents = apprendre(d.talents, p, k, this.niveau); choisi() },
     }, onglet))
   }
-  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: this.combat.vieMax, influx: this.combat.influx, influxMax: this.combat.influxMax, aChoisir: pointsLibres(this.d.attributs, n.niveau) + paliersLibres(this.d.talents, n.niveau).length } }
+  private etat() { const n = this.h.partie.niveau; return { ...n, vie: this.combat.vie, vieMax: this.combat.vieMax, influx: this.combat.influx, influxMax: this.combat.influxMax, aChoisir: pointsLibres(this.d.attributs, n.niveau) + paliersLibres(this.d.talents, n.niveau).length + (this.d.classe ? 0 : 1) } }
 
   /* ── à chaque image ── */
   /** `occupe` : chargement ou transition, rien ne doit agir. */

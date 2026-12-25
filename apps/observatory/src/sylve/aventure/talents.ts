@@ -1,5 +1,6 @@
 /* Ce que le joueur choisit en montant de niveau : des points à placer dans trois facultés, et un talent tous les cinq niveaux.
    Module pur, testé par `npm test`. Les effets chiffrés passent par `profil`, les effets de règle sont appliqués dans combat.ts. */
+import { AFFINITE, CLASSES, type Classe } from './classes.ts'
 import { NIVEAU_MAX } from './regles.ts'
 import type { TypeArme } from './types.ts'
 
@@ -93,27 +94,34 @@ export interface Profil {
   soin: number
   lecture: number
   talents: ReadonlySet<Talent>
+  classe: Classe | null
 }
-export function profil(a: Attributs, t: Choisis): Profil {
-  const P = PAR_POINT, vif = 1 + P.arme * a.instinct
+/** Points placés et points innés de la classe. */
+export function totaux(a: Attributs, classe: Classe | null): Attributs {
+  const i = classe ? CLASSES[classe].innes : vierge()
+  return { raison: a.raison + i.raison, instinct: a.instinct + i.instinct, memoire: a.memoire + i.memoire }
+}
+export function profil(places: Attributs, t: Choisis, classe: Classe | null = null): Profil {
+  const P = PAR_POINT, a = totaux(places, classe), vif = 1 + P.arme * a.instinct, mieux = (w: TypeArme) => (classe && CLASSES[classe].arme === w ? AFFINITE : 1)
   return {
-    arme: { lame: vif, arbalete: vif, baton: 1 + P.arme * a.raison },
+    arme: { lame: vif * mieux('lame'), arbalete: vif * mieux('arbalete'), baton: (1 + P.arme * a.raison) * mieux('baton') },
     pouvoir: 1 + P.pouvoir * a.raison,
     influx: P.influx * a.raison,
     regen: 1 + P.regen * a.raison,
     parade: 1 + P.parade * a.instinct,
     esquive: 1 - P.esquive * a.instinct,
-    vie: 1 + P.vie * a.memoire,
+    vie: (1 + P.vie * a.memoire) * (classe && !CLASSES[classe].arme ? AFFINITE : 1),
     soin: 1 + P.soin * a.memoire,
     lecture: 1 + P.lecture * a.memoire,
     talents: new Set(PALIERS.flatMap(p => (t[p] ? [`${t[p]}${p}` as Talent] : []))),
+    classe,
   }
 }
 const pc = (v: number) => `${Math.round(v * 100)}\u00a0%`
 /** Ce que `n` points apportent, dit au joueur. */
 export function apportAttribut(k: Attribut, n: number) {
   const P = PAR_POINT
-  if (k === 'raison') return `+${pc(P.pouvoir * n)} aux pouvoirs et au bâton, +${P.influx * n} d’influx`
+  if (k === 'raison') return `+${pc(P.pouvoir * n)} aux pouvoirs et au bâton, +${P.influx * n}\u00a0d’influx`
   if (k === 'instinct') return `+${pc(P.arme * n)} à la lame et à l’arbalète, parade +${pc(P.parade * n)}, esquive −${pc(P.esquive * n)} d’influx`
   return `+${pc(P.vie * n)} de vie, sève +${pc(P.soin * n)}, lectures +${pc(P.lecture * n)} d’expérience`
 }

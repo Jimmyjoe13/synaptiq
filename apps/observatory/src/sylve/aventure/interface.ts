@@ -10,7 +10,8 @@ import { apport, BUTIN, LEGENDAIRES, NB_LEGENDAIRES, NB_RELIQUES, PIECE_MAX, por
 import { ARMES, ORDRE_ARMES } from './regles.ts'
 import type { Element, Equipement, Fusion, General, GenreQuete, Legendaire, Quete, QueteActive, TypeArme, Visee } from './types.ts'
 import { numeroChapitre } from './histoire.ts'
-import { apportAttribut, ATTRIBUTS, ATTRIBUT_MAX, ORDRE_ATTRIBUTS, PALIERS, paliersLibres, pointsLibres, TALENTS, type Attribut, type Attributs, type Choisis, type Palier } from './talents.ts'
+import { CLASSES, ORDRE_CLASSES, SEVE_BLANCHE, type Classe } from './classes.ts'
+import { apportAttribut, ATTRIBUTS, ATTRIBUT_MAX, ORDRE_ATTRIBUTS, PALIERS, paliersLibres, pointsLibres, TALENTS, totaux, type Attribut, type Attributs, type Choisis, type Palier } from './talents.ts'
 
 const OR = '#ffd36a'
 const GENRES: Record<GenreQuete, [string, string]> = {
@@ -66,6 +67,9 @@ export interface Carnet {
   attributs: Attributs
   talents: Choisis
   niveau: number
+  classe: Classe | null
+  seves: number
+  prendreClasse(k: Classe): void
   placer(k: Attribut): void
   apprendre(p: Palier, k: Attribut): void
 }
@@ -433,14 +437,44 @@ export class InterfaceAventure {
     ab.addEventListener('click', () => { if (ab.dataset.sur) c.abandonner(q.id); else { ab.dataset.sur = '1'; ab.textContent = 'Confirmer l’abandon' } })
   }
 
-  private reste(c: Carnet) { return pointsLibres(c.attributs, c.niveau) + paliersLibres(c.talents, c.niveau).length }
-  /** Points à gauche, talents à droite. Un choix se défait seulement auprès d'une Voix, gratuitement. */
+  private reste(c: Carnet) { return pointsLibres(c.attributs, c.niveau) + paliersLibres(c.talents, c.niveau).length + (c.classe ? 0 : 1) }
+  /** Un choix qui engage se confirme par un second appui sur le même bouton. */
+  private confirmer(z: HTMLElement, choix: string, dit: string, agir: (b: HTMLButtonElement) => void) {
+    z.querySelectorAll<HTMLButtonElement>(choix).forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.sur) { agir(b); return }
+      z.querySelectorAll<HTMLButtonElement>('[data-sur]').forEach(x => { x.querySelector('small')!.textContent = x.dataset.sur!; delete x.dataset.sur })
+      const s = b.querySelector('small')!
+      b.dataset.sur = s.textContent!
+      s.textContent = dit
+    }))
+  }
+  /** Les quatre classes : premier choix, ou changement en buvant une Sève blanche. */
+  private pageClasses(z: HTMLElement, c: Carnet) {
+    const innes = (k: Classe) => ORDRE_ATTRIBUTS.filter(a => CLASSES[k].innes[a]).map(a => `${ATTRIBUTS[a].nom} +${CLASSES[k].innes[a]}`).join(', ')
+    z.innerHTML = `<div class="sa-pieces sa-talents sa-classes"><p>${c.classe
+      ? `<strong>Boire une ${SEVE_BLANCHE.nom}</strong> Vous changez de classe. Tous vos points et tous vos talents vous sont rendus, à replacer.`
+      : '<strong>Choisissez votre classe</strong> Ce choix vaut pour toute la partie. Seule une Sève blanche, très rare, permet d’en changer.'}</p>
+      <ul>${ORDRE_CLASSES.map(k => { const C = CLASSES[k]; return `<li><button type="button" data-k="${C.principal}" data-classe="${k}" aria-pressed="${c.classe === k}"${c.classe === k ? ' disabled' : ''}><small>${c.classe === k ? 'Votre classe' : C.affinite}</small><strong>${C.nom}</strong><span>${C.dit}.</span><span><b>${innes(k)}</b></span><span><b>${C.trait}</b> : ${C.effet}</span></button></li>` }).join('')}</ul>
+      ${c.classe ? '<div class="sy-actions"><button type="button" data-retour>Garder ma classe</button></div>' : ''}</div>`
+    const fini = () => {
+      this.pageTalents(z, c)
+      z.scrollTop = 0
+      z.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      this.hud.racine.querySelector('[data-onglet="talents"]')?.classList.toggle('sa-attend', this.reste(c) > 0)
+    }
+    this.confirmer(z, '[data-classe]', c.classe ? 'Appuyez encore pour boire la sève' : 'Appuyez encore pour choisir', b => { c.prendreClasse(b.dataset.classe as Classe); fini() })
+    z.querySelector('[data-retour]')?.addEventListener('click', fini)
+  }
+  /** Points à gauche, talents à droite. Les points et talents se défont auprès d'une Voix, la classe seulement avec une Sève blanche. */
   private pageTalents(z: HTMLElement, c: Carnet) {
-    const libres = pointsLibres(c.attributs, c.niveau)
-    z.innerHTML = `<div class="sa-facultes"><p class="sa-reste">${libres ? `<strong>${pluriel(libres, 'point')} à placer</strong>` : 'Un point à placer à chaque niveau.'}</p>
-      <ul>${ORDRE_ATTRIBUTS.map(k => { const n = c.attributs[k], A = ATTRIBUTS[k]; return `<li data-k="${k}"><div><strong>${A.nom}<b>${n}</b></strong><small>${A.dit}</small><i class="sa-jauge" role="img" aria-label="${n} sur ${ATTRIBUT_MAX}" style="--v:${(n / ATTRIBUT_MAX) * 100}%"></i><em>${n ? apportAttribut(k, n) : `Un point : ${apportAttribut(k, 1)}`}</em></div>
+    if (!c.classe) { this.pageClasses(z, c); return }
+    const libres = pointsLibres(c.attributs, c.niveau), C = CLASSES[c.classe], tout = totaux(c.attributs, c.classe)
+    z.innerHTML = `<div class="sa-facultes"><div class="sa-classe" data-k="${C.principal}"><strong>${C.nom}</strong><small>${C.affinite}. ${C.trait} : ${C.effet}</small>
+        ${c.seves ? `<button type="button" data-changer>Changer de classe<small>${SEVE_BLANCHE.nom} × ${c.seves}</small></button>` : ''}</div>
+      <p class="sa-reste">${libres ? `<strong>${pluriel(libres, 'point')} à placer</strong>` : 'Un point à placer à chaque niveau.'}</p>
+      <ul>${ORDRE_ATTRIBUTS.map(k => { const n = c.attributs[k], i = C.innes[k], A = ATTRIBUTS[k]; return `<li data-k="${k}"><div><strong>${A.nom}<b>${n}${i ? ` +${i}` : ''}</b></strong><small>${A.dit}</small><i class="sa-jauge" role="img" aria-label="${n} sur ${ATTRIBUT_MAX}${i ? `, et ${i} de votre classe` : ''}" style="--v:${(n / ATTRIBUT_MAX) * 100}%"></i><em>${tout[k] ? apportAttribut(k, tout[k]) : `Un point : ${apportAttribut(k, 1)}`}</em></div>
         <button type="button" data-point="${k}" aria-label="Placer un point en ${A.nom}"${libres && n < ATTRIBUT_MAX ? '' : ' disabled'}>+</button></li>` }).join('')}</ul>
-      <p>Une Voix peut tout redistribuer, gratuitement.</p></div>
+      <p>Une Voix peut redistribuer points et talents, gratuitement.</p></div>
       <div class="sa-pieces sa-talents">${PALIERS.map(p => { const pris = c.talents[p], ouvert = p <= c.niveau; return `<section class="${ouvert ? '' : 'ferme'}"><h3>Niveau ${p}${ouvert && !pris ? ' : choisissez un talent' : ''}</h3><ul>${ORDRE_ATTRIBUTS.map(k => { const T = TALENTS[p][k]; return `<li><button type="button" data-k="${k}" data-talent="${p}" aria-pressed="${pris === k}"${ouvert && !pris ? '' : ' disabled'}><small>${ATTRIBUTS[k].nom}</small><strong>${esc(T.nom)}</strong><span>${esc(T.effet)}</span></button></li>` }).join('')}</ul></section>` }).join('')}</div>`
     // la page se redessine sur place : même défilement, et le clavier reste où il était
     const refaire = (cible: string) => {
@@ -449,21 +483,12 @@ export class InterfaceAventure {
       z.querySelector('.sa-talents')!.scrollTop = haut
       z.scrollTop = page
       const b = z.querySelector<HTMLButtonElement>(cible)
-      ;(b && !b.disabled ? b : z.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? this.hud.racine.querySelector<HTMLElement>('[data-onglet="talents"]'))?.focus({ preventScroll: true })
+      ;(b && !b.disabled ? b : z.querySelector<HTMLButtonElement>('[data-point]:not(:disabled), [data-talent]:not(:disabled)') ?? this.hud.racine.querySelector<HTMLElement>('[data-onglet="talents"]'))?.focus({ preventScroll: true })
       this.hud.racine.querySelector('[data-onglet="talents"]')?.classList.toggle('sa-attend', this.reste(c) > 0)
     }
+    z.querySelector('[data-changer]')?.addEventListener('click', () => { this.pageClasses(z, c); z.querySelector<HTMLElement>('[data-retour]')?.focus({ preventScroll: true }) })
     z.querySelectorAll<HTMLButtonElement>('[data-point]').forEach(b => b.addEventListener('click', () => { c.placer(b.dataset.point as Attribut); refaire(`[data-point="${b.dataset.point}"]`) }))
-    z.querySelectorAll<HTMLButtonElement>('[data-talent]').forEach(b => b.addEventListener('click', () => {
-      // deux appuis : un talent ne se change plus sans retourner voir une Voix
-      if (!b.dataset.sur) {
-        z.querySelectorAll<HTMLButtonElement>('[data-sur]').forEach(x => { delete x.dataset.sur; x.querySelector('small')!.textContent = ATTRIBUTS[x.dataset.k as Attribut].nom })
-        b.dataset.sur = '1'
-        b.querySelector('small')!.textContent = 'Appuyez encore pour choisir'
-        return
-      }
-      c.apprendre(+b.dataset.talent! as Palier, b.dataset.k as Attribut)
-      refaire(`[data-talent="${b.dataset.talent}"][data-k="${b.dataset.k}"]`)
-    }))
+    this.confirmer(z, '[data-talent]', 'Appuyez encore pour choisir', b => { c.apprendre(+b.dataset.talent! as Palier, b.dataset.k as Attribut); refaire(`[data-talent="${b.dataset.talent}"][data-k="${b.dataset.k}"]`) })
   }
 
   /** Pièces légendaires : ce que l'on porte à gauche, ce que l'on possède à droite. Une pièce inconnue dit seulement qui la porte. */

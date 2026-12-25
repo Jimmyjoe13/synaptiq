@@ -22,7 +22,7 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Validation** : 524 tests unitaires, 98 tests du jeu, ruff, mypy, typage et builds sur une copie propre. Tests d'intégration non relancés (Docker arrêté).
 - **Lore** : note détaillée des lots 2 à 6 introuvable. [Proposition pour Le Fossoyeur](docs/aventure-chapitre-7.md) validée.
 - **Chapitre 7** : veille des trois stèles, souvenir et main gauche. 106 tests, builds et parcours dans Chrome local. Corrige aussi la main droite du chapitre 4, presque noire et mal orientée, et le numéro de chapitre du carnet, toujours affiché « I ».
-- **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 114 tests.
+- **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, quatre classes et Sève blanche pour en changer, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 121 tests.
 - **Suite** : surveiller Postgres quelques jours, montrer le lot 1 à Jimmy, puis lot 2 (butin et inventaire).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle

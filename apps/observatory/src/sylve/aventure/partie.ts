@@ -1,6 +1,7 @@
 /* Sauvegarde de l'aventure : uniquement dans ce navigateur, jamais écrite dans SynaptiQ (ADR-010).
    Module pur : le stockage lui est passé, ce qui permet de le tester et d'importer une partie. */
 import { nombre, objet, table, textes } from '../valider.ts'
+import { CLASSES, type Classe } from './classes.ts'
 import { DONS, GENERAUX, type Places } from './generaux.ts'
 import { LEGENDAIRES, NB_RELIQUES, PIECE_MAX, type Pieces } from './legendaires.ts'
 import { ARMES, HERAUT, SEVE, niveauDe } from './regles.ts'
@@ -41,6 +42,8 @@ export interface DonneesPartie {
   duels: number // hérauts vaincus en tout
   attributs: Attributs // points placés dans chaque faculté
   talents: Choisis // talent choisi à chaque palier
+  classe: Classe | null // choisie une fois ; seule une Sève blanche permet d'en changer
+  mues: number // Sèves blanches déjà bues
   scenes: string[] // cinématiques déjà vues : elles ne se relancent pas seules
   sons: { effets: number; ambiance: number }
 }
@@ -121,6 +124,8 @@ export function lirePartie(brut: unknown): DonneesPartie {
     duels: entier(d.duels),
     attributs: lireAttributs(objet(d.attributs), niveau),
     talents: lireTalents(objet(d.talents), niveau),
+    classe: connu(CLASSES, d.classe) ? d.classe : null,
+    mues: entier(d.mues),
     scenes: [...new Set(textes(d.scenes))],
     sons: { effets: nombre(s.effets, 0.6, 0, 1), ambiance: nombre(s.ambiance, 0.45, 0, 1) },
   }
