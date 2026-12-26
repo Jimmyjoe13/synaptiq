@@ -1,11 +1,18 @@
 /* Progression du joueur : uniquement dans ce navigateur, jamais écrite dans SynaptiQ (ADR-010). */
-import { nombre, objet, table, textes } from './valider'
+import { nomPropre } from './tenue.ts'
+import { nombre, objet, table, textes } from './valider.ts'
 
 const CLE = 'synaptiq-sylve:v1'
 
 export interface Apparence {
   silhouette: string
+  taille: string
+  carrure: string
   etoffe: string
+  motif: string
+  gants: string
+  bottes: string
+  teinteCape: string
   eclat: string
   masque: string
   cape: string
@@ -22,12 +29,15 @@ interface Donnees {
   dernier: string | null
   guideVu: boolean
   apparence: Apparence
+  nom: string // donné au personnage dans l'histoire ; « Mike » par défaut
+  montrer: boolean // en Aventure, l'équipement porté se voit
   reglages: Reglages
 }
 
 const DEFAUT: Donnees = {
   eveilles: {}, lus: {}, zones: {}, glisses: 0, dernier: null, guideVu: false,
-  apparence: { silhouette: 'rodeur', etoffe: 'nuit', eclat: 'sarcelle', masque: 'hibou', cape: 'neurone', trainee: 'pollen', compagnon: 'luciole' },
+  nom: 'Mike', montrer: true,
+  apparence: { silhouette: 'rodeur', taille: 'moyenne', carrure: 'normale', etoffe: 'nuit', motif: 'uni', gants: 'accord', bottes: 'accord', teinteCape: 'accord', eclat: 'sarcelle', masque: 'hibou', cape: 'neurone', trainee: 'pollen', compagnon: 'luciole' },
   reglages: { sensibilite: 1, inverserY: false, qualite: 'auto' },
 }
 
@@ -36,13 +46,27 @@ export interface Totaux { graines: number; lus: number; zones: number; cerveaux:
 /** Une option d'apparence, éventuellement à mériter. */
 export interface Choix { id: string; nom: string; couleur?: string; exige?: [keyof Totaux, number] }
 
+const TEINTES: Choix[] = [
+  { id: 'nuit', nom: 'Nuit', couleur: '#26365c' }, { id: 'mousse', nom: 'Mousse', couleur: '#24503f' }, { id: 'ecorce', nom: 'Écorce', couleur: '#5a3c2c' },
+  { id: 'prune', nom: 'Prune', couleur: '#4c2a5e' }, { id: 'cendre', nom: 'Cendre', couleur: '#59616f' }, { id: 'braise', nom: 'Braise', couleur: '#742b2b', exige: ['zones', 5] },
+  { id: 'ivoire', nom: 'Ivoire', couleur: '#b9b3a2', exige: ['graines', 25] }]
+/** Teinte d'une pièce à part ; `accord` suit la tunique. */
+export const ACCORD = 'accord'
+const PIECE: Choix[] = [{ id: ACCORD, nom: 'Comme la tunique', couleur: 'var(--accord)' }, ...TEINTES.map(({ id, nom, couleur }) => ({ id, nom, couleur })),
+  { id: 'encre', nom: 'Encre', couleur: '#14161f' }, { id: 'ocre', nom: 'Ocre', couleur: '#8a6326' }, { id: 'lagon', nom: 'Lagon', couleur: '#1f6272' }]
+  // une teinte à mériter se mérite aussi pièce par pièce
+  .map(c => ({ ...c, exige: TEINTES.find(t => t.id === c.id)?.exige }))
+
 export const CATALOGUE: Record<keyof Apparence, { titre: string; choix: Choix[] }> = {
   silhouette: { titre: 'Silhouette', choix: [
     { id: 'rodeur', nom: 'Rôdeur' }, { id: 'mage', nom: 'Mage' }, { id: 'gardien', nom: 'Gardien' }, { id: 'nomade', nom: 'Nomade' }] },
-  etoffe: { titre: 'Étoffe', choix: [
-    { id: 'nuit', nom: 'Nuit', couleur: '#26365c' }, { id: 'mousse', nom: 'Mousse', couleur: '#24503f' }, { id: 'ecorce', nom: 'Écorce', couleur: '#5a3c2c' },
-    { id: 'prune', nom: 'Prune', couleur: '#4c2a5e' }, { id: 'cendre', nom: 'Cendre', couleur: '#59616f' }, { id: 'braise', nom: 'Braise', couleur: '#742b2b', exige: ['zones', 5] },
-    { id: 'ivoire', nom: 'Ivoire', couleur: '#b9b3a2', exige: ['graines', 25] }] },
+  taille: { titre: 'Taille', choix: [{ id: 'petite', nom: 'Petite' }, { id: 'moyenne', nom: 'Moyenne' }, { id: 'grande', nom: 'Grande' }] },
+  carrure: { titre: 'Carrure', choix: [{ id: 'fine', nom: 'Fine' }, { id: 'normale', nom: 'Normale' }, { id: 'large', nom: 'Large' }] },
+  etoffe: { titre: 'Tunique', choix: TEINTES },
+  motif: { titre: 'Motif de la tunique', choix: [{ id: 'uni', nom: 'Uni' }, { id: 'galons', nom: 'Galons' }, { id: 'losanges', nom: 'Losanges' }, { id: 'nervures', nom: 'Nervures' }] },
+  gants: { titre: 'Gants', choix: PIECE },
+  bottes: { titre: 'Bottes', choix: PIECE },
+  teinteCape: { titre: 'Cape', choix: PIECE },
   eclat: { titre: 'Éclat', choix: [
     { id: 'sarcelle', nom: 'Sarcelle', couleur: '#38e8ff' }, { id: 'ambre', nom: 'Ambre', couleur: '#ffb84d' }, { id: 'lilas', nom: 'Lilas', couleur: '#b78bff' },
     { id: 'jade', nom: 'Jade', couleur: '#4dffa6' }, { id: 'corail', nom: 'Corail', couleur: '#ff7a6b' }, { id: 'lune', nom: 'Lune', couleur: '#dfe9ff', exige: ['lus', 20] },
@@ -50,7 +74,7 @@ export const CATALOGUE: Record<keyof Apparence, { titre: string; choix: Choix[] 
   masque: { titre: 'Masque', choix: [
     { id: 'hibou', nom: 'Hibou' }, { id: 'cerf', nom: 'Cerf' }, { id: 'lune', nom: 'Croissant' }, { id: 'renard', nom: 'Renard', exige: ['graines', 5] },
     { id: 'couronne', nom: 'Couronne', exige: ['graines', 60] }] },
-  cape: { titre: 'Cape', choix: [
+  cape: { titre: 'Motif de la cape', choix: [
     { id: 'unie', nom: 'Unie' }, { id: 'neurone', nom: 'Neurone' }, { id: 'sillons', nom: 'Sillons' }, { id: 'constellation', nom: 'Constellation', exige: ['cerveaux', 3] },
     { id: 'influx', nom: 'Influx', exige: ['glisses', 30] }] },
   trainee: { titre: 'Traînée', choix: [
@@ -91,6 +115,8 @@ export class Progression {
       dernier: typeof lu.dernier === 'string' ? lu.dernier : null,
       guideVu: lu.guideVu === true,
       apparence,
+      nom: nomPropre(lu.nom),
+      montrer: lu.montrer !== false,
       reglages: {
         sensibilite: nombre(rg.sensibilite, D.sensibilite, 0.3, 2.2),
         inverserY: rg.inverserY === true,
@@ -128,7 +154,7 @@ export class Progression {
   /** Options qui viennent de se débloquer entre deux états. */
   nouveautes(avant: Totaux): string[] {
     const t = this.totaux(), l: string[] = []
-    for (const { titre, choix } of Object.values(CATALOGUE)) for (const c of choix) if (c.exige && !this.ouvert(c, avant) && this.ouvert(c, t)) l.push(`${titre} « ${c.nom} »`)
+    for (const [k, { titre, choix }] of Object.entries(CATALOGUE)) if (choix !== PIECE || k === 'gants') for (const c of choix) if (c.exige && !this.ouvert(c, avant) && this.ouvert(c, t)) l.push(choix === PIECE ? `Gants, bottes et cape « ${c.nom} »` : `${titre} « ${c.nom} »`)
     return l
   }
 }

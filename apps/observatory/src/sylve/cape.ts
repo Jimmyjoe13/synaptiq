@@ -28,7 +28,8 @@ export class Cape {
   private cotes = new Float32Array(C * 2) // côté du corps où chaque colonne doit pendre
   private drape = new Float32Array(C * L * 3) // pose au repos, recalculée à chaque image
 
-  constructor(u: UniformesMonde) {
+  /** @param e échelle du corps @param dechiree ourlet en lambeaux */
+  constructor(u: UniformesMonde, private e = 1, dechiree = false) {
     for (let i = 0; i < C; i++) this.attaches.push(new THREE.Vector3())
     this.placer(0)
     const uv: number[] = [], idx: number[] = []
@@ -37,8 +38,8 @@ export class Cape {
       const k = j * C + i
       if (i < C - 1 && j < L - 1) idx.push(k, k + C, k + 1, k + 1, k + C, k + C + 1)
       // la cape s'évase vers le bas
-      const large = this.attaches[0].distanceTo(this.attaches[1]) * (1 + 2.1 * Math.pow(j / (L - 1), 0.55))
-      const h = LONG / (L - 1)
+      const large = e * this.attaches[0].distanceTo(this.attaches[1]) * (1 + 2.1 * Math.pow(j / (L - 1), 0.55))
+      const h = (LONG * e) / (L - 1)
       const serre = large * 0.6, d0 = Math.hypot(large, h), d1 = Math.hypot(serre, h)
       if (i < C - 1) this.repos.push([k, k + 1, large, serre])
       if (j < L - 1) this.repos.push([k, k + C, h, h])
@@ -51,16 +52,21 @@ export class Cape {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     g.setIndex(idx)
     const m = new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
-      uniforms: { ...u, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uMotif: { value: 1 } },
+      side: THREE.DoubleSide, defines: dechiree ? { DECHIREE: '' } : {},
+      uniforms: { ...u, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uMotif: { value: 1 }, uDiss: { value: 0 } },
       vertexShader: 'varying vec3 vMonde, vN; varying vec2 vUv; void main() { vMonde = position; vN = normal; vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */`
         ${GLSL_MONDE}
-        uniform vec3 uEtoffe, uEclat; uniform float uMotif;
+        uniform vec3 uEtoffe, uEclat; uniform float uMotif, uDiss;
         varying vec3 vMonde, vN; varying vec2 vUv;
         float trait(float d, float l) { return smoothstep(l, l * 0.35, abs(d)); }
         float segment(vec2 p, vec2 a, vec2 b) { vec2 k = b - a; return length(p - a - k * clamp(dot(p - a, k) / dot(k, k), 0.0, 1.0)); }
         void main() {
+          #ifdef DECHIREE
+            // lambeaux : le bas se défait en pointes, puis tout s'effiloche quand le porteur tombe
+            float lam = 0.55 * abs(fract(vUv.x * 6.0 + 0.2) - 0.5) + 0.5 * bruitSol(vec2(vUv.x * 46.0, vUv.y * 9.0)) * vUv.y;
+            if (vUv.y > 1.0 - lam * 0.62 || bruitSol(vUv * vec2(30.0, 26.0)) < uDiss * 1.15 - 0.06) discard;
+          #endif
           vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN);
           if (dot(n, v) < 0.0) n = -n;
           float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0), t = 0.0;
@@ -86,7 +92,7 @@ export class Cape {
           // liseré lumineux, plus vif à l'ourlet
           float bord = smoothstep(0.035, 0.012, min(vUv.x, 1.0 - vUv.x)) * 0.5 + smoothstep(0.965, 0.988, vUv.y);
           vec3 tissu = uEtoffe * (0.34 + 0.18 * bruitSol(vUv * vec2(60.0, 70.0))) * (1.0 - 0.35 * vUv.y);
-          vec3 c = tissu * (eclairer(n) + appoint(n, v)) * 0.55 + uEclat * fr * 0.06;
+          vec3 c = tissu * (eclairer(n) + appoint(n, v) + lueurBraise(vMonde, n) * 1.5) * 0.55 + uEclat * fr * 0.06;
           c += uEclat * (t * 0.62 + bord * 0.6) * (0.85 + 0.15 * sin(uTemps * 1.8));
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
@@ -100,6 +106,15 @@ export class Cape {
     u.uEtoffe.value.copy(etoffe)
     u.uEclat.value.copy(eclat)
     u.uMotif.value = MOTIFS.indexOf(motif)
+  }
+
+  /** Taille du porteur : les longueurs du tissu suivent. */
+  tailler(e: number) {
+    if (e === this.e) return
+    const k = e / this.e
+    for (const r of this.repos) { r[2] *= k; r[3] *= k }
+    this.e = e
+    this.reposer()
   }
 
   /** Ligne d'attache : un arc autour des épaules, ouvert devant. `degage` (0 à 1) ramène le bord droit vers la colonne :
@@ -130,7 +145,7 @@ export class Cape {
       t.x *= 1 + 1.77 * Math.pow(j / (L - 1), 0.55)
       t.z *= 1 + Math.min(1, j / 3)
       t.applyMatrix4(buste.matrixWorld)
-      t.y -= (j * LONG * 0.93) / (L - 1)
+      t.y -= (j * LONG * this.e * 0.93) / (L - 1)
       t.toArray(this.drape, (j * C + i) * 3)
     }
     if (this.neuf) {
@@ -151,7 +166,7 @@ export class Cape {
     const long2 = axe.lengthSq()
     const e0 = new THREE.Vector3(0, 0.06, 0).applyMatrix4(buste.matrixWorld) // milieu des épaules
     // pente du sol dans le dos : le tissu glisse dessus au lieu d'être soulevé tout droit
-    const bx = a.x + dos.x * 0.5, bz = a.z + dos.z * 0.5
+    const ech = this.e, bx = a.x + dos.x * 0.5 * ech, bz = a.z + dos.z * 0.5 * ech
     const gx = (sol(bx + 0.4, bz) - sol(bx - 0.4, bz)) / 0.8, gz = (sol(bx, bz + 0.4) - sol(bx, bz - 0.4)) / 0.8, g2 = 1 + gx * gx + gz * gz
 
     for (let i = 0; i < C; i++) {
@@ -203,7 +218,7 @@ export class Cape {
         q[i] = x; q[i + 1] = y; q[i + 2] = z
         // après une pirouette ou un vol plané, la cape peut rester enroulée ou pliée : chaque pan est ramené de son côté du corps
         const hx = this.cotes[(k % C) * 2], hz = this.cotes[(k % C) * 2 + 1]
-        if ((p[i] - a.x) * hx + (p[i + 2] - a.z) * hz < 0.12) { p[i] += hx * rappel; p[i + 2] += hz * rappel }
+        if ((p[i] - a.x) * hx + (p[i + 2] - a.z) * hz < 0.12 * ech) { p[i] += hx * rappel; p[i + 2] += hz * rappel }
         for (let c = i; c < i + 3; c++) { const d = (drape[c] - p[c]) * lisse; p[c] += d; q[c] += d } // sans élan : un glissement, pas un ressort
       }
       for (let i = 0; i < C; i++) t.copy(this.attaches[i]).applyMatrix4(buste.matrixWorld).toArray(p, i * 3)
@@ -225,10 +240,10 @@ export class Cape {
           // capsule du corps
           const u = Math.min(1, Math.max(0, ((p[i] - a.x) * axe.x + (p[i + 1] - a.y) * axe.y + (p[i + 2] - a.z) * axe.z) / long2))
           const cx = a.x + axe.x * u, cy = a.y + axe.y * u, cz = a.z + axe.z * u
-          const dx = p[i] - cx, dy = p[i + 1] - cy, dz = p[i + 2] - cz, d = Math.hypot(dx, dy, dz) || 1e-5, R = 0.37
-          const sx = p[i] - e0.x, sy = p[i + 1] - e0.y, sz = p[i + 2] - e0.z, w = Math.min(0.3, Math.max(-0.3, sx * droite.x + sy * droite.y + sz * droite.z))
+          const dx = p[i] - cx, dy = p[i + 1] - cy, dz = p[i + 2] - cz, d = Math.hypot(dx, dy, dz) || 1e-5, R = 0.37 * ech
+          const sx = p[i] - e0.x, sy = p[i + 1] - e0.y, sz = p[i + 2] - e0.z, w = Math.min(0.3 * ech, Math.max(-0.3 * ech, sx * droite.x + sy * droite.y + sz * droite.z)), tour = 0.21 * ech
           const ex = sx - droite.x * w, ey = sy - droite.y * w, ez = sz - droite.z * w, f = Math.hypot(ex, ey, ez) || 1e-5
-          if (f < 0.21) { const g = 0.21 / f - 1; p[i] += ex * g; p[i + 1] += ey * g; p[i + 2] += ez * g }
+          if (f < tour) { const g = tour / f - 1; p[i] += ex * g; p[i + 1] += ey * g; p[i + 2] += ez * g }
           if (d < R) { p[i] = cx + (dx / d) * R; p[i + 1] = cy + (dy / d) * R; p[i + 2] = cz + (dz / d) * R }
         }
       }

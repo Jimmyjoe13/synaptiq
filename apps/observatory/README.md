@@ -8,7 +8,9 @@ Frontend **lecture seule** des cerveaux SynaptiQ (Three.js + Vite + TypeScript),
   nuit. Chaque plante est un souvenir, chaque filament une intrication, chaque portail un autre agent.
 
 Première version déployée le **02/12/2026**, refonte graphique et Sylve le **15/12/2026**, mode Aventure (quêtes et combat)
-le **17/12/2026**.
+le **17/12/2026**. Le front Oracle du **18/12/2026** (`0f5f9ff`) incluait les six premiers chapitres ; celui du **25/12/2026** (`7485cac`) ajoute Le Fossoyeur et le [jeu de rôle](../../docs/aventure-jeu-de-role.md). Voir le [plan Aventure](../../docs/aventure-plan.md) pour les validations et la prochaine rencontre.
+
+En Aventure, les Hérauts de Higgs peuvent lâcher de l’équipement, y compris légendaire. Ramasser avec **E** puis ouvrir le carnet pour équiper. Aucun équipement n’est garanti au prologue.
 
 ## Accès
 
@@ -80,7 +82,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | `monde.ts` · `terrain.ts` · `formes.ts` | plantation des souvenirs, relief et textures de sol cuites, géométries générées |
 | `commun.ts` · `matieres.ts` · `bruit.ts` | lumière et brume partagées, texture de replis, hasard reproductible |
 | `explorateur.ts` · `cape.ts` · `compagnon.ts` | personnage, masques, tissu simulé, créature guide |
-| `commandes.ts` · `hud.ts` · `progression.ts` | clavier, souris, manette, tactile ; interface ; déblocages |
+| `commandes.ts` · `hud.ts` · `progression.ts` · `tenue.ts` | clavier, souris, manette, tactile ; interface ; déblocages ; personnalisation |
 | `index.ts` | point d'entrée, chargé à la demande par `main.ts` |
 
 ### Mode Aventure (`#sylve=<agent>&mode=aventure`)
@@ -106,7 +108,7 @@ centre (le tronc cérébral et les portails), puis en couronne Décisions, Alert
 | Fichier de `src/sylve/aventure/` | Rôle |
 | :--- | :--- |
 | `aventure.ts` | chef d'orchestre : relie quêtes, Voix, repères, expérience et combat au monde exploré |
-| `quetes.ts` · `nids.ts` · `regles.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
+| `quetes.ts` · `chroniques.ts` · `nids.ts` · `regles.ts` · `talents.ts` · `classes.ts` · `objets.ts` · `role.ts` · `partie.ts` | modules purs : quêtes, placement des créatures, équilibrage, sauvegarde (testés par `npm test`) |
 | `combat.ts` · `projectiles.ts` · `armes.ts` | frappes, esquive, verrouillage, tirs, modèles et sillages |
 | `creatures.ts` · `creatures-formes.ts` | comportement et rendu des quatre espèces, signaux au sol |
 | `voix.ts` · `reperes.ts` · `interface.ts` · `accueil.ts` | personnage qui confie les quêtes, colonnes de lumière, interface, écran d'entrée |

@@ -5,7 +5,7 @@ import { Rubans, type Arc } from '../rendu/synapses'
 import { Alea, borner, lisse, melange } from './bruit'
 import { LUNE, matVie, Semis, GLSL_MONDE, type UniformesMonde } from './commun'
 import { arbre, arche, colonne, graine, monolithe, PLANTES, portail, roche } from './formes'
-import { BIOMES, CENTRE, COURONNE, NIVEAU_EAU, Terrain } from './terrain'
+import { BIOMES, CENTRE, COURONNE, NIVEAU_EAU, Terrain, type Arene } from './terrain'
 
 export interface Souvenir {
   i: number
@@ -52,11 +52,11 @@ export class Monde {
   private champ = new THREE.Frustum()
   private tour = 0
 
-  constructor(readonly agent: string, graph: BrainGraph, voisins: Voisin[], private u: UniformesMonde, eveilles: Set<string>, lus: Set<string>, densite: number) {
+  constructor(readonly agent: string, graph: BrainGraph, voisins: Voisin[], private u: UniformesMonde, eveilles: Set<string>, lus: Set<string>, densite: number, arene: Arene | null = null) {
     this.alea = new Alea(agent)
     const comptes: Record<string, number> = {}
     for (const n of graph.nodes) comptes[this.compartiment(n)] = (comptes[this.compartiment(n)] ?? 0) + 1
-    this.terrain = new Terrain(comptes, graph.nodes.length, this.alea, u)
+    this.terrain = new Terrain(comptes, graph.nodes.length, this.alea, u, arene)
     this.scene.add(this.terrain.groupe)
     const cap = Math.atan2(LUNE.x, LUNE.z), r = Math.max(8.5, this.terrain.rayonCentre * 0.34)
     this.depart = { x: -Math.sin(cap - 0.28) * r, z: -Math.cos(cap - 0.28) * r, cap }
@@ -99,7 +99,15 @@ export class Monde {
   obstacle(x: number, z: number, r: number) {
     const k = this.cle(x, z)
     if (!this.obstacles.has(k)) this.obstacles.set(k, [])
-    this.obstacles.get(k)!.push({ x, z, r })
+    const liste = this.obstacles.get(k)!
+    const obstacle = { x, z, r }
+    liste.push(obstacle)
+    // Les décors temporaires ne retirent que leur propre collision.
+    return () => {
+      const index = liste.indexOf(obstacle)
+      if (index >= 0) liste.splice(index, 1)
+      if (!liste.length && this.obstacles.get(k) === liste) this.obstacles.delete(k)
+    }
   }
   private *autour<T>(g: Map<string, T[]>, x: number, z: number, n = 1): Generator<T> {
     const a = Math.floor(x / 8), b = Math.floor(z / 8)
@@ -240,7 +248,7 @@ export class Monde {
     const degage = (x: number, z: number) => {
       for (const p of this.portails) if (Math.hypot(p.x - x, p.z - z) < 4.5) return false
       for (const o of this.autour(this.obstacles, x, z)) if (Math.hypot(o.x - x, o.z - z) < o.r + 1.2) return false
-      return Math.hypot(x - t.lave.x, z - t.lave.z) > t.lave.r + 3 && Math.hypot(x, z) > 5
+      return Math.hypot(x - t.lave.x, z - t.lave.z) > t.vide + (t.arene ? 1 : 3) && Math.hypot(x, z) > 5
     }
     for (const [comp, ids] of parBiome) {
       ids.sort((a, b) => graph.nodes[a].ts.localeCompare(graph.nodes[b].ts)) // du plus ancien au plus récent
@@ -269,6 +277,9 @@ export class Monde {
           const bon = t.hauteur(x, z) > NIVEAU_EAU + 0.15 && degage(x, z) && t.raideur(x, z) < 0.55 + essai * 0.012
           if (bon && libre(x, z, 3.4 - essai * 0.04) && (essai > 40 || t.biome(x, z) === comp)) break
         }
+        // aucune place trouvée : jamais dans l'arène, quitte à serrer les rangs sur son pourtour
+        const dl = Math.hypot(x - t.lave.x, z - t.lave.z)
+        if (t.arene && dl < t.vide + 1) { const f = (t.vide + 1.5 + (rang % 5)) / Math.max(dl, 0.1); x = t.lave.x + (x - t.lave.x) * f; z = t.lave.z + (z - t.lave.z) * f }
         pos[id] = [x, z]
         const k = this.cle(x, z)
         if (!occupe.has(k)) occupe.set(k, [])
@@ -359,7 +370,7 @@ export class Monde {
     for (let i = 0; i < n * 1.5; i++) {
       const r = Math.sqrt(this.alea.suivant()) * (t.limite + 8), a = this.alea.suivant() * Math.PI * 2
       const x = Math.cos(a) * r, z = Math.sin(a) * r, h = t.hauteur(x, z), b = t.biome(x, z)
-      if (h < NIVEAU_EAU + 0.1 || Math.hypot(x - t.lave.x, z - t.lave.z) < t.lave.r + 4 || r < 9) continue
+      if (h < NIVEAU_EAU + 0.1 || Math.hypot(x - t.lave.x, z - t.lave.z) < t.vide + (t.arene ? 1 : 4) || r < 9) continue
       const bois = this.alea.suivant() < (DENSITE[b] ?? 0.5) * 0.36
       if (bois && t.raideur(x, z) > 0.8) continue // rien ne pousse droit sur une paroi
       if (!bois && this.alea.suivant() > 0.16) continue

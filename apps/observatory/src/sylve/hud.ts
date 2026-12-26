@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { REGIONS, regionColor, type MemoryDetail } from '../api'
 import type { Action, Source } from './commandes'
 import type { Monde, Souvenir } from './monde'
-import { CATALOGUE, type Apparence, type Progression, type Reglages } from './progression'
+import { nommer, nomPropre } from './tenue.ts'
+import { ACCORD, CATALOGUE, type Apparence, type Progression, type Reglages } from './progression'
 import { NIVEAU_EAU } from './terrain'
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -145,6 +146,7 @@ export class Hud {
     a.classList.remove('joue')
     void a.offsetWidth // relance l'animation
     a.classList.add('joue')
+    a.onanimationend = () => a.classList.remove('joue') // le titre passé, l'aperçu des souvenirs revient
   }
   noter(t: string) {
     const z = this.q('.sy-notes'), n = document.createElement('div')
@@ -271,16 +273,27 @@ export class Hud {
     }))
   }
 
+  /** Texte de l'histoire, au nom du personnage. */
+  nommer(t: string) { return nommer(t, this.prog.d.nom) }
+
   atelier() {
     const a = this.prog.d.apparence, t = this.prog.totaux()
-    const p = this.ouvrir('atelier', 'Atelier', (Object.keys(CATALOGUE) as (keyof Apparence)[]).map(k => `
+    const p = this.ouvrir('atelier', 'Atelier', `<fieldset class="sy-nom"><legend><label for="sy-nom">Nom</label></legend><input id="sy-nom" type="text" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(this.prog.d.nom)}">
+      <label class="sy-case"><input type="checkbox" data-montrer${this.prog.d.montrer ? ' checked' : ''}><span>Montrer l’équipement porté<small>En Aventure. Décochez pour garder vos choix ci-dessous</small></span></label></fieldset>` + (Object.keys(CATALOGUE) as (keyof Apparence)[]).map(k => `
       <fieldset><legend>${CATALOGUE[k].titre}</legend><div class="sy-choix${CATALOGUE[k].choix[0].couleur ? ' couleurs' : ''}">${CATALOGUE[k].choix.map(c => {
         const ok = this.prog.ouvert(c, t), info = ok ? c.nom : `${c.nom} : ${this.prog.condition(c)}`
         return `<button type="button" data-k="${k}" data-v="${c.id}" aria-pressed="${a[k] === c.id}" aria-label="${info}" title="${info}"${ok ? '' : ' disabled'}${c.couleur ? ` style="--c:${c.couleur}"` : ''}>${c.couleur ? '' : `<span>${c.nom}</span>${ok ? '' : `<small>${this.prog.condition(c)}</small>`}`}</button>`
-      }).join('')}</div>${CATALOGUE[k].choix[0].couleur ? CATALOGUE[k].choix.filter(c => !this.prog.ouvert(c, t)).map(c => `<small class="sy-cond">${c.nom} : ${this.prog.condition(c)}</small>`).join('') : ''}</fieldset>`).join(''))
+      }).join('')}</div>${CATALOGUE[k].choix[0].couleur && CATALOGUE[k].choix[0].id !== ACCORD ? CATALOGUE[k].choix.filter(c => !this.prog.ouvert(c, t)).map(c => `<small class="sy-cond">${c.nom} : ${this.prog.condition(c)}</small>`).join('') : ''}</fieldset>`).join(''))
+    const accorder = () => p.style.setProperty('--accord', CATALOGUE.etoffe.choix.find(c => c.id === a.etoffe)?.couleur ?? '')
+    accorder()
+    const nom = p.querySelector<HTMLInputElement>('#sy-nom')!
+    nom.addEventListener('change', () => { nom.value = this.prog.d.nom = nomPropre(nom.value); this.prog.sauver() })
+    nom.addEventListener('keydown', e => { if (e.key === 'Enter') nom.blur() })
+    p.querySelector<HTMLInputElement>('[data-montrer]')!.addEventListener('change', e => { this.prog.d.montrer = (e.target as HTMLInputElement).checked; this.prog.sauver(); this.g.apparence(a) })
     p.querySelectorAll<HTMLButtonElement>('[data-k]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.k as keyof Apparence
       a[k] = b.dataset.v!
+      if (k === 'etoffe') accorder()
       p.querySelectorAll(`[data-k="${k}"]`).forEach(o => o.setAttribute('aria-pressed', String(o === b)))
       this.prog.sauver()
       this.g.apparence(a)

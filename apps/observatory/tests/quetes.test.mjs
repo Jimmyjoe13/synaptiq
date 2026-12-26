@@ -43,7 +43,7 @@ function nids(g) {
   }
   return NIDS.get(g)
 }
-const ctx = (g, o = {}) => ({ agent: g.agent_id, graphe: g, autres: [], faites: new Set(), actives: [], eveilles: new Set(), lus: new Set(), nids: nids(g), niveau: 3, maintenant: MAINTENANT, ...o })
+const ctx = (g, o = {}) => ({ agent: g.agent_id, graphe: g, autres: [], faites: new Set(), actives: [], eveilles: new Set(), lus: new Set(), nids: nids(g), herauts: [], generaux: {}, repris: [], niveau: 3, maintenant: MAINTENANT, ...o })
 const FAITES_EVEIL = g => new Set(['eveil:gestes', `eveil:feux:${encodeURIComponent(g.agent_id)}`, ...COMPS.map(z => `eveil:zone:${encodeURIComponent(g.agent_id)}:${z}`), 'eveil:zone:test:archives'])
 /** Un voisin qui partage projets et mots avec `g` : de quoi faire naître des messagers. */
 function jumeau(g) { return { agent_id: 'voisin', nodes: g.nodes.slice(0, 60).map((n, i) => ({ ...n, id: `v-${i}`, x: n.x.replace('Le module', 'Un autre module') })), edges: [] } }

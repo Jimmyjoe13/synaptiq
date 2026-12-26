@@ -14,6 +14,34 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 
 ---
 
+## 25/12/2026 — Audit, stabilisation de Postgres, chapitre 7 et lot 1 du jeu de rôle
+
+- **Livré en production** : `init: true` sur Postgres, après sauvegarde. La base s'était réinitialisée 10 fois en décembre, très probablement à cause de sondes `pg_isready` orphelines. Coupure d'environ 22 s, 5 542 souvenirs avant et après. API de l'Observatoire : reprise après une coupure de Postgres (`facab64`) ; ancienne version gardée sur le serveur.
+- **Front livré** (`f0b2ac6`) : chapitre 7, site et mobile, et faute dans la piste du Maître d'Armes. Fichiers servis identiques au build, API non redémarrée.
+- **Committé, pas déployé** : garde-fou MCP `DELETE /mcp/`, job CI du jeu. La version mobile, en ligne depuis le 18/12, est maintenant versionnée.
+- **Validation** : 524 tests unitaires, 98 tests du jeu, ruff, mypy, typage et builds sur une copie propre. Tests d'intégration non relancés (Docker arrêté).
+- **Lore** : note détaillée des lots 2 à 6 introuvable. [Proposition pour Le Fossoyeur](docs/aventure-chapitre-7.md) validée.
+- **Chapitre 7** : veille des trois stèles, souvenir et main gauche. 106 tests, builds et parcours dans Chrome local. Corrige aussi la main droite du chapitre 4, presque noire et mal orientée, et le numéro de chapitre du carnet, toujours affiché « I ».
+- **Lot 1 du [jeu de rôle](docs/aventure-jeu-de-role.md), en local** : points, 18 talents, quatre classes et Sève blanche pour en changer, équilibrage des créatures, décors des chapitres 4 à 6 rééclairés. 121 tests.
+- **Lot 2, en local** : objets communs, rares et épiques, inventaire comparé, résine. 135 tests.
+- **Lot 3, en local** : quêtes nées des nouveaux souvenirs, chroniques avec choix, ombre et pièce unique. 147 tests.
+- **Lot 4, en local** : nom, taille, carrure, couleurs par pièce, motifs, équipement visible. 152 tests.
+- **Lot 5, en local** : origine, huit entretiens avec la Voix, penchant envers Higgs. 157 tests.
+- **Cinq lots livrés** (`7485cac`), front seul, site et mobile. Fichiers servis identiques au build, API non redémarrée. Contrôle en ligne par l’interface, au bureau et en 390 × 844 : entrée, annonce des souvenirs, atelier, carnet. Pas de partie complète en production.
+- **Affichage au téléphone, livré** (`075c8e8`, front seul) : les annonces ne recouvrent plus les bulles d’action ; sur un petit écran couché, annonces et bulles ne sortent plus de l’écran. Mesuré sur cinq tailles, de 360 × 640 à 844 × 390.
+- **26/12, livré** (`656ed11`, front seul) : sur un petit écran couché (740 × 360, 667 × 375), le niveau et les jauges ne recouvrent plus les compteurs du haut. Corrige aussi un défaut de `075c8e8` : en mode couché, la parole de la Voix passait sur les bulles d’action. Mesuré sur sept tailles, avec la plus longue parole du jeu.
+- **26/12, première CI du jeu sur GitHub** : PR n° 1 en brouillon vers `main`, à ne pas fusionner sans accord. Les quatre jobs passent (157 tests du jeu, 524 unitaires et 81 d’intégration du moteur). SonarCloud échouait sur trois points : installation sans scripts dans la CI, valeur de départ d’un `reduce`, condition inutile. Corrigés.
+- **26/12, committé, pas encore en ligne** : en Aventure, l’aperçu du souvenir proche disparaissait après chaque grand titre, jusqu’à l’ouverture d’un panneau ; il revient maintenant. Au téléphone, le grand titre passe seul, sans croiser annonces, jauges ni suivi de quête.
+- **Suite** : surveiller Postgres quelques jours, retours de jeu de Jimmy sur les cinq lots, puis conception du chapitre 8 (L’Égareur).
+
+## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle
+
+- **Livré** : fil rouge Mike–Higgs, six chapitres jouables, équipement et légendaires chez les Hérauts. [Détail et reprise](docs/aventure-plan.md).
+- **Production** : Observatoire `0f5f9ff` sur Oracle ; seul le front a changé. Prototype de La Boucle sauvegardé avant bascule. Dernier contrôle : front et API répondent, PostgreSQL et Redis sains.
+- **Validation** : 98 tests, TypeScript, et parcours de La Boucle dans Chrome local (erreur, trois passages, souvenir, oreille droite et XP après rechargement). Pas de parcours intégral en production.
+- **Agent** : Codex CLI utilise désormais Oracle via Tailscale, au lieu de l’ancienne adresse locale. Lecture des dix compartiments via MCP confirmée ; pas de lancement de Codex, pas de test d’écriture. Pas de connecteur SynaptiQ direct pour Dot.
+- **Suite** : concevoir Le Fossoyeur, puis L’Égareur et Le Faux Prophète. Aucun travail ni déploiement en cours à la clôture.
+
 ## 17/12/2026 — Sylve · mode Aventure, étapes 1 et 2 sur 5
 - **Objectif** : faire de l'exploration un jeu de rôle dont les quêtes et les créatures viennent des souvenirs du cerveau.
 - **Livré** (`493f651` à `0e36748`, fusionnés dans `main` et déployés le jour même, après feu vert de Jimmy) : choix balade ou aventure à l'entrée ; quêtes tirées des souvenirs par des règles, sans IA, carnet et recueil des lectures ; combat en temps réel (trois armes, esquive, verrouillage, quatre créatures, nids qui voilent un souvenir) ; défaite sans perte ; sons synthétisés ; partie exportable ; gestes au doigt. Trois défauts visibles en balade corrigés au passage (ADR-012).

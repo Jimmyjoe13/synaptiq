@@ -110,6 +110,13 @@ au moteur, à l'API principale ni au MCP. Commits `a9ab7ef` + `d808197`.
 - Validé Playwright desktop + mobile 390×844, zéro erreur console : 8 cerveaux,
   3 924 souvenirs, 4 879 synapses. Documentation : `apps/observatory/README.md`.
 
+## Observatoire — six chapitres de la Sylve (18/12/2026)
+
+- Fil rouge de l’Aventure, du Tocsin à La Boucle, avec progression dans le carnet, souvenirs et traits du visage de Mike. Exploration libre en Balade conservée.
+- Butin d’équipement et objets légendaires après les duels contre les Hérauts. Correction de la reprise du prologue et de la sauvegarde des XP avant la cinématique de victoire.
+- La Boucle complète : trois passages dans la même pièce, retour au seuil en cas d’erreur, souvenir original et oreille droite à la première résolution.
+- Front Oracle : `0f5f9ff`. Aucun changement de version moteur ; 98 tests et parcours local dans Chrome validés. Voir le [plan Aventure](docs/aventure-plan.md).
+
 ## 0.5.0 — le SOMMEIL, la récompense et la plasticité (lot 2, 23/11/2026)
 
 Décisions de Jimmy du 23/11 : (1) le LLM est un modèle GRATUIT de la bibliothèque OpenCode

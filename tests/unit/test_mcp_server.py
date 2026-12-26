@@ -416,3 +416,60 @@ def test_poster_ne_rejoue_PAS_une_connexion_coupee_apres_envoi(monkeypatch):
         mcp_server._poster("http://api/v1/memories", {"content": "x"})
 
     assert len(tentatives) == 1, "une coupure post-envoi ne doit JAMAIS être rejouée"
+
+
+def test_delete_session_streamable_http_ne_tue_pas_le_task_group():
+    """RÉGRESSION (prod OCI 23/11/2026) : `DELETE /mcp/` tuait tout le serveur HTTP.
+
+    Dans `mcp==1.9.4`, `_terminate_session()` fermait `self._read_stream` en pleine lecture
+    (`ClosedResourceError` → crash du `TaskGroup` global → `500 Task group is not
+    initialized` sur toutes les sessions suivantes). Avec `proteger_transport_http_mcp()`,
+    une nouvelle session après `DELETE /mcp/` doit réussir normalement en `200 OK`.
+    """
+    from starlette.testclient import TestClient
+
+    mcp_server.proteger_transport_http_mcp()
+    app = mcp_server.mcp.http_app(path="/mcp/", transport="streamable-http")
+    headers_base = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    init_body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "pytest", "version": "1.0"},
+        },
+    }
+
+    with TestClient(app) as client:
+        r1 = client.post("/mcp/", json=init_body, headers=headers_base)
+        assert r1.status_code == 200
+        sid1 = r1.headers.get("mcp-session-id")
+        assert sid1
+
+        r_del = client.delete("/mcp/", headers={"mcp-session-id": sid1})
+        assert r_del.status_code == 200
+
+        r2 = client.post("/mcp/", json={**init_body, "id": 2}, headers=headers_base)
+        assert r2.status_code == 200, f"Nouveau initialize apres DELETE en echec : {r2.text}"
+        sid2 = r2.headers.get("mcp-session-id")
+        assert sid2 and sid2 != sid1
+
+        r_notif = client.post(
+            "/mcp/",
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+            headers={**headers_base, "mcp-session-id": sid2},
+        )
+        assert r_notif.status_code in (200, 202)
+
+        r_tools = client.post(
+            "/mcp/",
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
+            headers={**headers_base, "mcp-session-id": sid2},
+        )
+        assert r_tools.status_code == 200
+        assert "store_memory" in r_tools.text

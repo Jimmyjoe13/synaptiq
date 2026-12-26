@@ -2,10 +2,12 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { Cape } from './cape'
-import { GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
-import { CATALOGUE, type Apparence } from './progression'
-import { ARMES } from './aventure/regles'
+import { matObjet, GLSL_MONDE, NB_PAS, type UniformesMonde } from './commun'
+import { ACCORD, CATALOGUE, type Apparence } from './progression'
+import { CARRURES, TAILLES, type Vetement } from './tenue.ts'
+import { ARMES, GRACE } from './aventure/regles'
 import type { TypeArme } from './aventure/types.ts'
+import type { General } from './aventure/types.ts'
 
 /** Proportions : jambes et buste allongés, tête réduite, pour quitter l'allure « jouet ». */
 const JAMBE = 1.5
@@ -17,7 +19,7 @@ export type Allure = 'repos' | 'marche' | 'course' | 'saut' | 'plane' | 'glisse'
 const CLIPS: Record<Allure, string> = { repos: 'Idle', marche: 'Walking_A', course: 'Running_A', saut: 'Jump_Idle', plane: 'Jump_Idle', glisse: 'Jump_Idle' }
 
 /** Gestes de combat (voir `geste`). */
-export type Geste = 'lame1' | 'lame2' | 'lame3' | 'tourbillon' | 'sort' | 'floraison' | 'tir' | 'trait' | 'recharge' | 'esquiveAvant' | 'esquiveArriere' | 'esquiveGauche' | 'esquiveDroite' | 'touche' | 'boire'
+export type Geste = 'lame1' | 'lame2' | 'lame3' | 'tourbillon' | 'sort' | 'floraison' | 'tir' | 'trait' | 'recharge' | 'esquiveAvant' | 'esquiveArriere' | 'esquiveGauche' | 'esquiveDroite' | 'touche' | 'boire' | 'parade' | 'plonge' | 'graceLame' | 'graceBaton' | 'graceArbalete' | 'eveil'
 
 /** Pour chaque geste : l'animation, l'instant (dans l'animation) où elle démarre (`debut`, pour sauter l'attente), celui où le coup porte (`pic`,
     mesuré au maximum de vitesse de la pointe), celui où le mouvement utile s'achève (`fin`), et si le corps entier joue même en marchant.
@@ -39,10 +41,22 @@ const GESTES: Record<Geste, SpecGeste> = {
   esquiveDroite: { clip: 'Dodge_Right', pic: 0, fin: 0.4, tout: true },
   touche: { clip: 'Hit_A', pic: 0, fin: 0.5 },
   boire: { clip: 'Use_Item', pic: 0, fin: 1.4 },
+  parade: { clip: 'Blocking', pic: 0, fin: 0.6 },
+  plonge: { clip: '2H_Melee_Attack_Chop', debut: 0.42, pic: 0.8, fin: 1.15, impact: () => 0.4 }, // l'arme reste haute, puis s'abat avec le corps
+  graceLame: { clip: '1H_Melee_Attack_Stab', debut: 0.12, pic: 0.68, fin: 1.5, tout: true, impact: () => GRACE.impact },
+  graceBaton: { clip: '2H_Melee_Attack_Chop', debut: 0.2, pic: 0.8, fin: 1.5, tout: true, impact: () => GRACE.impact },
+  graceArbalete: { clip: '2H_Ranged_Shoot', pic: 0.37, fin: 1, tout: true, impact: () => GRACE.impact },
+  eveil: { clip: 'Spellcast_Raise', debut: 0.1, pic: 0.5, fin: 1.3, impact: () => 0.2 },
 }
+/** Un corps qui n'est pas celui du joueur (les hérauts de Higgs) : sa taille, ses matières et son masque.
+    Les matières doivent offrir les uniformes `map`, `uEtoffe` et `uEclat`. */
+export interface OptionsCorps { echelle: number; corps: THREE.ShaderMaterial; masque: THREE.ShaderMaterial; visage: THREE.BufferGeometry; cacher?: RegExp } // `cacher` : pièces du modèle à ne pas montrer
+/** Animation jouée sur mesure : `pic` (dans l'animation) tombe `impact` secondes après le départ. */
+export interface Animation { duree: number; impact?: number; debut?: number; pic?: number; fin?: number; tout?: boolean; tenue?: boolean }
+
 /** Os des jambes : ils gardent la marche pendant que le haut du corps frappe. */
 const BAS = /^(hips|upperleg|lowerleg|foot|toes|root)/
-const LOCO = ['Idle', 'Walking_A', 'Running_A', 'Jump_Idle']
+const LOCO = ['Idle', '2H_Melee_Idle', 'Walking_A', 'Running_A', 'Jump_Idle']
 
 /** Geste en cours : ses deux versions (corps entier, haut du corps seul) et sa chronologie. */
 interface Jeu { plein: THREE.AnimationAction; haut: THREE.AnimationAction | null; e: number; duree: number; impact: number; debut: number; pic: number; fin: number; tout: boolean; tenue: boolean; supplante: number; env: number }
@@ -75,6 +89,19 @@ const Q_TANGAGE = new THREE.Quaternion()
 const Q_PARENT = new THREE.Quaternion()
 const couleurDe = (k: keyof Apparence, id: string) => new THREE.Color(CATALOGUE[k].choix.find(c => c.id === id)?.couleur ?? '#ffffff')
 
+/** Couleurs et formes choisies dans l'atelier, sans équipement. */
+export function choisir(a: Apparence): Vetement {
+  const c = (k: 'gants' | 'bottes' | 'teinteCape') => (a[k] === ACCORD ? CATALOGUE.etoffe.choix.find(c => c.id === a.etoffe) : CATALOGUE[k].choix.find(c => c.id === a[k]))?.couleur ?? '#26365c'
+  return { cape: c('teinteCape'), gants: c('gants'), bottes: c('bottes'), masque: a.masque, motifCape: a.cape }
+}
+/** Repère gants, bottes, et ce qui reste sans motif (tête, cuisses) d'après les os qui tiennent chaque sommet : le modèle n'a qu'une matière. */
+function decouper(m: THREE.SkinnedMesh) {
+  const g = m.geometry, j = g.getAttribute('skinIndex'), w = g.getAttribute('skinWeight'), noms = m.skeleton.bones.map(b => b.name), part = new Float32Array(j.count * 3)
+  const de = noms.map(n => (/^(wrist|hand)/.test(n) ? 0 : /^(foot|toes|lowerleg)/.test(n) ? 1 : /^(head|upperleg)/.test(n) ? 2 : -1))
+  for (let i = 0; i < j.count; i++) for (let k = 0; k < 4; k++) { const p = de[j.getComponent(i, k)]; if (p >= 0) part[i * 3 + p] += w.getComponent(i, k) }
+  g.setAttribute('aPart', new THREE.BufferAttribute(part, 3))
+}
+
 export class Explorateur {
   readonly racine = new THREE.Group()
   readonly cape: Cape
@@ -88,13 +115,23 @@ export class Explorateur {
   private gesteBalade: { nom: string; fin: number } | null = null
   private mat: THREE.ShaderMaterial
   private matMasque: THREE.ShaderMaterial
+  private matRigide: THREE.ShaderMaterial // jumelle de `mat` pour les pièces sans os
   private masque = new THREE.Group()
   private buste: THREE.Object3D | null = null
   private bassin: THREE.Object3D | null = null
+  private carrure = CARRURE
   private silhouette = '' // silhouette réellement chargée
   private voulue = '' // dernier choix demandé : il gagne si plusieurs chargements se croisent
   private libre = false
   private formeMasque = ''
+  private oeilRendu = false
+  private oeilGaucheRendu = false
+  private boucheRendue = false
+  private mainDroiteRendue = false
+  private mainGaucheRendue = false
+  private oreilleGaucheRendue = false
+  private oreilleDroiteRendue = false
+  private mainsRendues: { d: THREE.Group | null; g: THREE.Group | null } = { d: null, g: null }
   private penche = 0
   private roulis = 0
   private dernierCap = 0
@@ -118,19 +155,28 @@ export class Explorateur {
   private osMain: THREE.Object3D | null = null
   private osTronc: THREE.Object3D[] = []
   private osBras: THREE.Object3D | null = null
+  private osPoignetGauche: THREE.Object3D | null = null
   private osPoignet: THREE.Object3D | null = null
 
-  constructor(private u: UniformesMonde) {
-    this.cape = new Cape(u)
+  /** Pose d'attente en mode combat. */
+  repos = CLIPS.repos
+  /** Éveil du joueur : son corps s'illumine (0 à 1). */
+  readonly eveil = { value: 0 }
+
+  constructor(private u: UniformesMonde, private o: OptionsCorps | null = null) {
+    this.cape = new Cape(u, o?.echelle ?? 1, !!o)
     this.trainee = new Trainee(u)
     this.racine.rotation.order = 'YXZ'
-    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() } }
-    this.mat = new THREE.ShaderMaterial({
+    if (o) this.racine.scale.setScalar(o.echelle)
+    const uniforms = { ...u, map: { value: null as THREE.Texture | null }, uEtoffe: { value: new THREE.Color() }, uEclat: { value: new THREE.Color() }, uGants: { value: new THREE.Color() }, uBottes: { value: new THREE.Color() }, uMotif: { value: 0 }, uEveil: this.eveil }
+    this.mat = o?.corps ?? new THREE.ShaderMaterial({
       uniforms, side: THREE.DoubleSide,
       vertexShader: /* glsl */`
         #include <skinning_pars_vertex>
+        attribute vec3 aPart; varying vec3 vPart, vLoc; // part de gant, de botte et d'uni, d'après les os
         varying vec3 vMonde, vN; varying vec2 vUv;
         void main() {
+          vPart = aPart; vLoc = position;
           vec3 objectNormal = normal, transformed = position;
           #include <skinbase_vertex>
           #include <skinnormal_vertex>
@@ -141,21 +187,39 @@ export class Explorateur {
         }`,
       fragmentShader: /* glsl */`
         ${GLSL_MONDE}
-        uniform sampler2D map; uniform vec3 uEtoffe, uEclat;
-        varying vec3 vMonde, vN; varying vec2 vUv;
+        uniform sampler2D map; uniform vec3 uEtoffe, uEclat, uGants, uBottes; uniform float uEveil, uMotif;
+        varying vec3 vMonde, vN, vPart, vLoc; varying vec2 vUv;
+        float fil(float x, float l) { float w = min(fwidth(x), 0.25); return smoothstep(l + w, l, abs(fract(x) - 0.5)); } // une ligne par unité
         void main() {
           vec3 t = texture2D(map, vUv).rgb, v = normalize(cameraPosition - vMonde), n = normalize(vN);
           if (dot(n, v) < 0.0) n = -n;
           float l = dot(t, vec3(0.3, 0.59, 0.11)), s = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b));
           // la texture d'origine ne sert plus qu'à distinguer étoffe, cuir et métal
-          vec3 c = mix(uEtoffe * (0.25 + 1.1 * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * 0.7);
-          c = mix(c, uEtoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
+          float gant = smoothstep(0.42, 0.58, vPart.x), botte = smoothstep(0.42, 0.58, vPart.y);
+          vec3 etoffe = mix(mix(uEtoffe, uGants, gant), uBottes, botte);
+          float teint = max(gant, botte) * step(0.01, distance(etoffe, uEtoffe)); // une pièce à sa propre couleur la montre même sur le métal
+          vec3 c = mix(etoffe * (0.25 + (1.1 - 0.3 * teint) * l), vec3(0.13, 0.14, 0.17) * (0.4 + 1.4 * l), smoothstep(0.22, 0.02, s) * (0.7 - 0.6 * teint));
+          c = mix(c, etoffe.gbr * (0.25 + 0.7 * l), smoothstep(0.25, 0.5, s) * 0.18);
           float fr = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
-          c = c * (eclairer(n) + appoint(n, v)) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
+          c = c * (eclairer(n) + appoint(n, v) + lueurBraise(vMonde, n) * 1.5) * 0.50 + uEclat * fr * 0.12 + vec3(0.5, 0.7, 1.0) * fr * max(0.0, dot(n, uLune)) * 0.5;
+          #ifndef RIGIDE
+          if (uMotif > 0.5) {
+            float a = atan(vLoc.x, vLoc.z), m = 0.0;
+            if (uMotif < 1.5) m = max(fil(vLoc.y * 2.6, 0.045), fil(vLoc.y * 2.6 - 0.14, 0.016));   // galons
+            else if (uMotif < 2.5) { vec2 g = vec2(a * 1.273, vLoc.y * 2.4); m = max(fil(g.x + g.y, 0.035), fil(g.x - g.y, 0.035)); } // losanges
+            else m = fil(a * 1.909 + 0.55 * bruitSol(vLoc.xy * vec2(3.0, 4.5)), 0.04);                    // nervures
+            m *= (1.0 - gant) * (1.0 - botte) * smoothstep(0.5, 0.2, vPart.z);
+            c = mix(c, uEclat * (0.22 + 0.30 * l), m * 0.6);
+          }
+          #endif
+          // éveil : l'influx court sur tout le corps
+          if (uEveil > 0.0) c += uEclat * uEveil * (fr * 1.5 + 0.35 * smoothstep(0.72, 1.0, bruitSol(vMonde.xz * 3.0 + vMonde.y * vec2(2.3, 5.1) - uTemps * vec2(0.6, 2.4))));
           gl_FragColor = vec4(brume(c, vMonde), 1.0);
         }`,
     })
-    this.matMasque = new THREE.ShaderMaterial({
+    const { side, uniforms: communs, vertexShader, fragmentShader } = this.mat
+    this.matRigide = new THREE.ShaderMaterial({ defines: { RIGIDE: '' }, side, uniforms: communs, vertexShader, fragmentShader }) // mêmes couleurs, même texture
+    this.matMasque = o?.masque ?? new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: { ...u, uEclat: uniforms.uEclat },
       vertexShader: 'attribute float aLum; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl; void main() { vec4 m = modelMatrix * vec4(position, 1.0); vMonde = m.xyz; vLoc = position; vNl = normal; vN = mat3(modelMatrix) * normal; vLum = aLum; gl_Position = projectionMatrix * viewMatrix * m; }',
       fragmentShader: `${GLSL_MONDE} uniform vec3 uEclat; varying float vLum; varying vec3 vMonde, vN, vLoc, vNl;
@@ -163,7 +227,7 @@ export class Explorateur {
           vec3 v = normalize(cameraPosition - vMonde), n = normalize(vN), rien = vec3(0.0); if (dot(n, v) < 0.0) n = -n;
           // os patiné, gravé de fins replis
           float grave = repli(vLoc * 0.40 + 0.13, axes(normalize(vNl)), 0.0, rien).b;
-          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
+          vec3 os = vec3(0.26, 0.25, 0.23) * (0.30 + 0.80 * grave) * (eclairer(n) + appoint(n, v) * 0.42 + lueurBraise(vMonde, n)) * 0.5 + uEclat * smoothstep(0.30, 0.06, grave) * 0.06 + uEclat * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.2;
           gl_FragColor = vec4(brume(mix(os, uEclat * 1.15 + 0.06, vLum), vMonde), 1.0);
         }`,
     })
@@ -172,18 +236,76 @@ export class Explorateur {
   /** Objets à ajouter à chaque nouveau monde. */
   get objets() { return [this.racine, this.cape.mesh, this.trainee.ruban, this.trainee.grains] }
 
-  async habiller(a: Apparence) {
-    const etoffe = couleurDe('etoffe', a.etoffe), eclat = couleurDe('eclat', a.eclat)
+  /** Traits rendus à Mike, d'après les généraux repris. */
+  restituer(repris: readonly General[]) {
+    const a = (g: General) => repris.includes(g)
+    const rendu = a('tocsin'), gauche = a('dilemme'), bouche = a('savant'), main = a('maitre'), oreille = a('oeil'), oreilleDroite = a('boucle'), mainGauche = a('fossoyeur')
+    if (this.o || (this.oeilRendu === rendu && this.oeilGaucheRendu === gauche && this.boucheRendue === bouche && this.mainDroiteRendue === main && this.oreilleGaucheRendue === oreille && this.oreilleDroiteRendue === oreilleDroite && this.mainGaucheRendue === mainGauche)) return
+    this.oeilRendu = rendu
+    this.oeilGaucheRendu = gauche
+    const visage = this.boucheRendue !== bouche || this.formeMasque
+    this.boucheRendue = bouche
+    this.mainDroiteRendue = main
+    this.mainGaucheRendue = mainGauche
+    this.oreilleGaucheRendue = oreille
+    this.oreilleDroiteRendue = oreilleDroite
+    if (visage && this.formeMasque) this.refaireMasque()
+    this.actualiserMains()
+  }
+
+  private actualiserMains() {
+    this.poserMain('d', this.mainDroiteRendue, this.osPoignet ?? this.osMain)
+    this.poserMain('g', this.mainGaucheRendue, this.osPoignetGauche)
+  }
+  private poserMain(cote: 'd' | 'g', rendue: boolean, os: THREE.Object3D | null) {
+    if (rendue && !this.mainsRendues[cote]) {
+      const g = new THREE.Group(), sens = cote === 'd' ? 1 : -1 // la main gauche est le miroir de la droite
+      const mat = matObjet(this.u, 0x8a5f40)
+      mat.uniforms.uEclatJoueur = { value: new THREE.Color(0.7, 0.5, 0.35) } // sa propre lueur, cyan, verdirait la peau
+      const piece = (w: number, l: number, r: number, x: number, y: number, z: number) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7).scale(w, l, r), mat)
+        m.position.set(x * sens, y, z); g.add(m)
+      }
+      // le gant du modèle occupe y 0,03 → 0,26 et z -0,19 → 0,07 au-delà du poignet : la main le recouvre
+      piece(0.145, 0.128, 0.142, 0.008, 0.14, -0.058)
+      for (let i = 0; i < 4; i++) piece(0.034, 0.052, 0.115 - Math.abs(i - 1.5) * 0.012, -0.092 + i * 0.062, 0.235, -0.085)
+      piece(0.05, 0.075, 0.062, 0.13, 0.11, -0.13)
+      this.mainsRendues[cote] = g
+    }
+    const g = this.mainsRendues[cote]
+    if (!g) return
+    g.removeFromParent()
+    if (rendue) os?.add(g)
+  }
+
+  private refaireMasque() {
+    for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
+    this.masque.clear()
+    this.masque.add(new THREE.Mesh(this.o?.visage.clone() ?? formerMasque(this.formeMasque, this.oeilRendu, this.oeilGaucheRendu, this.boucheRendue, this.oreilleGaucheRendue, this.oreilleDroiteRendue), this.matMasque))
+  }
+
+  /** @param teintes couleurs hors catalogue (hérauts) */
+  async habiller(a: Apparence, teintes?: { etoffe: THREE.Color; eclat: THREE.Color }, porte?: Vetement) {
+    const etoffe = teintes?.etoffe ?? couleurDe('etoffe', a.etoffe), eclat = teintes?.eclat ?? couleurDe('eclat', a.eclat)
     this.mat.uniforms.uEtoffe.value.copy(etoffe)
     this.mat.uniforms.uEclat.value.copy(eclat)
+    const v = porte ?? choisir(a), masque = v.masque
+    if (!this.o) {
+      this.mat.uniforms.uGants.value.set(v.gants)
+      this.mat.uniforms.uBottes.value.set(v.bottes)
+      this.mat.uniforms.uMotif.value = Math.max(0, CATALOGUE.motif.choix.findIndex(c => c.id === a.motif))
+      const taille = TAILLES[a.taille] ?? 1
+      this.racine.scale.setScalar(taille)
+      this.cape.tailler(taille)
+      this.carrure = CARRURE * (CARRURES[a.carrure] ?? 1)
+      this.corps?.scale.set(this.carrure, 1.04, this.carrure)
+    }
     this.u.uEclatJoueur.value.copy(eclat)
-    this.cape.habiller(etoffe, eclat, a.cape)
+    this.cape.habiller(teintes ? etoffe : new THREE.Color(v.cape), eclat, v.motifCape)
     this.trainee.habiller(a.trainee, eclat)
-    if (a.masque !== this.formeMasque) {
-      this.formeMasque = a.masque
-      for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
-      this.masque.clear()
-      this.masque.add(new THREE.Mesh(formerMasque(a.masque), this.matMasque))
+    if (masque !== this.formeMasque) {
+      this.formeMasque = masque
+      this.refaireMasque()
     }
     this.voulue = a.silhouette
     if (a.silhouette === this.silhouette) return
@@ -200,11 +322,14 @@ export class Explorateur {
     const corps = gltf.scene
     corps.traverse(o => {
       const m = o as THREE.SkinnedMesh
-      if (!m.isSkinnedMesh) return
+      if (!m.isMesh) return
       const src = m.material as THREE.MeshStandardMaterial
       if (src.map) this.mat.uniforms.map.value = src.map
-      m.material = this.mat
+      // chapeau et casque sont des pièces rigides posées sur la tête : même matière, mais compilée sans os
+      m.material = m.isSkinnedMesh ? this.mat : this.matRigide
+      if (m.isSkinnedMesh && !this.o) decouper(m)
       m.frustumCulled = false
+      if (this.o?.cacher?.test(m.name)) m.visible = false
     })
     const os = (n: string) => corps.getObjectByName(n)
     for (const n of ['lowerlegl', 'lowerlegr', 'footl', 'footr']) { const o = os(n); if (o) o.position.y *= JAMBE }
@@ -212,7 +337,7 @@ export class Explorateur {
     if (hanches) hanches.position.y = HANCHES * JAMBE
     os('head')?.scale.setScalar(TETE)
     os('head')?.add(this.masque)
-    corps.scale.set(CARRURE, 1.04, CARRURE)
+    corps.scale.set(this.carrure, 1.04, this.carrure)
     this.buste = os('chest') ?? corps
     this.bassin = hanches ?? corps
     this.corps = corps
@@ -226,6 +351,8 @@ export class Explorateur {
     this.osMain = os('handslotr') ?? null
     this.osBras = os('upperarmr') ?? null
     this.osPoignet = os('wristr') ?? null
+    this.osPoignetGauche = os('wristl') ?? null
+    this.actualiserMains()
     this.osTronc = ['spine', 'chest', 'head'].map(n => os(n)).filter((o): o is THREE.Object3D => !!o)
     this.jeux = []
     this.combatPret = false
@@ -240,7 +367,9 @@ export class Explorateur {
     this.corps.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.geometry.dispose(); m.skeleton.dispose() } })
     this.racine.remove(this.corps)
     this.corps = null
-    this.osMain = this.osBras = this.osPoignet = null
+    this.mainsRendues.d?.removeFromParent()
+    this.mainsRendues.g?.removeFromParent()
+    this.osMain = this.osBras = this.osPoignet = this.osPoignetGauche = null
     this.bruts.clear()
     this.osTronc = []
   }
@@ -336,12 +465,20 @@ export class Explorateur {
   }
 
   /** Joue un geste calé sur `duree` secondes : le coup porte à l'instant annoncé par les règles. */
-  geste(nom: Geste, duree: number) {
+  geste(nom: Geste, duree: number, impact?: number) {
     if (!this.combatPret || this.abattu) return
     const s = GESTES[nom], plein = this.actions.get(s.clip), haut = this.actions.get(s.clip + '#haut')
     if (!plein || !haut) return
-    this.lancer(plein, s.tout ? null : haut, duree, s.impact ? Math.min(s.impact(), duree * 0.9) : 0, s.debut ?? 0, s.pic, s.fin, !!s.tout)
+    this.lancer(plein, s.tout ? null : haut, duree, s.impact ? Math.min(impact ?? s.impact(), duree * 0.9) : 0, s.debut ?? 0, s.pic, s.fin, !!s.tout)
   }
+  /** Joue une animation sur mesure, sans passer par la table des gestes. */
+  animer(clip: string, o: Animation) {
+    const plein = this.actions.get(clip), haut = this.actions.get(clip + '#haut')
+    if (!this.combatPret || this.abattu || !plein) return
+    this.lancer(plein, o.tout ? null : haut ?? null, o.duree, o.impact ?? 0, o.debut ?? 0, o.pic ?? 0, o.fin ?? plein.getClip().duration, o.tout ?? !haut, o.tenue)
+  }
+  /** Arrête le geste en cours, même une pose tenue ou un corps à terre. */
+  relacher() { this.abattu = false; for (const j of this.jeux) if (!j.supplante) j.supplante = 1e-6 }
 
   /** Haut du corps en visée ; `tangage` > 0 : le regard monte. */
   viser(oui: boolean, tangage: number) { this.vise = oui; this.tangage = tangage }
@@ -398,12 +535,12 @@ export class Explorateur {
     }
 
     // marche, course, saut : une version complète et une version des jambes seules
-    const voulu = CLIPS[allure], U = Math.min(1, SF + SH + wa)
+    const voulu = allure === 'repos' ? this.repos : CLIPS[allure], U = Math.min(1, SF + SH + wa)
     for (const nom of LOCO) {
       const a = this.actions.get(nom), b = this.actions.get(nom + '#bas')
       if (!a || !b) continue
       const cible = nom === voulu
-      let w = this.poidsLoco.get(nom) ?? (nom === 'Idle' ? 1 : 0)
+      let w = this.poidsLoco.get(nom) ?? (nom === this.repos ? 1 : 0)
       if (cible) this.rythmeLoco.set(nom, rythme)
       if (cible && w < 0.003) this.phaseLoco.set(nom, 0)
       w += ((cible ? 1 : 0) - w) * (1 - Math.exp(-(allure === 'saut' ? 20 : 12) * dt))
@@ -457,7 +594,7 @@ export class Explorateur {
   maj(dt: number, allure: Allure, v: THREE.Vector3, auSol: boolean, sol: (x: number, z: number) => number) {
     this.temps += dt
     const vh = Math.hypot(v.x, v.z)
-    const rythme = allure === 'marche' ? vh / 3.1 : allure === 'course' ? vh / 7.2 : 1
+    const pas = this.o?.echelle ?? 1, rythme = allure === 'marche' ? vh / (3.1 * pas) : allure === 'course' ? vh / (7.2 * pas) : 1
     const garde = this.garde + ((this.armee && this.enGarde && allure !== 'plane' ? 1 : 0) - this.garde) * (1 - Math.exp(-5 * dt))
     this.garde = garde < 0.002 ? 0 : garde > 0.998 ? 1 : garde
     if (this.enGarde) this.posture = this.enGarde
@@ -504,14 +641,20 @@ export class Explorateur {
     for (const m of this.masque.children) (m as THREE.Mesh).geometry.dispose()
     this.mat.uniforms.map.value?.dispose()
     this.mat.dispose()
-    this.matMasque.dispose()
+    this.matMasque.dispose(); this.matRigide.dispose()
+    for (const g of [this.mainsRendues.d, this.mainsRendues.g]) {
+      const meshes = (g?.children ?? []) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]
+      meshes[0]?.material.dispose()
+      for (const mesh of meshes) mesh.geometry.dispose()
+    }
+    this.mainsRendues = { d: null, g: null }
     this.cape.dispose()
     this.trainee.dispose()
   }
 }
 
 /* ── masques, dans le repère de l'os « head » (face vers +z, tête d'environ 1 unité) ── */
-export function formerMasque(type: string): THREE.BufferGeometry {
+export function formerMasque(type: string, oeilRendu = false, oeilGauche = false, boucheRendue = false, oreilleRendue = false, oreilleDroiteRendue = false): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], lum: number[] = []
   const ajouter = (g: THREE.BufferGeometry, l: number) => {
     const s = g.index ? g.toNonIndexed() : g
@@ -552,7 +695,35 @@ export function formerMasque(type: string): THREE.BufferGeometry {
     tube(Array.from({ length: N + 1 }, (_, n) => coque(...contour((n / N) * Math.PI * 2))), 0.015, 0.7, 96) // liseré
   }
   const yeux = (rx: number, ry: number, ecart: number, pente = 0) => {
-    for (const s of [1, -1]) ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(s * ecart, Y + 0.02, coque(ecart, 0.02)[2] + 0.02), 1)
+    for (const s of [1, -1]) {
+      const x = s * ecart, z = coque(ecart, 0.02)[2]
+      if (s < 0 ? oeilRendu : oeilGauche) {
+        const forme = (w: number, h: number, p: number, relief: number) => new THREE.SphereGeometry(1, 14, 8)
+          .scale(w, h, p).rotateY(s * ecart * 1.6).translate(x, Y + 0.02, z + relief)
+        ajouter(forme(0.113, 0.063, 0.035, 0.020), 0)
+        ajouter(forme(0.084, 0.044, 0.030, 0.047), 0.83)
+        ajouter(forme(0.025, 0.037, 0.020, 0.072), 0)
+        tube([[x + s * 0.095, Y + 0.08, z + 0.03], [x + s * 0.12, Y + 0.15, z + 0.025], [x + s * 0.145, Y + 0.19, z + 0.02]], 0.008, 0.35, 5)
+      } else {
+        ajouter(new THREE.SphereGeometry(1, 14, 8).scale(rx, ry, 0.03).rotateZ(s * pente).rotateY(s * ecart * 1.6).translate(x, Y + 0.02, z + 0.02), 1)
+      }
+    }
+  }
+  if (boucheRendue) {
+    const bouche = (x: number, y: number, relief: number): [number, number, number] => {
+      const [a, b, z] = coque(x, y)
+      return [a, b, z + relief]
+    }
+    tube([bouche(-0.15, -0.22, 0.02), bouche(-0.055, -0.185, 0.047), bouche(0, -0.197, 0.054),
+      bouche(0.055, -0.185, 0.047), bouche(0.15, -0.22, 0.02)], 0.014, 0.55)
+    tube([bouche(-0.145, -0.23, 0.021), bouche(0, -0.251, 0.056), bouche(0.145, -0.23, 0.021)], 0.016, 0.3)
+    tube([bouche(-0.135, -0.22, 0.038), bouche(0, -0.218, 0.064), bouche(0.135, -0.22, 0.038)], 0.012, 0)
+  }
+  for (const cote of [1, -1]) if (cote > 0 ? oreilleRendue : oreilleDroiteRendue) {
+    // Bord externe, conque sombre et petit tragus de l’oreille gauche.
+    ajouter(new THREE.SphereGeometry(1, 16, 10).scale(0.12, 0.165, 0.062).rotateZ(-0.2 * cote).translate(0.505 * cote, Y - 0.01, 0.285), 0.36)
+    ajouter(new THREE.SphereGeometry(1, 12, 8).scale(0.071, 0.105, 0.024).rotateZ(-0.2 * cote).translate(0.521 * cote, Y - 0.008, 0.336), 0)
+    tube([[0.467 * cote, Y - 0.094, 0.331], [0.484 * cote, Y - 0.025, 0.352], [0.476 * cote, Y + 0.04, 0.337]], 0.021, 0.39, 8)
   }
   if (type === 'hibou') {
     yeux(0.105, 0.105, 0.2)
