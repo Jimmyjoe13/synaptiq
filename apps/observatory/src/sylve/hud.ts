@@ -146,6 +146,7 @@ export class Hud {
     a.classList.remove('joue')
     void a.offsetWidth // relance l'animation
     a.classList.add('joue')
+    a.onanimationend = () => a.classList.remove('joue') // le titre passé, l'aperçu des souvenirs revient
   }
   noter(t: string) {
     const z = this.q('.sy-notes'), n = document.createElement('div')

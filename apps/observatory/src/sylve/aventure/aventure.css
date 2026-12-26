@@ -350,8 +350,15 @@
   .tactile .sa-suivi { top: 264px; left: 14px; right: auto; width: 60vw; padding: 2px 0 2px 14px; border: 0 solid var(--or); border-left-width: 2px; text-align: left; }
   /* annonces : juste au-dessus du manche, à gauche des boutons ; les bulles d'action gardent le milieu de l'écran */
   .aventure.tactile .sy-notes { top: auto; bottom: 174px; left: 14px; max-width: min(240px, calc(100vw - 200px)); }
-  .aventure.tactile .sy-annonce { top: 31%; }
+  .aventure.tactile .sy-annonce { top: 232px; left: 14px; right: 14px; }
+  .aventure.tactile .sy-annonce strong { font-size: 30px; }
   .aventure.tactile .sy-invites { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 352px); }
+}
+/* au téléphone, un grand titre passe seul : suivi de quête et bulles d'action reviennent aussitôt après */
+@media (max-width: 760px), (max-height: 480px) {
+  .aventure.tactile :is(.sa-suivi, .sy-invites) { transition: opacity .3s; }
+  .aventure.tactile:has(.sy-annonce.joue) :is(.sa-suivi, .sy-invites) { opacity: 0; }
+  .aventure.tactile .sy-annonce strong { text-wrap: balance; }
 }
 /* pas assez de place pour les deux : le suivi de quête s'efface le temps d'une annonce */
 @media (max-width: 760px) and (max-height: 700px), (max-height: 480px) { .tactile .sa-suivi { transition: opacity .3s; } .tactile:has(.sy-notes > div) .sa-suivi { opacity: 0; } }
@@ -366,11 +373,14 @@
   .aventure.tactile .sy-invites { left: 200px; right: 366px; bottom: 14px; }
   .aventure.tactile .sy-invites span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .aventure.tactile:has(.sa-parole.visible) .sy-invites { bottom: 92px; } /* la parole prend le bas de l'écran */
+  .aventure.tactile .sy-annonce { top: 44px; left: 300px; right: 16px; gap: 0; }
+  .aventure.tactile .sy-annonce strong { font-size: 22px; }
+  .aventure.tactile .sy-annonce :is(em, span) { font-size: 13px; line-height: 1.2; }
   /* annonces : à droite, au-dessus des deux rangées de boutons */
   .aventure.tactile .sy-notes { top: auto; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 166px); left: auto; right: max(16px, env(safe-area-inset-right)); justify-items: end; max-width: min(400px, calc(100vw - 316px)); }
 }
 /* petit écran couché : les compteurs occupent une ligne de plus, les jauges passent dessous */
-@media (max-width: 760px) and (max-height: 480px) { .tactile .sa-etat { top: 88px; } .aventure.tactile:has(.sa-parole.visible) .sy-invites span { -webkit-line-clamp: 1; } }
+@media (max-width: 760px) and (max-height: 480px) { .aventure.tactile .sy-annonce { top: 8px; left: 242px; right: 188px; } .aventure.tactile .sy-annonce strong { font-size: 16px; } .tactile .sa-etat { top: 88px; } .aventure.tactile:has(.sa-parole.visible) .sy-invites span { -webkit-line-clamp: 1; } }
 /* petit écran droit : les bulles tiennent sur une seule ligne, sous les jauges */
-@media (max-width: 760px) and (min-height: 481px) and (max-height: 700px) { .aventure.tactile .sy-invites { flex-wrap: nowrap; } .aventure.tactile .sy-invites > div { min-width: 0; } .aventure.tactile .sy-invites > div:has(+ div) { flex: none; max-width: 50%; } .aventure.tactile .sy-invites span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+@media (max-width: 760px) and (min-height: 481px) and (max-height: 700px) { .aventure.tactile .sy-annonce { top: 226px; gap: 0; } .aventure.tactile .sy-annonce strong { font-size: 19px; } .aventure.tactile .sy-annonce :is(em, span) { font-size: 12px; line-height: 1.25; } .aventure.tactile .sy-invites { flex-wrap: nowrap; } .aventure.tactile .sy-invites > div { min-width: 0; } .aventure.tactile .sy-invites > div:has(+ div) { flex: none; max-width: 50%; } .aventure.tactile .sy-invites span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 @media (prefers-reduced-motion: reduce) { .sa-blesse.joue, .sa-etat.faible .sa-barre.vie, .sa-suivi.joue p, .sa-barre.elan, .sa.eveil::before { animation: none; } .sa-gains div { animation-timing-function: step-start; } }
