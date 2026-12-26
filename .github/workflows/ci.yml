@@ -44,7 +44,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/observatory/package-lock.json
       - name: Installer les dépendances
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Tests des règles du jeu
         run: npm test
       - name: Typage et build

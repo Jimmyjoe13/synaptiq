@@ -129,8 +129,8 @@ export function ranger(d: Sac, neuf: Omit<Objet, 'u'>): { objet: Objet; porte: b
   if (porte) d.tenue[s] = objet.u
   let fondu: Objet | null = null
   if (d.sac.length > SAC_MAX) {
-    const libres = d.sac.filter(o => !estPorte(d, o)), ordinaires = libres.filter(o => o.rarete !== 'unique') // une pièce unique ne se regagne pas
-    fondu = (ordinaires.length ? ordinaires : libres).reduce((a, b) => (valeur(b) < valeur(a) ? b : a))
+    const libres = d.sac.filter(o => !estPorte(d, o)), ordinaires = libres.filter(o => o.rarete !== 'unique'), choix = ordinaires.length ? ordinaires : libres // une pièce unique ne se regagne pas
+    fondu = choix.reduce((a, b) => (valeur(b) < valeur(a) ? b : a), choix[0])
     recycler(d, [fondu.u])
   }
   return { objet, porte, fondu }
