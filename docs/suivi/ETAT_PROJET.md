@@ -13,7 +13,7 @@
 | **Worker & Sommeil** | [`apps/worker`](../../apps/worker/README.md) | `v0.5.0` · Redis Streams + DLQ, `sommeil.py` nocturne | ✅ Production | [`apps/worker/README.md`](../../apps/worker/README.md) |
 | **Relay Outbox** | [`apps/relay`](../../apps/relay) | `v0.5.0` · publication transactionnelle outbox → Redis | ✅ Production | [`EXPLOITATION.md`](EXPLOITATION.md) |
 | **Serveur MCP** | [`apps/mcp`](../../apps/mcp/server.py) | `v0.5.0` · `stdio` + `streamable-http` | ✅ Production | [`docs/mcp-server.md`](../mcp-server.md) |
-| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–7 et jeu de rôle, front `075c8e8` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
+| **Observatoire 3D** | [`apps/observatory`](../../apps/observatory/README.md) | Balade et Aventure, chapitres 1–7 et jeu de rôle, front `656ed11` | ✅ Production | [Plan Aventure](../aventure-plan.md) |
 | **SDK Python & TS** | [`packages/`](../../packages) | `synaptiq-sdk` · `@synaptiq/sdk` | ✅ Maintenu | [`docs/agent-integration.md`](../agent-integration.md) |
 
 ---
