@@ -15,7 +15,7 @@
 | 5. L’Œil | En prod, `5411581` | Oreille gauche. Dernier abri, bobine et rechargement vérifiés dans Chrome local. |
 | 6. La Boucle | En prod, `0f5f9ff` | Oreille droite. Salle à trois passages ; erreur = retour au seuil du même passage. Souvenir, XP et trait vérifiés après rechargement. Le prototype `ace911d` reste un exercice facultatif et la version précédente est sauvegardée. |
 | 7. Le Fossoyeur | En prod, `f0b2ac6` | Main gauche. [Veille des trois stèles](aventure-chapitre-7.md) vérifiée dans Chrome local ; choix de récit validés. |
-| 8. L’Égareur | À faire | Rencontre autour de la perte d’orientation ; conception à confirmer. |
+| 8. L’Égareur | À valider | [Marche des trois réverbères](aventure-chapitre-8.md) : proposition écrite, rien de codé. |
 | 9. Le Faux Prophète | À faire | Rencontre autour de la confiance ; conclusion de l’arc Mike-Higgs à concevoir. |
 
 **Validation du chapitre 6.** Les 98 tests et TypeScript passent. Dans Chrome local, avec une partie fictive, les trois passages de La Boucle, le retour au seuil après erreur et la relecture du souvenir ont été vérifiés. Les deux oreilles et les XP de victoire sont conservés après rechargement. En production, la page et les fichiers compilés ont été vérifiés, ainsi que l’état de l’API. Il n’y a pas eu de partie complète du prologue à La Boucle en production. Pas besoin de conserver les sauvegardes de test ; prévoir une partie neuve pour le contrôle global.
