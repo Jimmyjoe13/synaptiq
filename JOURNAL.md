@@ -29,6 +29,7 @@ Pour le détail technique des versions, voir [`CHANGELOG.md`](CHANGELOG.md) ; po
 - **Lot 5, en local** : origine, huit entretiens avec la Voix, penchant envers Higgs. 157 tests.
 - **Cinq lots livrés** (`7485cac`), front seul, site et mobile. Fichiers servis identiques au build, API non redémarrée. Contrôle en ligne par l’interface, au bureau et en 390 × 844 : entrée, annonce des souvenirs, atelier, carnet. Pas de partie complète en production.
 - **Affichage au téléphone, livré** (`075c8e8`, front seul) : les annonces ne recouvrent plus les bulles d’action ; sur un petit écran couché, annonces et bulles ne sortent plus de l’écran. Mesuré sur cinq tailles, de 360 × 640 à 844 × 390.
+- **26/12, committé, pas encore en ligne** : sur un petit écran couché (740 × 360, 667 × 375), le niveau et les jauges ne recouvrent plus les compteurs du haut. Corrige aussi un défaut de `075c8e8` : en mode couché, la parole de la Voix passait sur les bulles d’action. Mesuré sur sept tailles, avec la plus longue parole du jeu.
 - **Suite** : surveiller Postgres quelques jours, retours de jeu de Jimmy sur les cinq lots, puis conception du chapitre 8 (L’Égareur).
 
 ## 18/12/2026 - La Sylve, chapitres 1 à 6 et accès Oracle

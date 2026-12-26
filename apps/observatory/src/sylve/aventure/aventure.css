@@ -355,16 +355,22 @@
 }
 /* pas assez de place pour les deux : le suivi de quête s'efface le temps d'une annonce */
 @media (max-width: 760px) and (max-height: 700px), (max-height: 480px) { .tactile .sa-suivi { transition: opacity .3s; } .tactile:has(.sy-notes > div) .sa-suivi { opacity: 0; } }
+@media (max-width: 380px), (max-height: 480px) { .tactile .sa-parole p { font-size: 15px; line-height: 1.4; } }
 @media (max-width: 760px), (max-height: 480px) { .aventure.tactile .sy-notes div { padding: 8px 12px; font-size: 13px; } }
 @media (max-height: 480px) {
   .tactile .sa-etat { top: 66px; }
   .sa-suivi { top: 62px; }
-  .tactile .sa-parole { bottom: 70px; }
+  .tactile .sa-parole { bottom: 10px; }
   /* écran couché : les gestes de combat se rangent à gauche des autres */
   .tactile .sa-gestes { right: calc(max(16px, env(safe-area-inset-right)) + 176px); bottom: max(26px, env(safe-area-inset-bottom)); }
   .aventure.tactile .sy-invites { left: 200px; right: 366px; bottom: 14px; }
   .aventure.tactile .sy-invites span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .aventure.tactile:has(.sa-parole.visible) .sy-invites { bottom: 92px; } /* la parole prend le bas de l'écran */
   /* annonces : à droite, au-dessus des deux rangées de boutons */
   .aventure.tactile .sy-notes { top: auto; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 166px); left: auto; right: max(16px, env(safe-area-inset-right)); justify-items: end; max-width: min(400px, calc(100vw - 316px)); }
 }
+/* petit écran couché : les compteurs occupent une ligne de plus, les jauges passent dessous */
+@media (max-width: 760px) and (max-height: 480px) { .tactile .sa-etat { top: 88px; } .aventure.tactile:has(.sa-parole.visible) .sy-invites span { -webkit-line-clamp: 1; } }
+/* petit écran droit : les bulles tiennent sur une seule ligne, sous les jauges */
+@media (max-width: 760px) and (min-height: 481px) and (max-height: 700px) { .aventure.tactile .sy-invites { flex-wrap: nowrap; } .aventure.tactile .sy-invites > div { min-width: 0; } .aventure.tactile .sy-invites > div:has(+ div) { flex: none; max-width: 50%; } .aventure.tactile .sy-invites span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 @media (prefers-reduced-motion: reduce) { .sa-blesse.joue, .sa-etat.faible .sa-barre.vie, .sa-suivi.joue p, .sa-barre.elan, .sa.eveil::before { animation: none; } .sa-gains div { animation-timing-function: step-start; } }
